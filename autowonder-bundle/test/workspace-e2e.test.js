@@ -15,6 +15,7 @@ import { execFileSync } from 'node:child_process'
 import { makeRepo } from '../test-support/git-fixture.js'
 import { validateProject, saveProject, prepareWorkspace, previewStop, previewStatus } from '../lib/project-store.js'
 import { verify } from '../lib/verifier.js'
+import { realVerifyDeps } from '../test-support/verify-deps.js'
 import { initTicket, loadSquads, readTicket } from '../lib/ticket-store.js'
 
 const G = (args, cwd) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' })
@@ -62,7 +63,7 @@ test('E2E AC-7: fixture repo → project → ticket → prepare → commit → v
     // 6. verify(releasing) with the full check set → base_fresh + preview_gate + residue all green
     await mkdir(join(ws, 'tickets', id, 'evidence'), { recursive: true })
     await writeFile(join(ws, 'tickets', id, 'evidence', 'code-delivery.md'), `# d\n- head_commit：${headSha}\n`)
-    const v = await verify(ws, { id, checks: ['base_fresh', 'preview_gate', 'residue'], test_cmd: 'true' })
+    const v = await verify(ws, { id, checks: ['base_fresh', 'preview_gate', 'residue'], test_cmd: 'true' }, realVerifyDeps)
     assert.equal(v.pass, true, JSON.stringify(v.results, null, 1))
     const byName = Object.fromEntries(v.results.map((r) => [r.check, r]))
     assert.equal(byName.base_fresh.pass, true)

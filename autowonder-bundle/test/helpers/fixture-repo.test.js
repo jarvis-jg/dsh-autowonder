@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { createFixtureRepo, destroyFixtureRepo } from './fixture-repo.js'
 import { initTicket, loadSquads } from '../../lib/ticket-store.js'
 import { verify } from '../../lib/verifier.js'
+import { realVerifyDeps } from '../../test-support/verify-deps.js'
 
 /** Mirror lib/verifier.js's run(): resolve {code,stdout,stderr} instead of rejecting. */
 const run = (cmd, args, cwd) => new Promise((resolve) => {
@@ -54,7 +55,7 @@ test('AC-4: fixture repo drives initTicket + verifier head_match/tag_points', as
     await mkdir(ev, { recursive: true })
     await writeFile(join(ws, 'tickets', id, 'TICKET.md'), `---\nid: ${id}\nrepo: ${fixture.repoPath}\nbranch: main\n---\n`)
     await writeFile(join(ev, 'code-delivery.md'), `# d\n- head_commit：${headSha}\n`)
-    const v = await verify(ws, { id, checks: ['head_match', 'tag_points'], main: 'main', tag: 'v0.1.0' })
+    const v = await verify(ws, { id, checks: ['head_match', 'tag_points'], main: 'main', tag: 'v0.1.0' }, realVerifyDeps)
     assert.equal(v.pass, true)
     for (const res of v.results) assert.equal(res.pass, true, `${res.check}: ${res.detail}`)
   } finally { await rm(ws, { recursive: true, force: true }) }

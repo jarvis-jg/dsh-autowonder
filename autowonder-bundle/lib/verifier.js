@@ -8,7 +8,6 @@ import { mkdtemp, rm, readFile, writeFile, access, readdir, stat } from 'node:fs
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
-import { readProject, previewStart, previewStop, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX } from './project-store.js'
 
 const TIMEOUT = 180_000
 /** R-1 (WI-2026-0015): keep this many timestamped preview-gate round files, prune older ones. */
@@ -81,7 +80,15 @@ async function spillGateEvidence(ev, payload) {
   return name
 }
 
+/** WI-2026-0018 ①: the runtime capabilities verify consumes, all of them required up front. */
+const DEP_KEYS = ['readProject', 'previewStart', 'previewStop', 'probeHealthUntil', 'PREVIEW_READY_TIMEOUT_MAX']
+
 export async function verify(ws, args, deps = {}) {
+  // ① seam: the checker layer takes the runtime layer through deps only. Default bindings live at
+  // the composition root (index.js VERIFY_DEPS); a missing dep fails fast so tests inject mocks.
+  const missing = DEP_KEYS.filter((k) => deps[k] === undefined)
+  if (missing.length) throw new Error(`ERR_MISSING_DEPS: verify 缺少注入依赖 ${missing.join(', ')}（生产由 index.js 组装 VERIFY_DEPS，测试注入 mock）`)
+  const { readProject, previewStart, previewStop, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX } = deps
   const dir = join(ws, 'tickets', args.id)
   const ev = (f) => join(dir, 'evidence', f)
   const read = async (f) => (existsSync(ev(f)) ? readFile(ev(f), 'utf8') : '')
@@ -90,7 +97,7 @@ export async function verify(ws, args, deps = {}) {
   const codeRoot = join(ws, 'tickets', args.id, 'code')
   const repo = existsSync(codeRoot) ? codeRoot : t?.fm.repo
   const branch = args.branch_override || t?.fm.branch || `wi/${args.id}`
-  const project = t?.fm.project ? await (deps.readProject ?? readProject)(ws, t.fm.project) : null
+  const project = t?.fm.project ? await readProject(ws, t.fm.project) : null
   const prod = project?.prodBranch || args.main || 'main' // V5: project prodBranch wins; args.main stays the old fallback
   const testCmd = args.test_cmd || 'npm test'
   // Checks to run: explicit `checks`, or auto-selected by the ticket's current step (ROADMAP 6.2)
@@ -188,7 +195,7 @@ export async function verify(ws, args, deps = {}) {
         if (!startCmd) {
           steps.push({ name: 'start', skipped: true, pass: true, detail: /^https?:\/\//.test(health) ? '无 start 命令，health 将对 URL 直连失败' : '未配置，跳过' })
         } else {
-          started = await (deps.previewStart ?? previewStart)(ws, args.id, {})
+          started = await previewStart(ws, args.id, {})
           steps.push({ name: 'start', pass: !!started.pid && started.running !== false, pid: started.pid, port: started.port, reused: !!started.reused, detail: started.reused ? `复用运行中实例（pid=${started.pid}，用户/看板先起）` : started.detail })
           if (!health) steps.push({ name: 'health', skipped: true, pass: true, detail: '未配置 health，跳过' })
           else {
@@ -204,7 +211,7 @@ export async function verify(ws, args, deps = {}) {
               // R-3 (WI-2026-0015): probe deadline is clamped to the verify upper bound — a
               // pathological readyTimeout can no longer legally hold verify hostage.
               const gateDeadline = Math.min(Number(pv.readyTimeout) > 0 ? Number(pv.readyTimeout) : 30000, PREVIEW_READY_TIMEOUT_MAX)
-              const probed = await (deps.probeHealthUntil ?? probeHealthUntil)(health, url, repo, gateDeadline)
+              const probed = await probeHealthUntil(health, url, repo, gateDeadline)
               healthy = probed.ok
               healthDetail = healthy
                 ? `health OK（${started.reused ? '复用运行中实例，独立探测' : '独立探测'}）${url ? ' ' + url : ''}`
@@ -223,7 +230,7 @@ export async function verify(ws, args, deps = {}) {
         // green or red; a verify-owned server is always collected (DR-3, mutation-locked).
         if (started) {
           if (started.reused) stopNote = `复用运行中实例（pid=${started.pid}），未 stop——stop 前置条件：!reused，预览是用户资产`
-          else { await (deps.previewStop ?? previewStop)(ws, args.id).catch(() => {}); stopNote = `verify 自起（pid=${started.pid}），finally 已 stop` }
+          else { await previewStop(ws, args.id).catch(() => {}); stopNote = `verify 自起（pid=${started.pid}），finally 已 stop` }
         }
       }
       const gatePass = steps.every((s) => s.pass)

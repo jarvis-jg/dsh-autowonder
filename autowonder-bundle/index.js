@@ -9,13 +9,20 @@ import {
   initTicket, transition, handoff, board, loadSquads, resolveWorkspace, lossless,
 } from './lib/ticket-store.js'
 import { verify } from './lib/verifier.js'
-import { prepareWorkspace, previewStart, previewStop, previewStatus, readProject } from './lib/project-store.js'
+import { prepareWorkspace, previewStart, previewStop, previewStatus, readProject, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX } from './lib/project-store.js'
 import { startSelfReload } from './lib/self-reload.js'
 import { defaultDeps, handleSafe } from './lib/routes.js'
 import { onTicketChanged, recordRuleGaps, listRuleGaps } from './lib/ticket-store.js'
 
 const JSON_OUT = (value) => [{ type: 'text', text: JSON.stringify(value, null, 1) }]
 const OBJ = { type: 'object', additionalProperties: false }
+
+/**
+ * WI-2026-0018 ①: the checker layer takes the runtime layer through verify's third `deps`
+ * argument, so this composition root owns the real bindings. lib/verifier.js itself imports
+ * neither project-store nor anything else from the runtime; tests inject mocks instead.
+ */
+const VERIFY_DEPS = { readProject, previewStart, previewStop, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX }
 
 /**
  * Local shim for the compact tool DSL (`parameters: { name: { type, required, items, description } }`),
@@ -218,7 +225,7 @@ export function apply(ctx, config) {
     output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
-      return lj(verify)(ws(ctx, args, exec), args)
+      return lj(verify)(ws(ctx, args, exec), args, VERIFY_DEPS)
     },
   }), 'autowonder: ticket_verify')
 
