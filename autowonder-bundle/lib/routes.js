@@ -65,6 +65,49 @@ export function openGapTotalOf(payload) {
   return null
 }
 
+/* ───────────────────────── WI-2026-0036: global concurrency budget ───────────────────────── */
+
+/**
+ * WI-2026-0036 — 活跃模型流估算口径（**上界近似**，宁可高估不低报）：
+ *   activeModelStreams = S 规模在途票数×1 + M/L 规模在途票数×1 + 常驻 2（值守+巡检会话）。
+ * 背景：DSH 的子代理树跨会话不可见——每个数字人会话看不到其他会话进程内的真实模型流，
+ * 精确点数不可得；「票面在途票 + 常驻会话」是唯一可得的近似。偏保守是刻意的：已完成/取消
+ * 的票不占流、票间存在排队等待，真实流数大概率低于该估计，所以绝不能低报。
+ * 在途判定：status ≠ done 且 ≠ cancelled（含 intake/blocked，乃至缺 status 的错误行——同样
+ * 的高估偏向）。S 与 M/L 同权重 1：SKILL 预算规则未按规模区分占流，口径里分开写只为保留
+ * 日后改权重的位置。预算 5 来自 SKILL「全局并发预算与限流降速」：集中式水位 3 槽 + 专票
+ * 会话同时活跃 ≤2，withinBudget 取 ≤（贴线 5/5 算在预算内）。
+ */
+export const CONCURRENCY_BUDGET = 5
+export const RESIDENT_MODEL_STREAMS = 2
+
+/** In-flight ticket count from one ticket list: status ≠ done/cancelled; junk entries skipped. */
+export function inFlightOf(tickets) {
+  return (Array.isArray(tickets) ? tickets : [])
+    .filter((t) => t && t.status !== 'done' && t.status !== 'cancelled').length
+}
+
+/**
+ * WI-2026-0036 — canonical estimation. Payload shapes: aggregate `{groups:[{tickets}]}` (what
+ * GET /concurrency builds across workspaces) or single-board `{tickets}`. Unusable shape → null
+ * so the header badge can degrade silently (same seam as openGapTotalOf above).
+ */
+export function activeModelStreamsOf(payload) {
+  if (!payload || typeof payload !== 'object') return null
+  const lists = Array.isArray(payload.groups)
+    ? payload.groups.map((g) => (g && Array.isArray(g.tickets)) ? g.tickets : [])
+    : Array.isArray(payload.tickets) ? [payload.tickets] : null
+  if (!lists) return null
+  return lists.reduce((n, ts) => n + inFlightOf(ts), 0) + RESIDENT_MODEL_STREAMS
+}
+
+/** Board view-model: { activeModelStreams, budget, withinBudget } — or null when unusable. */
+export function concurrencyOf(payload) {
+  const streams = activeModelStreamsOf(payload)
+  if (streams == null) return null
+  return { activeModelStreams: streams, budget: CONCURRENCY_BUDGET, withinBudget: streams <= CONCURRENCY_BUDGET }
+}
+
 /**
  * @param {{method:string, path:string, query:URLSearchParams, body?:any}} request
  * @param {ReturnType<typeof defaultDeps>} deps
@@ -151,6 +194,27 @@ export async function handle(request, deps) {
       } catch { /* workspace unreadable: skip */ }
     }
     return r(200, { status, total: openGapTotalOf({ groups }), groups })
+  }
+
+  /* ───────────────────────── WI-2026-0036: GET /concurrency ───────────────────────── */
+
+  /**
+   * Global active-model-stream estimate for the board header badge, computed from the ticket
+   * boards themselves (see the口径 comment on activeModelStreamsOf above). One aggregate pass
+   * across registered workspaces mirroring /board-all: missing dirs and throwing boards are
+   * skipped, never fatal. Takes no parameters; always 200 — an empty platform still reports
+   * the resident streams.
+   */
+  if (method === 'GET' && sub === '/concurrency') {
+    const groups = []
+    for (const w of deps.listWorkspaces()) {
+      if (!w.path || !existsSync(w.path)) continue
+      try {
+        const b = await deps.board(deps.resolveWorkspace(w.path))
+        if (Array.isArray(b.tickets)) groups.push({ workspace: w.path, title: w.title || basename(w.path), tickets: b.tickets })
+      } catch { /* workspace unreadable: skip */ }
+    }
+    return r(200, concurrencyOf({ groups }))
   }
 
   /* ───────────────────────── WI-2026-0014: projects / preview / workspace ───────────────────────── */
