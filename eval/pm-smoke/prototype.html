@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>复习题 · 可体验样张 · WI-2026-0001</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.6 system-ui,-apple-system,"PingFang SC",sans-serif;background:#eef0f6;color:#1e1e2e}
+header,main{max-width:900px;margin:0 auto;padding:0 20px}
+header{padding-top:24px}
+h1{font-size:20px;margin:0 0 4px}
+.muted{color:#66687a;font-size:12px}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 16px}
+nav button{border:1px solid #c9ccdb;background:#fff;border-radius:999px;padding:5px 10px;cursor:pointer;font:inherit;font-size:12px}
+nav button.active{background:#1e1e2e;color:#fff;border-color:#1e1e2e}
+main{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;padding-bottom:36px}
+aside{flex:0 0 400px;max-width:100%;background:#1e1e2e;color:#cdd6f4;border-radius:14px;overflow:hidden;box-shadow:0 12px 32px rgba(20,24,40,.22)}
+.side{width:100%;padding:16px}
+.side h2{font-size:15px;margin:0}
+.side p{font-size:12px;margin:6px 0}
+.panel{flex:1;min-width:230px;background:#fff;border-radius:12px;padding:16px 18px;font-size:12.5px}
+.panel h2{font-size:14px;margin:0 0 6px}
+.panel li{margin:4px 0}
+.bar{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #313244}
+.bar b{font-size:13px;font-weight:600}
+.bar span{color:#a6adc8;letter-spacing:3px;font-size:11px}
+.tabs{display:flex;gap:4px;padding:8px 10px;border-bottom:1px solid #313244;font-size:12px}
+.tab{flex:1;text-align:center;padding:5px 2px;border-radius:6px;color:#a6adc8}
+.tab.on{background:#313244;color:#cdd6f4}
+.body{padding:14px 16px 18px;min-height:420px}
+.view[hidden]{display:none}
+.card{background:#313244;border:1px solid #45475a;border-radius:9px;padding:10px 12px;margin:8px 0}
+.q{font-size:13px;color:#cdd6f4;margin:0 0 6px}
+.q b{color:#89b4fa;margin-right:6px}
+.a{font-size:12px;color:#bac2de;margin:0;border-top:1px dashed #585b70;padding-top:6px}
+.a i{font-style:normal;color:#a6e3a1;margin-right:4px}
+.primary,.secondary,.danger{border:0;border-radius:8px;padding:8px 12px;font:inherit;font-size:13px;cursor:pointer;margin-top:10px}
+.primary{background:#6366f1;color:#fff}
+.secondary{background:#45475a;color:#cdd6f4}
+.danger{background:#f38ba8;color:#1e1e2e}
+button:disabled{opacity:.55;cursor:not-allowed}
+.alert{background:#3a2733;border:1px solid #f38ba8;color:#f5c2d5;border-radius:8px;padding:10px 12px;font-size:12.5px}
+.ok{color:#a6e3a1;font-size:12px}
+.small{color:#a6adc8;font-size:11.5px}
+.sk{height:46px;border-radius:8px;background:#313244;margin:8px 0;animation:p 1s infinite alternate}
+@keyframes p{from{opacity:.45}to{opacity:1}}
+:focus-visible{outline:2px solid #89b4fa;outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <h1>复习题 · 可体验样张</h1>
+  <p class="muted">WI-2026-0001 · clarifying 证据：不进仓库、不部署、不接真数据（合成笔记）。与 AC 冲突以 <b>prd.md</b> 为准。</p>
+  <nav id="nav" aria-label="状态">
+    <button data-s="success" class="active">① 首次成功</button>
+    <button data-s="empty">② 空态（未生成）</button>
+    <button data-s="loading">③ 生成中</button>
+    <button data-s="error">④ 失败 + 重试</button>
+    <button data-s="reload">⑤ 重开 / 笔记更新</button>
+  </nav>
+</header>
+<main>
+  <aside>
+    <div class="bar"><b>笔记助手</b><span>📋 ⬇ ⚙ ✕</span></div>
+    <div class="tabs" role="tablist" aria-label="笔记 tab">
+      <span class="tab">提取内容</span><span class="tab">初稿笔记</span><span class="tab">改进笔记</span><span class="tab on" role="tab" aria-selected="true">复习题</span>
+    </div>
+    <div class="body">
+      <section class="view" id="v-success" aria-label="成功">
+        <p class="ok">● 已写入笔记缓存 · 合成笔记《用 AbortController 取消请求》</p>
+        <p class="small" style="margin:2px 0 0">3 道复习题 · 参考答案仅依据当前笔记</p>
+        <div class="card"><p class="q"><b>Q1</b>abort() 之后，fetch 返回的 Promise 会怎样？</p><p class="a"><i>参考答案</i>以 AbortError 拒绝。</p></div>
+        <div class="card"><p class="q"><b>Q2</b>请求结束后为什么必须 removeEventListener？</p><p class="a"><i>参考答案</i>避免重复监听与内存泄漏（在 finally 里解绑）。</p></div>
+        <div class="card"><p class="q"><b>Q3</b>signal 是什么？</p><p class="a"><i>参考答案</i>传给 fetch 的可中止信号；abort 后监听它的请求会被取消。</p></div>
+        <button class="secondary" id="btn-again">重新生成复习题</button>
+        <p class="small">对应 AC-2 / AC-3 / AC-4。想走完整流程：切到「② 空态」点按钮。</p>
+      </section>
+
+      <section class="view" id="v-empty" aria-label="空态" hidden>
+        <h2>还没有复习题</h2>
+        <p class="small">用当前笔记生成 3 道题，检验自己是否真的看懂了。</p>
+        <p class="small">当前笔记：《用 AbortController 取消请求》</p>
+        <button class="primary" id="btn-start">生成复习题</button>
+        <p class="small">对应 AC-1：只有存在缓存笔记时才有这个 tab 与按钮。</p>
+      </section>
+
+      <section class="view" id="v-loading" aria-label="生成中" hidden>
+        <h2>正在生成复习题…</h2>
+        <p class="small" role="status">按钮已禁用，重复点击不会发出第二次请求。</p>
+        <div class="sk"></div><div class="sk"></div><div class="sk"></div>
+        <button class="primary" disabled>生成中…</button>
+        <p class="small">对应 AC-2：loading ≤300ms 出现；成功 ≤5s（E-1 目标）。</p>
+      </section>
+
+      <section class="view" id="v-error" aria-label="失败" hidden>
+        <div class="alert" role="alert"><b>生成失败：API 请求频率超限，请稍后重试</b><br>没有显示部分题目，也没有写入缓存。</div>
+        <button class="danger" id="btn-retry">重试</button>
+        <p class="small">上次成功的 3 道题仍在（失败不覆盖旧题）。</p>
+        <p class="small">对应 AC-6：模拟 429；自动请求 ≤2 次；成功后换新题。</p>
+      </section>
+
+      <section class="view" id="v-reload" aria-label="重开与笔记更新" hidden>
+        <h2>重开 / 笔记更新</h2>
+        <p class="small">· 刷新或关闭重开：成功结果从缓存直接显示，<b>不再调 LLM</b>（AC-4）。<br>· 重新生成笔记并成功：旧复习题作废，回到空态，必须重新生成（AC-5）。</p>
+        <button class="secondary" id="btn-reload">模拟刷新重开 → 见缓存</button><br>
+        <button class="danger" id="btn-next">模拟重新生成笔记成功 → 旧题失效</button>
+        <p class="small">对应 AC-4 / AC-5。</p>
+      </section>
+    </div>
+  </aside>
+  <section class="panel">
+    <h2>30 秒怎么看</h2>
+    <ol>
+      <li>默认就是「首次成功」：3 张卡片，每张一个题干 + 参考答案（合成数据）。</li>
+      <li>按上方 ①→⑤ 顺序点：成功 → 空态点「生成复习题」→ loading → 成功。</li>
+      <li>点 ④ 看错误提示与「重试」；点 ⑤ 看「重开不重算」与「笔记更新后旧题失效」。</li>
+    </ol>
+    <p class="muted">样张只表达用户可见行为，不是交付物，不锁实现（路由/字段/prompt 由 dev 定）。</p>
+  </section>
+</main>
+<script>
+(function(){
+  var views = ['success','empty','loading','error','reload'];
+  var nav = Array.prototype.slice.call(document.querySelectorAll('#nav button'));
+  var timer = null;
+  function show(name){
+    views.forEach(function(v){ document.getElementById('v-'+v).hidden = v !== name; });
+    nav.forEach(function(b){ b.classList.toggle('active', b.dataset.s === name); });
+    if (name !== 'loading' && timer) { clearTimeout(timer); timer = null; }
+  }
+  function generate(){
+    show('loading');
+    timer = setTimeout(function(){ timer = null; show('success'); }, 900);
+  }
+  nav.forEach(function(b){ b.addEventListener('click', function(){ show(b.dataset.s); }); });
+  document.getElementById('btn-start').addEventListener('click', generate);
+  document.getElementById('btn-again').addEventListener('click', generate);
+  document.getElementById('btn-retry').addEventListener('click', generate);
+  document.getElementById('btn-reload').addEventListener('click', function(){ show('success'); });
+  document.getElementById('btn-next').addEventListener('click', function(){ show('empty'); });
+})();
+</script>
+</body>
+</html>

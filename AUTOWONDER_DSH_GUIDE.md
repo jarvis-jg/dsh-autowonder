@@ -1,0 +1,132 @@
+# DSH 版 AutoWonder — 使用指南（Phase 3）
+
+> 一句话：**工单为入口，数字人小队按确定性流水线交付**。你只需要提交工单；调度员驱动产品 → 开发 → 评审 → 测试 → 发布，每步凭证据推进，全自动到上线（有部署目标就部署，没有就止于合并打 tag）。
+
+> 已验证：`fullchain`（WI-2026-0001，S，≈20 min）、`solo`（WI-2026-0002，S，≈15 min）、`standard`（WI-2026-0003，M，≈41 min）三种模式各跑通一次，全部零返工。
+
+## 1. 你有什么
+
+### 团队（数字人工作台可见，均可单独对话）
+
+| 数字人 | 预设 ID | 职责 | 专属技能 |
+|---|---|---|---|
+| 交付调度员 | `dh-aw-dispatcher` | **唯一入口**；状态机、派工、证据校验、打回/阻塞 | `sdlc-pipeline` |
+| 产品经理 | `dh-aw-pm` | 需求澄清、PRD、验收标准；AI 工单加 §10「AI 能力与评估」；按需 `evidence/prototype.html`（可体验样张）/ `evidence/evals.md` | `requirement-clarification`、`prototype-and-evals` |
+| 开发工程师 | `dh-aw-dev` | 技术设计、计划、TDD 实现、返工 | `tech-design-planning` / `tdd-implementation` / `systematic-debugging` |
+| 代码评审员 | `dh-aw-reviewer` | 独立审查、问题分级编号、复审核销 | `code-review` |
+| 测试工程师 | `dh-aw-qa` | 用例矩阵、验收测试、回归 | `acceptance-testing` |
+| 发布工程师 | `dh-aw-release` | 分支收尾、tag、部署/冒烟/回滚 | `release-finish` |
+
+调度员的 `subagent` 工具已开放 `agent_preset`（允许列表 = 上面 5 个岗位），派工时子代理以对应岗位的人设与技能工作。
+
+### 协议文件（工作区根目录，所有数字人自动加载）
+
+- `IT_TEAM_CHARTER.md` — 团队公约：工单模型、目录协议、交接规范、质量底线、版本策略、自动化边界
+- `squads/README.md` — 小队模式与岗位序列
+- `tickets/_template/` — 工单模板（TICKET / HANDOFF / LOG）
+- `tickets/WI-2026-0001/`、`WI-2026-0002/`、`WI-2026-0003/` — 三张已完成的示例工单，evidence 可作参考
+- `playground/demo-api/` — 示例仓库（main @ v0.3.0，带 `CLAUDE.md` 项目硬约束）
+
+### 插件改动（`digital-humans/`）
+
+新增 `delegationTargets` 字段：数字人编辑页「可派工的团队成员 ID」→ 映射为 `subagent` 的 `allowedAgentPresets`。
+
+## 2. 怎么用
+
+### 提交一张工单
+
+**必须从「交付调度员」数字人会话发起。** 在数字人工作台点「交付调度员」→ 发起对话，输入：
+
+```
+新建工单：<把需求说清楚，一两段即可>，模式 standard，仓库 /abs/path/to/repo
+```
+
+或者对它说 `处理工单 tickets/WI-xxxx`。
+
+**为什么必须**：DSH 的 delegation depth 从会话根算起。数字人会话是 depth 0，调度员派岗位是 depth 1，岗位各司其职。如果从普通会话 / root 派一个"调度员"子代理，它就是 depth 1，**无法再派岗位子代理**，只能"代执行"——职责分离被削弱，岗位技能形同虚设（WI-2026-0004 就是这样跑的，lessons P-1 记录了这一点）。普通会话也没有 `agent_preset`，子代理不会以岗位人设工作。
+
+**新开会话**才会看到最新的工具与技能（工具注册和技能改动在会话创建时快照）。
+
+### 工单 frontmatter 里你需要决定的
+
+| 字段 | 说明 |
+|---|---|
+| `squad` | `solo` / `dev-review` / `standard` / `fullchain` / `quickfix`（yaml）/ `greenfield`（yaml，从零项目）；自定义放 `squads/<name>.yaml` |
+| `size` | 调度员判断。S：≤2 个代码文件且 ≤50 行；M：50–300 行；L：更大或跨模块 |
+| `repo` | 目标代码仓库绝对路径（必须是 git 仓库，工作区干净） |
+| `deploy_target` | **留空 = 不部署**，止于合并到主分支 + 打 tag |
+| `branch` | 默认 `wi/<id>`，一工单一分支 |
+
+### 工单目录谁写什么
+
+| 文件 | 谁写 | 通过什么 |
+|---|---|---|
+| `TICKET.md` frontmatter / `LOG.md` | 调度员 | `ticket_transition` |
+| `HANDOFF.md` / `registry.json` | 调度员 | `ticket_handoff` |
+| `evidence/*.md` | 岗位 | 岗位自己写 |
+
+岗位任务包里明令禁止改前两类文件。
+
+### 看进度与操作（左侧导航「工单看板」）
+
+- 看板聚合所有 workspace 的工单，5 秒自动刷新；可按状态筛选。
+- **「在调度员会话中打开」**（卡片抽屉右上角）：以「交付调度员」预设新开会话并自动填入 `处理工单 tickets/WI-xxx`——这是保证岗位隔离的正确入口（depth 0 → 岗位 depth 1）。
+- **「新建工单」**（右上角）：表单填标题 / 模式 / 规模 / 仓库 / 正文 → 创建。返回 `warnings`（如标题与"不包含"矛盾）和 `lessonHints`（相关历史经验），有 warning 先改工单再派。
+- **假设闭环**：抽屉里每个 open 的 A-n 有「接受 / 推翻」；推翻时填"新工单标题"会自动开一张后续工单（继承 squad / repo，正文引用原假设）。
+- 也可对调度员说 `查看 tickets/ 下所有工单的状态`（走 `ticket_board`）。
+
+## 3. 流程
+
+```
+intake → [pm] clarifying → [dev] design+plan → [dev] implement
+       → [reviewer] reviewing ──PASS──▶ [qa] testing ──PASS──▶ [release] releasing → done
+              │ REJECT（≤3 轮）                    │ FAIL
+              ▼                                   ▼
+           implement（返工，按 R-n 编号核销）  ◀───┘
+任何步骤 BLOCKED → status: blocked, assignee: human
+```
+
+每步的产物是工单目录下的固定文件。调度员**只认文件**，并且会独立复核：head_commit 一致性、RED 提交用 worktree 复跑、tag 用 `^{commit}` 核对、交接项编号闭环、evidence 篇幅上限。
+
+## 4. 自动化边界
+
+- 自动推进到 `releasing`；`deploy_target` 非空则部署 + 冒烟，失败回滚并标 `blocked`。
+- **强制人工门**：不可逆风险（删库、覆盖生产数据、删受保护分支、**push 到远端**、对外不可撤回发布）→ 立即停止，`assignee: human`。
+- 返工上限：评审 3 轮、测试 3 轮，超过 → `blocked`。
+- 想加"合并前确认"：改 `IT_TEAM_CHARTER.md` §6 + `sdlc-pipeline` 的 `releasing` 通过条件。
+
+## 5. 定制
+
+| 想做什么 | 怎么做 |
+|---|---|
+| 换岗位人设/口径 | 数字人工作台编辑 persona / guardrails |
+| 改某步做法 | 编辑该岗位的技能 |
+| 增减流程步骤 | 改 `sdlc-pipeline` 步骤表 + `squads/README.md` |
+| 新增岗位 | 新建 `aw-<role>`（关闭委派）→ 加入调度员「可派工的团队成员」→ 在小队文件登记 |
+| 换模型 | 派工时 `subagent` 支持 `provider/model/reasoning_effort` |
+| 多仓库 | 每张工单的 `repo` 独立，无需改配置 |
+
+## 6. 已知限制
+
+1. **流程靠调度员按技能执行**，不是平台级状态机。但记录、编号登记、独立复核（`ticket_*`）已是确定性代码，调度员只做判断。
+2. **delegation depth 是硬限制**：岗位之间不能直接对话，全部经调度员中转；调度员必须从数字人会话发起（见 §2）。
+3. **权限是会话级**：所有数字人共享同一沙箱；生产凭据不要放在数字人可读处。
+4. **目标仓库需有可运行的测试命令**；没有测试的仓库 QA 会把所有 AC 走手工验证。
+5. ~~改了 lib/ 要手动触发 HMR~~ **已修（Phase 3 B，已实测）**：bundle 自监听 `lib/` 与 `index.js`，变化 2.6s 后在 **profile 的** `cordis.patch.yml` 追加 `# autowonder self-reload <时间戳>` → HMR 重组 → 旧实例 dispose → 新实例 import 新代码（实测全程 ≈5s）。注意两个坑：(a) 必须是 profile patch 而非 bundle 自己的 patch——HMR 只监听前者；(b) Host 进程没有 `DSH_PROFILE_DIR` 环境变量（只有 shell 调用有），要从 `ctx.get('profileContext').dir` 取。诊断日志在 `$TMPDIR/autowonder-selfreload.log`；关掉设 `AUTOWONDER_NO_SELF_RELOAD=1`。**注意只监听 Host 侧**（`lib/`、`index.js`）；改 `client.js`（浏览器端）需要 ⌘R 刷新页面。
+6. **`plugin_manager install_bundle` 可能报 `HMR transactions cannot be nested`**（DSH 并发 bug）：pnpm 安装会完成，但 `bundles` 列表可能没写入 profile 的 `package.json`，需手动补一行再触发重组。
+
+## 7. 上真实仓库的建议
+
+1. 先挑 **`standard` 模式、S 或 M 规模**的需求试水；不要一上来就 L。
+2. 目标仓库 `main` 工作区先提交干净，有版本清单（`package.json` 等）最好——dev 会自动升版本，release 的 tag 跟随清单。
+3. 仓库若有自己的 `CLAUDE.md` / `AGENTS.md`（项目级约束），岗位会通过 `instructionFiles` 自动加载；若项目有硬约束（如 geek-scripts 的"熔断即停"），在工单正文里再强调一遍。
+4. 第一张工单跑完看 `lessons.md`——岗位会自己发现协议漏洞并提出改进，这是这个系统最值钱的产出。
+
+## 8. 经验沉淀
+
+每张工单收尾写 `evidence/lessons.md`（`- **K-n …**` / `- **P-n …**`），`ticket_transition` 到 done 时自动折进 `tickets/_lessons/index.md`；新建工单时 `ticket_init` 按 squad / type / repo 匹配历史 K/P 作为 `lessonHints` 返回，调度员 intake 时注入任务包。目前索引里已有 5 张工单 49 条经验。
+
+## 9. 参考与致谢
+
+- AutoWonder（阿里云开源）：工单/小队/SDLC/门禁/交接的设计蓝本 — [github.com/aliyun/alibabacloud-autowonder](https://github.com/aliyun/alibabacloud-autowonder)
+- superpowers（obra）：brainstorming / writing-plans / TDD / code-review / debugging / finishing-a-branch 被拆解吸收到各岗位技能 — [github.com/obra/superpowers](https://github.com/obra/superpowers)

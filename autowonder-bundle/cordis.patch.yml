@@ -1,0 +1,4 @@
+- insert:
+    - id: autowonder
+      name: '@local/dsh-autowonder'
+# self-reload 2026-12-26T03:42:21.357Z

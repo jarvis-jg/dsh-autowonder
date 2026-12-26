@@ -1,0 +1,925 @@
+/**
+ * Ticket store: files are the ticket. Every write is atomic (tmp + rename) and
+ * serialized per ticket so two tool calls never interleave edits.
+ *
+ * Layout:
+ *   tickets/<id>/TICKET.md     frontmatter (YAML) + body
+ *   tickets/<id>/HANDOFF.md    append-only ledger, one "## n. role · step · time" section per handoff
+ *   tickets/<id>/LOG.md        append-only table, one row per transition
+ *   tickets/<id>/evidence/     role outputs; evidence/_stale/ holds archived runs
+ *   squads/<name>.yaml         optional squad declarations (fallback: built-in)
+ */
+import { readFile, writeFile, rename, mkdir, readdir, stat, rm, cp } from 'node:fs/promises'
+import { existsSync, readdirSync } from 'node:fs'
+import { join, resolve, basename } from 'node:path'
+import { randomBytes } from 'node:crypto'
+
+const WID_RE = /^WI-\d{4}-\d{3,}$/
+const STATUSES = ['intake', 'clarifying', 'planning', 'implementing', 'reviewing', 'testing', 'releasing', 'done', 'blocked', 'cancelled']
+const ASSIGNEES = ['dispatcher', 'pm', 'dev', 'reviewer', 'qa', 'release', 'human']
+const SQUADS = ['solo', 'dev-review', 'standard', 'fullchain']
+const SIZES = ['S', 'M', 'L']
+const TYPES = ['feature', 'bug', 'task', 'spike']
+const PREFIXES = ['D', 'R', 'DR', 'DEF', 'A', 'Q']
+const BLOCKING_PREFIXES = ['R', 'DEF', 'Q']
+
+/** Does an open registry item block progression? R/DEF/Q block unless marked `minor`; A/DR/D never block. */
+export function isBlocking(r) {
+  if (r.status !== 'open') return false
+  if (r.severity === 'minor' || r.severity === 'info') return false
+  return BLOCKING_PREFIXES.includes(r.prefix)
+}
+
+/** Built-in sequences; squads/*.yaml may override. */
+export const BUILTIN_SQUADS = {
+  solo:      { steps: ['implement', 'testing', 'releasing'],            roles: ['dev', 'qa', 'release'] },
+  'dev-review': { steps: ['implement', 'reviewing', 'testing', 'releasing'], roles: ['dev', 'reviewer', 'qa', 'release'] },
+  standard:  { steps: ['design+plan', 'implement', 'reviewing', 'testing', 'releasing'], roles: ['dev', 'reviewer', 'qa', 'release'] },
+  fullchain: { steps: ['clarifying', 'design+plan', 'implement', 'reviewing', 'testing', 'releasing'], roles: ['pm', 'dev', 'reviewer', 'qa', 'release'] },
+}
+const STEP_ROLE = {
+  clarifying: 'pm', 'design+plan': 'dev', implement: 'dev', reviewing: 'reviewer', testing: 'qa', releasing: 'release', close: 'dispatcher',
+}
+const STEP_STATUS = {
+  intake: 'intake', clarifying: 'clarifying', 'design+plan': 'planning', implement: 'implementing',
+  reviewing: 'reviewing', testing: 'testing', releasing: 'releasing', close: 'done',
+}
+
+/* ───────────────────────── path helpers ───────────────────────── */
+
+export function resolveWorkspace(p) {
+  const r = resolve(p)
+  if (!existsSync(r)) throw new Error(`ERR_WORKSPACE_MISSING: 工作区不存在：${r}`)
+  return r
+}
+const ticketsDir = (ws) => join(ws, 'tickets')
+const ticketDir = (ws, id) => {
+  if (!WID_RE.test(id)) throw new Error(`ERR_BAD_TICKET_ID: 工单 ID 不合法：${id}（应为 WI-YYYY-NNNN）`)
+  return join(ticketsDir(ws), id)
+}
+const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, '+00:00')
+const nowLocal = () => {
+  const d = new Date()
+  const off = -d.getTimezoneOffset()
+  const sign = off >= 0 ? '+' : '-'
+  const pad = (n) => String(Math.abs(n)).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`
+}
+
+/* ───────────────────────── per-ticket lock ───────────────────────── */
+
+const locks = new Map()
+async function withLock(key, fn) {
+  const prev = locks.get(key) || Promise.resolve()
+  let release
+  const next = new Promise((r) => { release = r })
+  locks.set(key, prev.then(() => next))
+  await prev
+  try { return await fn() } finally { release(); if (locks.get(key) === prev.then(() => next)) locks.delete(key) }
+}
+
+/* ───────────────────────── atomic write ───────────────────────── */
+
+async function atomicWrite(file, content) {
+  await mkdir(join(file, '..'), { recursive: true })
+  const tmp = `${file}.${process.pid}.${randomBytes(3).toString('hex')}.tmp`
+  await writeFile(tmp, content, 'utf8')
+  await rename(tmp, file)
+}
+
+/* ───────────────────────── frontmatter ───────────────────────── */
+
+/** Parse simple YAML frontmatter: flat scalars only. Returns ordered map. */
+export function parseFrontmatter(text) {
+  const m = text.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/)
+  if (!m) return null
+  const fm = {}
+  const order = []
+  for (const line of m[1].split('\n')) {
+    if (!line.trim() || line.trim().startsWith('#')) continue
+    const kv = line.match(/^([A-Za-z_][\w-]*):\s*(.*)$/)
+    if (!kv) continue
+    let v = kv[2].trim()
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1)
+    fm[kv[1]] = v
+    order.push(kv[1])
+  }
+  return { fm, order, body: m[2].replace(/^\n+/, '') }
+}
+
+const fmNeedsQuote = (v) => /[:#]\s|^\s|\s$|^["']|^[|>&*!%@`]|^(true|false|null|~|\d+(\.\d+)?)$/.test(v) || v === ''
+const fmScalar = (v) => {
+  const s = String(v)
+  return fmNeedsQuote(s) ? JSON.stringify(s) : s
+}
+
+export function serializeFrontmatter(fm, order, body) {
+  const seen = new Set()
+  const lines = []
+  for (const k of order) { if (k in fm && !seen.has(k)) { seen.add(k); lines.push(`${k}: ${fmScalar(fm[k])}`) } }
+  for (const k of Object.keys(fm)) { if (!seen.has(k)) { seen.add(k); lines.push(`${k}: ${fmScalar(fm[k])}`) } }
+  return `---\n${lines.join('\n')}\n---\n\n${body.replace(/^\n+/, '')}`
+}
+
+const FM_ORDER = ['id', 'title', 'type', 'squad', 'size', 'status', 'assignee', 'step', 'priority', 'repo', 'branch',
+  'base_commit', 'head_commit', 'review_round', 'test_round', 'deploy_target', 'blocked_reason', 'blocked_from', 'created', 'updated']
+
+/* ───────────────────────── read ───────────────────────── */
+
+export async function readTicket(ws, id) {
+  const dir = ticketDir(ws, id)
+  const file = join(dir, 'TICKET.md')
+  if (!existsSync(file)) return null
+  const text = await readFile(file, 'utf8')
+  const parsed = parseFrontmatter(text)
+  if (!parsed) throw new Error(`${file} 缺少 frontmatter`)
+  const registry = await readRegistry(dir)
+  const log = await readLog(dir)
+  const handoff = await readHandoff(dir)
+  const evDir = join(dir, 'evidence')
+  let evidence = []
+  if (existsSync(evDir)) {
+    evidence = (await readdir(evDir)).filter((f) => f.endsWith('.md')).sort()
+  }
+  return {
+    id, dir, fm: parsed.fm, body: parsed.body, registry, log, handoff, evidence,
+    openItems: registry.filter((r) => r.status === 'open'),
+    blockingOpen: registry.filter(isBlocking),
+  }
+}
+
+async function readRegistry(dir) {
+  const file = join(dir, 'registry.json')
+  if (!existsSync(file)) return []
+  try { return JSON.parse(await readFile(file, 'utf8')) } catch { return [] }
+}
+async function writeRegistry(dir, reg) {
+  await atomicWrite(join(dir, 'registry.json'), `${JSON.stringify(reg, null, 2)}\n`)
+}
+async function readLog(dir) {
+  const file = join(dir, 'LOG.md')
+  if (!existsSync(file)) return ''
+  return readFile(file, 'utf8')
+}
+async function readHandoff(dir) {
+  const file = join(dir, 'HANDOFF.md')
+  if (!existsSync(file)) return ''
+  return readFile(file, 'utf8')
+}
+
+/* ───────────────────────── board ───────────────────────── */
+
+export async function board(ws) {
+  const root = ticketsDir(ws)
+  if (!existsSync(root)) return { workspace: ws, tickets: [] }
+  const ids = (await readdir(root, { withFileTypes: true }))
+    .filter((e) => e.isDirectory() && WID_RE.test(e.name))
+    .map((e) => e.name).sort()
+  const tickets = []
+  for (const id of ids) {
+    try {
+      const t = await readTicket(ws, id)
+      if (!t) continue
+      const created = Date.parse(t.fm.created || '')
+      const updated = Date.parse(t.fm.updated || '')
+      /** Only lossless-JSON values: tool output rejects undefined / NaN / Infinity. */
+      const row = {
+        id, title: t.fm.title || '', squad: t.fm.squad || '', size: t.fm.size || '',
+        status: t.fm.status || '', step: t.fm.step || '', assignee: t.fm.assignee || '',
+        priority: t.fm.priority || '', repo: t.fm.repo || '',
+        minutes: Number.isFinite(created) && Number.isFinite(updated) ? Math.round((updated - created) / 60000) : null,
+        openItems: t.openItems.length, blockingOpen: t.blockingOpen.length,
+        evidence: t.evidence.length,
+      }
+      if (t.fm.blocked_reason) row.blocked_reason = t.fm.blocked_reason
+      // Watchdog (ROADMAP 6.3): how long the ticket has sat in its current step, against the
+      // size-scaled expectation. `stale` = more than 2× expected; the board tints those cards.
+      const stepMin = Number.isFinite(updated) ? Math.round((Date.now() - updated) / 60000) : null
+      row.stepMinutes = stepMin
+      const exp = expectedStepMinutes(t.fm.step, t.fm.size)
+      if (exp && stepMin != null && !['done', 'cancelled', 'intake', 'blocked'].includes(t.fm.status)) {
+        row.expectedMinutes = exp
+        if (stepMin > 2 * exp) row.stale = true
+      }
+      tickets.push(row)
+    } catch (err) {
+      tickets.push({ id, error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+  return { workspace: ws, tickets }
+}
+
+/** Strip keys whose value is undefined so every tool result is lossless JSON. */
+export function lossless(v) {
+  if (Array.isArray(v)) return v.map(lossless)
+  if (v && typeof v === 'object') {
+    const out = {}
+    for (const [k, x] of Object.entries(v)) if (x !== undefined) out[k] = lossless(x)
+    return out
+  }
+  return v
+}
+
+/**
+ * Structured view of tickets/_lessons/index.md for the board's 经验 tab: every lesson with its
+ * kind (K/P), source ticket and header, plus per-ticket counts. Not filtered by relevance —
+ * this is the browsing surface, `relevantLessons` is the injection surface.
+ */
+export async function readLessonsIndex(ws) {
+  const file = LESSONS_FILE(ws)
+  if (!existsSync(file)) return { file, tickets: [], items: [] }
+  const text = await readFile(file, 'utf8')
+  const parts = text.split(/<!-- ([^:]+):begin -->/).slice(1)
+  const items = []
+  const tickets = []
+  for (let i = 0; i < parts.length; i += 2) {
+    const from = parts[i]
+    const body = parts[i + 1] || ''
+    const title = (body.match(/^## (.*)$/m) || [])[1]?.replace(/^.*? — /, '').trim() || ''
+    const header = (body.match(/^(squad=.*)$/m) || [])[1] || ''
+    const ls = extractLessons(body)
+    for (const it of ls) items.push({ ...it, kind: it.id[0], from })
+    tickets.push({ id: from, title, header, count: ls.length, k: ls.filter((x) => x.id.startsWith('K')).length, p: ls.filter((x) => x.id.startsWith('P')).length })
+  }
+  return { file, tickets, items }
+}
+
+/* ───────────────────────── watchdog ───────────────────────── */
+/** Expected minutes per step for size S (from the dispatcher skill); M ≈ 2×, L ≈ 4×. */
+const STEP_MINUTES_S = { clarifying: 2, 'design+plan': 3, implement: 10, reviewing: 3, testing: 5, releasing: 5, close: 3 }
+const SIZE_FACTOR = { S: 1, M: 2, L: 4 }
+export function expectedStepMinutes(step, size) {
+  const base = STEP_MINUTES_S[step]
+  return base ? base * (SIZE_FACTOR[size] || 1) : null
+}
+
+/* ───────────────────────── squads ───────────────────────── */
+async function squadOf(ws, name) {
+  try { return (await loadSquads(join(ws, 'squads')))[name] || BUILTIN_SQUADS.standard } catch { return BUILTIN_SQUADS.standard }
+}
+
+/**
+ * Is `{status, step}` a legal next move for a ticket currently at `fm` (squad sequence `sq`)?
+ * Returns true, or a human-readable reason. Rules:
+ *  - intake → first step, blocked, cancelled
+ *  - a step → the next step in the sequence, or an earlier step (打回), or blocked/cancelled
+ *  - last step → close (done)
+ *  - blocked → back to the step it was blocked from (fm.blocked_from), or cancelled
+ *  - done/cancelled are terminal (reset via ticket_init)
+ *  - status must agree with step (STEP_STATUS), and the assignee must be the step's role or dispatcher/human
+ */
+export function legalTransition(fm, to, sq) {
+  const steps = sq.steps
+  const idx = (s) => steps.indexOf(s)
+  const terminal = ['done', 'cancelled']
+  if (fm.status === 'done' || fm.status === 'cancelled') return `工单已 ${fm.status}，不能迁移（重跑请用 ticket_init reset）`
+  // blocked / cancelled are control states, not pipeline steps: any current step may enter them.
+  if (to.status === 'cancelled') return true
+  if (to.status === 'blocked') return true
+  const expectedStatus = STEP_STATUS[to.step]
+  if (expectedStatus === undefined) return `step 不合法：${to.step}`
+  if (to.status !== expectedStatus) return `status=${to.status} 与 step=${to.step} 不匹配（应为 ${expectedStatus}）`
+  // ROADMAP 10.3 — role guard: a step may only be assigned to its own role (or dispatcher / human).
+  const expectedRole = STEP_ROLE[to.step]
+  if (expectedRole && to.assignee && to.assignee !== expectedRole && !['dispatcher', 'human'].includes(to.assignee)) {
+    return `assignee=${to.assignee} 与 step=${to.step} 的岗位（${expectedRole}）不匹配——${to.step} 只能由 ${expectedRole} 做`
+  }
+  if (to.step === 'close') {
+    if (fm.step !== steps[steps.length - 1]) return `只有完成最后一步 ${steps[steps.length - 1]} 才能 close（当前 ${fm.step}）`
+    return true
+  }
+  if (to.step === 'intake') return fm.step === 'intake' ? true : `不能回到 intake（当前 ${fm.step}）`
+  if (idx(to.step) < 0) return `step ${to.step} 不在 ${fm.squad} 序列中（${steps.join(' → ')}）`
+  if (fm.status === 'blocked') {
+    const back = fm.blocked_from || fm.step
+    if (to.step !== back) return `解除阻塞应回到 ${back}（当前目标 ${to.step}）`
+    return true
+  }
+  if (fm.step === 'intake') {
+    if (to.step !== steps[0]) return `intake 后必须先做 ${steps[0]}（目标 ${to.step}）`
+    return true
+  }
+  const cur = idx(fm.step)
+  const next = idx(to.step)
+  if (next === cur + 1) return true // forward one step
+  if (next <= cur) return true // 打回 or re-run same step
+  return `不能从 ${fm.step} 跳到 ${to.step}（序列：${steps.join(' → ')}）`
+}
+
+export async function loadSquads(squadsDir) {
+  const squads = { ...BUILTIN_SQUADS }
+  if (squadsDir && existsSync(squadsDir)) {
+    for (const f of await readdir(squadsDir)) {
+      if (!/\.(ya?ml|json)$/i.test(f)) continue
+      const name = basename(f).replace(/\.(ya?ml|json)$/i, '')
+      if (!/^[a-z][a-z0-9-]*$/.test(name)) continue
+      try {
+        const text = await readFile(join(squadsDir, f), 'utf8')
+        const parsed = /\.json$/i.test(f) ? JSON.parse(text) : parseMiniYaml(text)
+        if (Array.isArray(parsed?.steps) && parsed.steps.length) {
+          squads[name] = { steps: parsed.steps.map(String), roles: Array.isArray(parsed.roles) ? parsed.roles.map(String) : [] }
+        }
+      } catch { /* skip malformed */ }
+    }
+  }
+  return squads
+}
+
+/** Minimal YAML subset for squad files: `key: value` and `- item` lists. */
+function parseMiniYaml(text) {
+  const out = {}
+  let listKey = null
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\s+#.*$/, '')
+    if (!line.trim() || line.trim().startsWith('#')) continue
+    const kv = line.match(/^([A-Za-z_][\w-]*):\s*(.*)$/)
+    if (kv) {
+      listKey = kv[1]
+      if (kv[2]) { out[kv[1]] = coerce(kv[2].trim()); listKey = null }
+      else out[kv[1]] = []
+      continue
+    }
+    const li = line.match(/^\s*-\s+(.*)$/)
+    if (li && listKey) out[listKey].push(coerce(li[1].trim()))
+  }
+  return out
+}
+const coerce = (v) => (/^\d+$/.test(v) ? Number(v) : v === 'true' ? true : v === 'false' ? false : v.replace(/^["']|["']$/g, ''))
+
+/* ───────────────────────── init / reset ───────────────────────── */
+
+export async function initTicket(ws, squads, args) {
+  // Auto-number when id is omitted (board form leaves it blank): WI-<year>-NNNN.
+  if (!args.id && !args.reset) args = { ...args, id: nextTicketId(ws, args.likeId) }
+  const { id } = args
+  const dir = ticketDir(ws, id)
+  return withLock(dir, async () => {
+    const exists = existsSync(join(dir, 'TICKET.md'))
+    if (exists && !args.reset) {
+      const t = await readTicket(ws, id)
+      return { action: 'exists', id, dir, status: t.fm.status, step: t.fm.step, hint: '已存在；要重置请传 reset:true' }
+    }
+    if (!exists) {
+      const missing = []
+      if (!args.title) missing.push('title')
+      if (!args.squad) missing.push('squad')
+      if (!args.repo) missing.push('repo')
+      if (args.squad && !squads[args.squad]) missing.push(`squad（未知模式 "${args.squad}"，可用：${Object.keys(squads).join(' / ')}）`)
+      if (missing.length) throw new Error(`ERR_MISSING_FIELD: 创建工单缺少必填项：${missing.join('、')}`)
+      const repo = resolve(args.repo)
+      if (!existsSync(repo)) throw new Error(`ERR_REPO_MISSING: repo 不存在：${repo}`)
+    }
+    const ts = nowLocal()
+    let fm, body
+    if (exists) {
+      const t = await readTicket(ws, id)
+      fm = { ...t.fm }
+      body = t.body
+      // archive evidence
+      const evDir = join(dir, 'evidence')
+      if (existsSync(evDir)) {
+        const files = (await readdir(evDir)).filter((f) => f.endsWith('.md'))
+        if (files.length) {
+          const stale = join(evDir, '_stale', ts.replace(/[:+]/g, '-'))
+          await mkdir(stale, { recursive: true })
+          for (const f of files) await rename(join(evDir, f), join(stale, f))
+        }
+      }
+      Object.assign(fm, { status: 'intake', step: 'intake', assignee: 'dispatcher', updated: ts })
+      for (const k of ['base_commit', 'head_commit', 'review_round', 'test_round', 'blocked_reason', 'blocked_from']) delete fm[k]
+      await writeRegistry(dir, [])
+      await appendLog(dir, `| ${ts} | dispatcher | 重置重跑 | evidence 已归档到 _stale/，frontmatter 回到 intake |`)
+    } else {
+      fm = {
+        id, title: args.title, type: args.type || 'feature', squad: args.squad,
+        ...(args.size ? { size: args.size } : {}),
+        status: 'intake', assignee: 'dispatcher', step: 'intake',
+        priority: args.priority || 'P2', repo: resolve(args.repo),
+        branch: args.branch || `wi/${id}`, ...(args.deploy_target ? { deploy_target: args.deploy_target } : {}),
+        created: ts, updated: ts,
+      }
+      body = (args.body || '').trim() || `# ${args.title}\n\n（正文待补：背景 / 目标 / 范围 / 验收标准 / 约束）\n`
+      // Optional structured intake fields (course lesson: 现状确认第零步 + 不做清单).
+      const extra = []
+      if (args.currentState) extra.push(`## 现状确认\n- current_state: ${args.currentState}\n`)
+      if (Array.isArray(args.outOfScope) && args.outOfScope.length) extra.push(`## 不做清单（out_of_scope）\n${args.outOfScope.map((x) => `- ${x}`).join('\n')}\n`)
+      if (Array.isArray(args.decisions) && args.decisions.length) extra.push(`## 待决策（decisions）\n${args.decisions.map((x) => `- ${x}`).join('\n')}\n`)
+      if (extra.length && !/## 现状确认|## 不做清单/.test(body)) body = body.trimEnd() + '\n\n' + extra.join('\n')
+      await mkdir(join(dir, 'evidence'), { recursive: true })
+      await atomicWrite(join(dir, 'HANDOFF.md'), `# 交接账本 — ${id}\n\n> 每一棒一条记录（由 ticket_handoff 写入）；编号登记在 registry.json。\n`)
+      await atomicWrite(join(dir, 'LOG.md'), `# 流水账 — ${id}\n\n| 时间 | 角色 | 动作 | 结果 |\n|---|---|---|---|\n`)
+      await appendLog(dir, `| ${ts} | dispatcher | 创建工单 | status: intake；squad=${args.squad}；repo=${fm.repo} |`)
+    }
+    await atomicWrite(join(dir, 'TICKET.md'), serializeFrontmatter(fm, FM_ORDER, body))
+    if (args.note) await appendLog(dir, `| ${ts} | dispatcher | 备注 | ${args.note.replace(/\|/g, '\\|')} |`)
+    notifyTicketChanged({ kind: 'init', id, status: fm.status, step: fm.step })
+    const squad = squads[fm.squad]
+    const warnings = []
+    if (fm.type && !TYPES.includes(fm.type)) warnings.push(`type "${fm.type}" 非标准（${TYPES.join('/')}）`)
+    if (fm.size && !SIZES.includes(fm.size)) warnings.push(`size "${fm.size}" 非标准（S/M/L）`)
+    warnings.push(...titleScopeWarnings(fm.title, body))
+    const out = {
+      action: exists ? 'reset' : 'created', id, dir, fm, squad: { name: fm.squad, ...squad }, warnings,
+      next: '调度员：判定规模写入 size；核对 repo 工作区干净与测试命令；记下项目指令；然后开始第一步',
+    }
+    // Past lessons relevant to this squad/type/repo, for the dispatcher to fold into task packages.
+    try {
+      const hints = await relevantLessons(ws, { squad: fm.squad, type: fm.type, repo: fm.repo, roles: (squads[fm.squad]?.roles) || [] })
+      if (hints.length) out.lessonHints = hints
+    } catch { /* index missing: fine */ }
+    return out
+  })
+}
+
+/* ───────────────────────── transition ───────────────────────── */
+
+export async function transition(ws, args) {
+  const { id } = args
+  const dir = ticketDir(ws, id)
+  return withLock(dir, async () => {
+    const t = await readTicket(ws, id)
+    if (!t) throw new Error(`ERR_UNKNOWN_TICKET: 工单不存在：${id}（先用 ticket_board 看可用工单）`)
+    const { status, step, assignee, summary } = args
+    if (!STATUSES.includes(status)) throw new Error(`ERR_BAD_STATUS: status 不合法：${status}（${STATUSES.join(' / ')}）`)
+    if (!ASSIGNEES.includes(assignee)) throw new Error(`ERR_BAD_ASSIGNEE: assignee 不合法：${assignee}（${ASSIGNEES.join(' / ')}）`)
+    if (status === 'blocked' && !args.blocked_reason) throw new Error('ERR_BLOCKED_NEEDS_REASON: status=blocked 必须给 blocked_reason，并在 blocked_reason 写明原因与所需决策')
+    // Deterministic state machine (ROADMAP 6.1): the target step must be a legal move from the
+    // current one within the ticket's squad sequence. Keeps a real dispatcher session (or a
+    // confused one) from skipping review/testing or landing on done before releasing.
+    if (!args.skipGuards) {
+      const verdict = legalTransition(t.fm, { status, step, assignee }, await squadOf(ws, t.fm.squad))
+      if (verdict !== true) throw new Error(`ERR_ILLEGAL_TRANSITION: 非法迁移：${verdict}。先用 ticket_board 看当前 step/squad 序列，再按 sdlc-pipeline 的合法迁移走`)
+    }
+    const ts = nowLocal()
+    const fm = { ...t.fm }
+    const from = { status: fm.status, step: fm.step, assignee: fm.assignee }
+    Object.assign(fm, { status, step, assignee, updated: ts })
+    if (args.size) { if (!SIZES.includes(args.size)) throw new Error(`ERR_BAD_SIZE: size 不合法：${args.size}（S / M / L）`); fm.size = args.size }
+    if (args.rounds) {
+      if (args.rounds.review_round != null) fm.review_round = String(Math.max(0, Math.floor(args.rounds.review_round)))
+      if (args.rounds.test_round != null) fm.test_round = String(Math.max(0, Math.floor(args.rounds.test_round)))
+    }
+    if (args.commits) {
+      if (args.commits.base_commit) fm.base_commit = args.commits.base_commit
+      if (args.commits.head_commit) fm.head_commit = args.commits.head_commit
+    }
+    if (args.blocked_reason) { fm.blocked_reason = args.blocked_reason; fm.blocked_from = from.step }
+    else if (status !== 'blocked') delete fm.blocked_reason
+    await atomicWrite(join(dir, 'TICKET.md'), serializeFrontmatter(fm, FM_ORDER, t.body))
+    const clean = (s) => String(s || '').replace(/\|/g, '\\|').replace(/\n+/g, ' ').slice(0, 300)
+    await appendLog(dir, `| ${ts.slice(11, 19)} | ${assignee} | ${step} | ${clean(summary)} |`)
+    const blocking = (await readRegistry(dir)).filter(isBlocking)
+    const out = {
+      id, from, to: { status, step, assignee }, at: ts,
+      blockingOpen: blocking.map((r) => `${r.prefix}-${r.n}`),
+      canProceed: blocking.length === 0,
+    }
+    if (blocking.length) out.hint = `仍有 ${blocking.length} 个阻塞编号未核销：${blocking.map((r) => `${r.prefix}-${r.n}`).join(', ')}；按公约不得推进到 done`
+    // On close, fold this ticket's lessons.md into the workspace-wide index.
+    notifyTicketChanged({ kind: 'transition', id, status, step })
+    if (status === 'done') {
+      try {
+        const r = await indexLessons(ws, id)
+        out.lessonsIndexed = r.indexed
+      } catch (err) {
+        out.lessonsIndexed = 0
+        out.lessonsIndexError = err instanceof Error ? err.message : String(err)
+      }
+      // ROADMAP 10.7 flywheel: a lesson recurring across tickets is promoted into the role's SKILL.md.
+      try {
+        const promo = await promoteRecurringLessons(ws, id)
+        if (promo.promoted?.length) out.lessonsPromoted = promo.promoted
+      } catch (err) {
+        out.promoteError = err instanceof Error ? err.message : String(err)
+      }
+      const openGaps = await listRuleGaps(ws)
+      if (openGaps.length) out.ruleGapsOpen = openGaps.length
+    }
+    return out
+  })
+}
+
+async function appendLog(dir, row) {
+  const file = join(dir, 'LOG.md')
+  const cur = existsSync(file) ? await readFile(file, 'utf8') : `# 流水账\n\n| 时间 | 角色 | 动作 | 结果 |\n|---|---|---|---|\n`
+  await atomicWrite(file, cur.endsWith('\n') ? cur + row + '\n' : cur + '\n' + row + '\n')
+}
+
+/* ───────────────────────── handoff ───────────────────────── */
+
+export async function handoff(ws, args) {
+  const { id } = args
+  const dir = ticketDir(ws, id)
+  return withLock(dir, async () => {
+    const t = await readTicket(ws, id)
+    if (!t) throw new Error(`ERR_UNKNOWN_TICKET: 工单不存在：${id}（先用 ticket_board 看可用工单）`)
+    // ROADMAP 10.3 — a handoff record must come from the role that owns the step (dispatcher may note anything).
+    const expectedRole = STEP_ROLE[args.step]
+    if (expectedRole && args.role !== expectedRole && args.role !== 'dispatcher') {
+      throw new Error(`ERR_ROLE_MISMATCH: handoff 的 role=${args.role} 与 step=${args.step} 的岗位（${expectedRole}）不匹配——只有该岗位或 dispatcher 能登记这一棒`)
+    }
+    const reg = [...t.registry]
+    const ts = nowLocal()
+    const opened = []
+    const closed = []
+    const notes = args.close_notes || {}
+
+    const nextN = (prefix) => reg.filter((r) => r.prefix === prefix).reduce((m, r) => Math.max(m, r.n), 0) + 1
+    /** "D:desc" (auto-number), "D-3:desc" (explicit), or "R:minor: desc" / "R-2:major: desc" with a severity.
+     *  Severity defaults to 'major' for R/DEF/Q (blocking) and 'info' for A/DR/D. `minor` never blocks. */
+    const parseItem = (s) => {
+      const m = String(s).match(/^\s*([A-Z]+)(?:-(\d+))?\s*:\s*(.*)$/i)
+      if (!m) throw new Error(`opens 条目格式应为 "前缀:描述"、"前缀-编号:描述" 或 "前缀:severity:描述"（severity ∈ minor/major/blocker/info），收到：${s}`)
+      const prefix = m[1].toUpperCase()
+      if (!PREFIXES.includes(prefix)) throw new Error(`ERR_UNKNOWN_PREFIX: 未知编号前缀 ${prefix}（可用：${PREFIXES.join('/')}）`)
+      // Optional "severity: " lead. Anything that looks like a severity word (any `word:` lead) must be one.
+      let rest = m[3].trim()
+      let severity = BLOCKING_PREFIXES.includes(prefix) ? 'major' : 'info'
+      const sm = rest.match(/^([A-Za-z]+)\s*:\s*(.*)$/)
+      if (sm && !/^(?:the|a|an|note|todo|fix|bug|dev|qa|pm)\b/i.test(sm[1])) {
+        const SEV = ['minor', 'major', 'blocker', 'info']
+        const ALIAS = { low: 'minor', tiny: 'minor', 轻微: 'minor', 提示: 'minor', critical: 'major', 严重: 'major', 阻塞: 'major', p0: 'major', p1: 'major', high: 'major' }
+        const rawSev = sm[1].toLowerCase()
+        const canon = ALIAS[rawSev] ?? rawSev
+        if (!SEV.includes(canon)) throw new Error(`ERR_BAD_SEVERITY: opens 条目 severity 不合法：${sm[1]}（可用：${SEV.join('/')}）；若 "${sm[1]}:" 是描述的一部分，请改写描述避免以 "词:" 开头`)
+        severity = canon; rest = sm[2].trim()
+      }
+      return { prefix, n: m[2] ? Number(m[2]) : undefined, severity, desc: rest }
+    }
+
+    for (const raw of args.opens || []) {
+      const { prefix, n: explicitN, severity, desc } = parseItem(raw)
+      const n = explicitN ?? nextN(prefix)
+      if (reg.some((r) => r.prefix === prefix && r.n === n)) throw new Error(`ERR_DUPLICATE_ITEM: 编号 ${prefix}-${n} 已登记（不要重开已有编号，用新号或 closes 核销）`)
+      const item = { id: `${prefix}-${n}`, prefix, n, desc: desc.slice(0, 300), severity, by: args.role, step: args.step, at: ts, status: 'open', ...(prefix === 'A' ? { kind: 'assumption' } : {}) }
+      reg.push(item); opened.push(item.id)
+    }
+    // assumptions (string list) → A-n. Callers may pass "A:desc" or "A-3:desc"; strip the prefix either way.
+    for (const a of args.assumptions || []) {
+      const n = nextN('A')
+      const desc = String(a).replace(/^\s*A(?:-\d+)?\s*:\s*/, '').slice(0, 300)
+      const item = { id: `A-${n}`, prefix: 'A', n, desc, by: args.role, step: args.step, at: ts, status: 'open', kind: 'assumption' }
+      reg.push(item); opened.push(item.id)
+    }
+    // closes
+    for (const raw of args.closes || []) {
+      const cid = String(raw).trim().toUpperCase()
+      const m = cid.match(/^([A-Z]+)-(\d+)$/)
+      if (!m) throw new Error(`closes 条目应为编号如 "D-1"，收到：${raw}`)
+      const item = reg.find((r) => r.prefix === m[1] && r.n === Number(m[2]))
+      if (!item) throw new Error(`ERR_UNKNOWN_ITEM: 编号 ${cid} 未登记，无法核销（先 ticket_board 或读 registry.json 看登记表）`)
+      if (item.status !== 'open') throw new Error(`ERR_ITEM_NOT_OPEN: 编号 ${cid} 已是 ${item.status}，无需再核销`)
+      item.status = 'closed'; item.closed_by = args.role; item.closed_at = ts; item.close_note = String(notes[cid] || notes[item.id] || '').slice(0, 300)
+      closed.push(cid)
+    }
+    await writeRegistry(dir, reg)
+
+    // HANDOFF section
+    const sections = (t.handoff.match(/^## \d+\./gm) || []).length
+    const sec = [
+      `## ${sections + 1}. ${args.role} · ${args.step} · ${ts.slice(0, 16)}`,
+      '',
+      `- **结论**：${args.verdict}`,
+      args.version ? `- **版本**：${args.version}` : '- **版本**：—',
+      args.evidence ? `- **证据**：${args.evidence}` : '- **证据**：—',
+      opened.length ? `- **登记**：${opened.join('、')}` : '- **登记**：无',
+      closed.length ? `- **核销**：${closed.map((c) => `${c}${notes[c] ? `（${notes[c]}）` : ''}`).join('、')}` : '- **核销**：无',
+      args.next ? `- **给下一棒**：${args.next}` : '- **给下一棒**：—',
+      '',
+    ].join('\n')
+    await atomicWrite(join(dir, 'HANDOFF.md'), t.handoff.replace(/\s+$/, '') + '\n\n' + sec)
+
+    const open = reg.filter((r) => r.status === 'open')
+    const blocking = open.filter(isBlocking)
+    // Actionable open items for the dispatcher: exclude assumptions (A) and design risks (DR), which are informational.
+    const openActions = open.filter((r) => r.prefix !== 'A' && r.prefix !== 'DR')
+    const out = {
+      id, section: sections + 1, opened, closed,
+      open: open.map((r) => `${r.id} (${r.prefix}${r.kind === 'assumption' ? ' 假设' : ''})`),
+      blockingOpen: blocking.map((r) => r.id),
+      canProceed: blocking.length === 0,
+      hint: blocking.length ? `阻塞编号未核销：${blocking.map((r) => r.id).join(', ')}——按公约应打回或 blocked` : '无阻塞编号，可推进',
+    }
+    notifyTicketChanged({ kind: 'handoff', id, status: t.fm.status, step: t.fm.step })
+    notifyTicketChanged({ kind: 'handoff', id, status: t.fm.status, step: t.fm.step })
+    if (openActions.length) out.openActions = openActions.map((r) => r.id)
+    // ROADMAP 10.2 — optional atomic advance: one call instead of handoff + transition.
+    // Only when the caller asks (`autoAdvance: true`), the verdict is a pass-type, and nothing blocks.
+    if (args.autoAdvance) {
+      const verdictUp = String(args.verdict || '').toUpperCase()
+      if (!['DONE', 'PASS'].includes(verdictUp)) {
+        out.autoAdvance = { advanced: false, reason: `verdict=${args.verdict} 不是 DONE/PASS，不自动推进` }
+      } else if (blocking.length > 0) {
+        out.autoAdvance = { advanced: false, reason: `有未核销阻塞编号：${blocking.map((r) => r.id).join(', ')}` }
+      } else {
+        const sq = await squadOf(ws, t.fm.squad)
+        const steps = sq.steps || []
+        const cur = steps.indexOf(t.fm.step)
+        const next = cur >= 0 ? steps[cur + 1] : undefined
+        const to = next
+          ? { status: STEP_STATUS[next], step: next, assignee: STEP_ROLE[next] }
+          : { status: 'done', step: 'close', assignee: 'dispatcher' }
+        const verdict = legalTransition(t.fm, to, sq)
+        if (verdict !== true) out.autoAdvance = { advanced: false, reason: verdict }
+        else {
+          const fm2 = { ...t.fm, ...to, updated: ts }
+          delete fm2.blocked_reason
+          delete fm2.blocked_from
+          await atomicWrite(join(dir, 'TICKET.md'), serializeFrontmatter(fm2, FM_ORDER, t.body))
+          await appendLog(dir, `| ${ts.slice(11, 19)} | ${to.assignee} | ${to.step} | 自动推进（handoff verdict=${args.verdict}） |`)
+          out.autoAdvance = { advanced: true, to }
+          if (to.status === 'done') {
+            try { out.lessonsIndexed = (await indexLessons(ws, id)).indexed } catch { out.lessonsIndexed = 0 }
+          }
+        }
+      }
+    }
+    return out
+  })
+}
+
+/* ───────────────────────── title vs scope consistency ───────────────────────── */
+
+/** Topic words whose presence in both the title and a "不包含" line is a contradiction worth flagging. */
+const TOPIC_WORDS = ['查询串', 'query', '解析', '鉴权', '持久化', '缓存', 'method', '方法', '排序', '分页', '日志', '重试', '并发', '依赖', '迁移']
+
+/**
+ * Warn when the title asserts a topic the body explicitly excludes. Catches the
+ * WI-2026-0004 class of defect: title said "返回查询串内容" while scope said "不解析查询串".
+ */
+export function titleScopeWarnings(title, body) {
+  const t = String(title || '')
+  const b = String(body || '')
+  const excluded = []
+  const re = /^\s*[-*]?\s*(?:\d+[.)]\s*)?不包含[：:]\s*(.+)$/gm
+  let m
+  while ((m = re.exec(b))) excluded.push(m[1])
+  // Also a bare "不包含" bullet list: lines after a "不包含" heading until the next heading.
+  const sec = b.match(/不包含[^\n]*\n((?:\s+[-*\d][^\n]*\n?)+)/)
+  if (sec) excluded.push(...sec[1].split('\n').map((s) => s.replace(/^\s*[-*\d.)\s]+/, '').trim()).filter(Boolean))
+  const warnings = []
+  for (const word of TOPIC_WORDS) {
+    if (!t.includes(word)) continue
+    const hit = excluded.find((line) => line.includes(word))
+    if (hit) warnings.push(`标题提到「${word}」但范围"不包含"也提到它（${hit.slice(0, 40)}）——确认标题与验收标准一致（WI-2026-0004 P-6）`)
+  }
+  return warnings
+}
+
+/* ───────────────────────── lessons index ───────────────────────── */
+
+/** Parse "- **K-n title**：body" / "- **P-n title**：body" bullets from a lessons.md. */
+export function extractLessons(text) {
+  const out = []
+  const re = /^\s*-\s*\*\*((?:K|P)-\d+)\s*([^*]*?)\*\*\s*[：:]\s*(.*)$/gm
+  let m
+  while ((m = re.exec(String(text || '')))) {
+    out.push({ id: m[1].toUpperCase(), title: m[2].trim().slice(0, 120), body: m[3].replace(/\s+/g, ' ').trim().slice(0, 400) })
+  }
+  return out
+}
+
+const LESSONS_FILE = (ws) => join(ticketsDir(ws), '_lessons', 'index.md')
+
+/** Merge one ticket's lessons into tickets/_lessons/index.md. Idempotent per (ticket, id). */
+export async function indexLessons(ws, id) {
+  const t = await readTicket(ws, id)
+  const text = t ? await readFile(join(t.dir, 'evidence', 'lessons.md'), 'utf8').catch(() => '') : ''
+  const items = extractLessons(text)
+  if (!items.length) return { indexed: 0 }
+  const file = LESSONS_FILE(ws)
+  await mkdir(join(file, '..'), { recursive: true })
+  const cur = existsSync(file) ? await readFile(file, 'utf8') : '# 经验库 — 按工单汇总（由 ticket_transition 在 done 时自动写入）\n\n'
+  // Drop a previous block for this ticket, then append the fresh one.
+  const begin = `<!-- ${id}:begin -->`, end = `<!-- ${id}:end -->`
+  const stripped = cur.replace(new RegExp(`\\n*${escapeRe(begin)}[\\s\\S]*?${escapeRe(end)}\\n*`, 'g'), '\n')
+  const block = [begin, `## ${id} — ${t.fm.title || ''}`, '', `squad=${t.fm.squad} size=${t.fm.size || '?'} repo=${t.fm.repo || '?'}`, '',
+    ...items.map((it) => `- **${it.id} ${it.title}**：${it.body}`), '', end, ''].join('\n')
+  await atomicWrite(file, stripped.replace(/\s+$/, '') + '\n\n' + block)
+  return { indexed: items.length, file }
+}
+
+/** Lessons from past tickets whose block header (squad / repo) or text mentions any of the keywords. */
+const RESOLVED_FILE = (ws) => join(ticketsDir(ws), '_lessons', 'resolved.json')
+
+/**
+ * Lessons marked resolved: `{ "P-5@WI-2026-0003": { "by": "lead", "note": "...", "at": "..." } }`.
+ * Keyed by `id@from`; a bare `"P-5"` key resolves every P-5 across tickets.
+ */
+export async function readResolved(ws) {
+  const file = RESOLVED_FILE(ws)
+  if (!existsSync(file)) return {}
+  try { return JSON.parse(await readFile(file, 'utf8')) } catch { return {} }
+}
+export async function markResolved(ws, keys, note) {
+  const file = RESOLVED_FILE(ws)
+  await mkdir(join(file, '..'), { recursive: true })
+  const cur = await readResolved(ws)
+  const at = nowLocal()
+  for (const k of keys) cur[k] = { by: 'lead', note: String(note || '').slice(0, 200), at }
+  await atomicWrite(file, JSON.stringify(cur, null, 2) + '\n')
+  return Object.keys(cur).length
+}
+
+/**
+ * Lessons worth re-surfacing for a new ticket: filtered (not resolved), de-duplicated by title
+ * (newest ticket wins), and scored by squad / type / repo mentions with type weighted higher so a
+ * `bug` ticket sees debugging lessons before feature-planning ones.
+ */
+export async function relevantLessons(ws, { squad, type, repo, roles }, limit = 6) {
+  const file = LESSONS_FILE(ws)
+  if (!existsSync(file)) return []
+  const [text, resolved] = await Promise.all([readFile(file, 'utf8'), readResolved(ws)])
+  // ROADMAP 4.6. `scope: 'title'` means the keyword only counts when it appears in the lesson
+  // title — a `bug` ticket must not pull in a lesson whose body merely says "修了两个 bug".
+  const kws = [
+    { k: String(squad || '').toLowerCase(), w: 2, scope: 'all' },
+    { k: String(type || '').toLowerCase(), w: 3, scope: 'title' },
+    { k: repo ? basename(repo).toLowerCase() : '', w: 1, scope: 'all' },
+    // lessons carry a role marker in the title — e.g. "（dispatcher）…", "（dev）…" — weight against squad.roles.
+    ...(Array.isArray(roles) ? roles : []).map((r) => ({ k: `（${String(r).toLowerCase()}）`, w: 2, scope: 'title' })),
+  ].filter((x) => x.k)
+  const isResolved = (it, from) => resolved[`${it.id}@${from}`] !== undefined || resolved[it.id] !== undefined
+  const seenTitle = new Map()
+  const parts = text.split(/<!-- (WI-[^:]+):begin -->/).slice(1)
+  for (let i = 0; i < parts.length; i += 2) {
+    const from = parts[i]
+    const body = parts[i + 1] || ''
+    const header = (body.match(/^(squad=.*)$/m) || [])[1] || ''
+    for (const it of extractLessons(body)) {
+      if (isResolved(it, from)) continue
+      const hayAll = `${header} ${it.title} ${it.body}`.toLowerCase()
+      const hayTitle = it.title.toLowerCase()
+      const score = kws.reduce((s, { k, w, scope }) => s + ((scope === 'title' ? hayTitle : hayAll).includes(k) ? w : 0), 0)
+      if (score === 0) continue
+      // Later blocks are newer tickets; same title → keep the newer.
+      seenTitle.set(it.title.toLowerCase(), { ...it, from, score })
+    }
+  }
+  return [...seenTitle.values()].sort((a, b) => b.score - a.score).slice(0, limit)
+    .map(({ score: _s, ...rest }) => rest)
+}
+
+/**
+ * ROADMAP 10.7 — the flywheel's "evolve the digital human" step.
+ * A lesson whose NORMALIZED title has appeared in an earlier ticket block gets promoted into that
+ * role's SKILL.md 「常见坑速查」 section (role from the title's （role） marker; K only).
+ * Returns what was promoted. Promotion is append-only and deduped by a marker comment.
+ */
+const ROLE_OF_TITLE = /（([a-z]+)）/i
+const digitalHumansDir = () => (process.env.HOME ? join(process.env.HOME, '.dsh', 'digital-humans') : null)
+const SKILL_FOR_ROLE = { dispatcher: 'aw-dispatcher', pm: 'aw-pm', dev: 'aw-dev', reviewer: 'aw-reviewer', qa: 'aw-qa', release: 'aw-release' }
+const normTitle = (t) => String(t).toLowerCase().replace(/（[^）]*）/g, '').replace(/\s+/g, ' ').trim()
+
+export async function promoteRecurringLessons(ws, currentId) {
+  const DIGITAL_HUMANS_DIR = digitalHumansDir()
+  if (!DIGITAL_HUMANS_DIR) return { promoted: [], reason: 'no HOME' }
+  const file = LESSONS_FILE(ws)
+  if (!existsSync(file)) return { promoted: [] }
+  const text = await readFile(file, 'utf8')
+  const parts = text.split(/<!-- ([^:]+):begin -->/).slice(1)
+  // first-seen bookkeeping: normalized title → first ticket that carried it
+  const firstSeen = new Map()
+  const recurrences = []
+  for (let i = 0; i < parts.length; i += 2) {
+    const from = parts[i]
+    const body = parts[i + 1] || ''
+    for (const it of extractLessons(body)) {
+      if (!it.id.startsWith('K')) continue
+      const key = normTitle(it.title)
+      if (!key) continue
+      if (!firstSeen.has(key)) { firstSeen.set(key, from);; continue }
+      // seen in an earlier ticket → this is a recurrence
+      if (firstSeen.get(key) !== from && !recurrences.some((r) => r.key === key && r.from === from)) {
+        recurrences.push({ key, from, it })
+      }
+    }
+  }
+  const promoted = []
+  for (const { key, from, it } of recurrences) {
+    const roleMatch = it.title.match(ROLE_OF_TITLE)
+    const roles = roleMatch ? [roleMatch[1].toLowerCase()] : []
+    const skillDirs = roles.length ? roles : Object.keys(SKILL_FOR_ROLE)
+    for (const role of skillDirs) {
+      const dh = SKILL_FOR_ROLE[role]
+      if (!dh) continue
+      const skillDir = join(DIGITAL_HUMANS_DIR, dh, 'skills')
+      if (!existsSync(skillDir)) continue
+      // append to every SKILL.md of that role (they share the 常见坑 section); dedup by marker
+      // skills/<name>/SKILL.md — one directory per skill (WI-0010 discovered this structure).
+      for (const sub of existsSync(skillDir) ? readdirSync(skillDir) : []) {
+        const fp = join(skillDir, sub, 'SKILL.md')
+        if (!existsSync(fp)) continue
+        let skill = await readFile(fp, 'utf8')
+        const marker = `<!-- flywheel: ${key} -->`
+        if (skill.includes(marker)) continue
+        const line = `- ${marker} [${it.id}@${from}] **${it.title.replace(ROLE_OF_TITLE, '').trim()}**：${it.body.slice(0, 200)}`
+        if (skill.includes('## 常见坑速查')) {
+          skill = skill.replace(/(## 常见坑速查[^\n]*\n)/, `$1${line}\n`)
+        } else {
+          skill = skill.replace(/---\s*$/, `$&\n\n## 常见坑速查（来自 lessons）\n${line}\n`)
+        }
+        await (await import('node:fs/promises')).writeFile(fp, skill, 'utf8')
+        promoted.push({ lesson: `${it.id}@${from}`, skill: `${dh}/${f.replace('.SKILL.md', '')}` })
+      }
+    }
+  }
+  return { promoted }
+}
+
+/**
+ * ROADMAP 10.7 — the flywheel's "improve the process" step.
+ * ruleGaps: reviewer/QA declare which charter/skill/CLAUDE.md rule was missing when they opened an
+ * R/DEF. Records land in tickets/_lessons/rule-gaps.json; unresolved gaps surface in board rows via
+ * listRuleGaps so the dispatcher cannot "forget" to route them.
+ */
+const RULE_GAPS_FILE = (ws) => join(ticketsDir(ws), '_lessons', 'rule-gaps.json')
+export async function recordRuleGaps(ws, ticketId, gaps) {
+  const file = RULE_GAPS_FILE(ws)
+  await mkdir(join(file, '..'), { recursive: true })
+  const cur = existsSync(file) ? JSON.parse(await readFile(file, 'utf8')) : { gaps: [] }
+  for (const g of Array.isArray(gaps) ? gaps : []) {
+    cur.gaps.push({ ticket: ticketId, rule: String(g.rule || '').slice(0, 120), source: String(g.source || '公约').slice(0, 60), at: nowLocal(), status: 'open' })
+  }
+  await atomicWrite(file, JSON.stringify(cur, null, 2) + '\n')
+  return cur.gaps.filter((g) => g.status === 'open').length
+}
+export async function listRuleGaps(ws) {
+  const file = RULE_GAPS_FILE(ws)
+  if (!existsSync(file)) return []
+  try { return JSON.parse(await readFile(file, 'utf8')).gaps.filter((g) => g.status === 'open') } catch { return [] }
+}
+export async function resolveRuleGap(ws, ticket, rule) {
+  const file = RULE_GAPS_FILE(ws)
+  if (!existsSync(file)) return 0
+  const cur = JSON.parse(await readFile(file, 'utf8'))
+  let n = 0
+  for (const g of cur.gaps) if (g.ticket === ticket && (!rule || g.rule === rule)) { g.status = 'routed'; n++ }
+  await atomicWrite(file, JSON.stringify(cur, null, 2) + '\n')
+  return n
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/* ───────────────────────── change notification (ROADMAP 10.4) ───────────────────────── */
+
+/**
+ * Last-resort change notification for the board's SSE stream. The store is context-free, so the
+ * HTTP layer registers a callback here (see index.js) instead of the store importing DSH events.
+ */
+let changeListeners = []
+export function onTicketChanged(fn) { changeListeners.push(fn); return () => { changeListeners = changeListeners.filter((f) => f !== fn) } }
+function notifyTicketChanged(payload) {
+  for (const fn of changeListeners) { try { fn(payload) } catch { /* a dead subscriber must not break writes */ } }
+}
+
+/* ───────────────────────── assumptions: accept / reject ───────────────────────── */
+
+/**
+ * Close an assumption A-n on behalf of the requester.
+ * decision 'accept' → closed (requester confirms the default). 'reject' → closed and, when
+ * `newTitle` is given, a follow-up ticket is created carrying the rejection note in its body.
+ */
+export async function resolveAssumption(ws, id, { n, decision, note, newTitle, newSquad }) {
+  const dir = ticketDir(ws, id)
+  return withLock(dir, async () => {
+    if (decision !== 'accept' && decision !== 'reject') throw new Error('ERR_BAD_DECISION: decision 必须是 accept 或 reject')
+    const reg = await readRegistry(dir)
+    const item = reg.find((r) => r.prefix === 'A' && r.n === Number(n))
+    if (!item) throw new Error(`ERR_UNKNOWN_ASSUMPTION: 假设 A-${n} 未登记`)
+    if (item.status !== 'open') throw new Error(`ERR_ASSUMPTION_CLOSED: 假设 A-${n} 已是 ${item.status}`)
+    const ts = nowLocal()
+    item.status = 'closed'
+    item.closed_by = 'human'
+    item.closed_at = ts
+    item.decision = decision
+    item.close_note = String(note || '').slice(0, 300)
+    await writeRegistry(dir, reg)
+    const t = await readTicket(ws, id)
+    await appendLog(dir, `| ${ts.slice(11, 19)} | human | 假设 A-${n} | ${decision === 'accept' ? '接受' : '推翻'}${note ? '：' + String(note).replace(/\|/g, '\\|').slice(0, 120) : ''} |`)
+    notifyTicketChanged({ kind: 'assumption', id, status: t.fm.status, step: t.fm.step })
+    const out = { id, assumption: `A-${n}`, decision, closed: true, openAssumptions: reg.filter((r) => r.prefix === 'A' && r.status === 'open').length }
+    if (decision === 'reject' && newTitle) {
+      const squads = await loadSquads(join(ws, 'squads'))
+      const nextId = nextTicketId(ws, id)
+      const created = await initTicket(ws, squads, {
+        id: nextId, title: newTitle, type: 'feature', squad: newSquad || t.fm.squad || 'standard',
+        repo: t.fm.repo,
+        body: `# ${newTitle}\n\n## 背景\n需求方推翻了 ${id} 的假设 A-${n}：「${item.desc}」。\n\n## 需求方的意见\n${note || '（未填写）'}\n\n## 目标\n（待补：按上面的意见改什么）\n\n## 范围\n- 包含：\n- 不包含：\n\n## 验收标准\n1. \n`,
+      })
+      out.followUp = { id: nextId, dir: created.dir }
+    }
+    return out
+  })
+}
+
+/** Next free WI-<year>-NNNN id, continuing the series of `likeId`'s year (falls back to the current year). */
+function nextTicketId(ws, likeId) {
+  const root = ticketsDir(ws)
+  const year = (WID_RE.test(String(likeId || '')) ? String(likeId).split('-')[1] : String(new Date().getFullYear()))
+  const ids = existsSync(root) ? readdirSync(root).filter((x) => WID_RE.test(x) && x.startsWith(`WI-${year}`)) : []
+  const max = ids.reduce((m, x) => Math.max(m, Number(x.split('-')[2]) || 0), 0)
+  return `WI-${year}-${String(max + 1).padStart(4, '0')}`
+}
+
+export { withLock, atomicWrite, nowLocal, join as pathJoin, STATUSES, ASSIGNEES, SQUADS, SIZES, PREFIXES, BLOCKING_PREFIXES }

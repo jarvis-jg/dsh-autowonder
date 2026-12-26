@@ -1,0 +1,253 @@
+import { join } from 'node:path'
+
+export const name = 'autowonder'
+// workingDirectory / workspaceRegistry are read opportunistically via ctx.get() so the plugin
+// activates without them; they only enrich workspace resolution and the board aggregation.
+export const inject = ['tools', 'webServer']
+
+import {
+  initTicket, transition, handoff, board, loadSquads, resolveWorkspace, lossless,
+} from './lib/ticket-store.js'
+import { verify } from './lib/verifier.js'
+import { startSelfReload } from './lib/self-reload.js'
+import { defaultDeps, handleSafe } from './lib/routes.js'
+import { onTicketChanged, recordRuleGaps, listRuleGaps } from './lib/ticket-store.js'
+
+const JSON_OUT = (value) => [{ type: 'text', text: JSON.stringify(value, null, 1) }]
+const OBJ = { type: 'object', additionalProperties: false }
+
+/**
+ * Local shim for the compact tool DSL (`parameters: { name: { type, required, items, description } }`),
+ * projecting it onto the raw JSON-Schema shape `ctx.tools.register` accepts — the same shape
+ * `@local/dsh-digital-humans` uses. Keeps the five tool definitions below terse without
+ * importing `@deepseek-ai/dsh-tools`, which is not resolvable from a linked bundle directory.
+ */
+function defineTool(def) {
+  const props = {}
+  const required = []
+  for (const [key, spec] of Object.entries(def.parameters || {})) {
+    const { required: req, items, ...rest } = spec
+    props[key] = items ? { ...rest, items } : rest
+    if (req) required.push(key)
+  }
+  return {
+    name: def.name,
+    description: def.description,
+    parameters: { type: 'object', properties: props, additionalProperties: false, ...(required.length ? { required } : {}) },
+    output: def.output,
+    ...(def.isConcurrencySafe ? { isConcurrencySafe: def.isConcurrencySafe } : {}),
+    execute: def.execute,
+  }
+}
+
+/** Resolve the workspace directory for a call: explicit arg > agent's session cwd > process cwd (if it has tickets/) > error. */
+function ws(ctx, args, exec) {
+  if (typeof args.workspace === 'string' && args.workspace.trim()) return resolveWorkspace(args.workspace.trim())
+  // Agent exposes its session via `.id` or `.session.header.id` (there is no `.sessionId`).
+  const sid = exec?.agent?.sessionId ?? exec?.agent?.session?.header?.id ?? exec?.agent?.id
+  if (sid) {
+    try {
+      const wd = ctx.get('workingDirectory')
+      if (wd && typeof wd.get === 'function') {
+        const dir = wd.get(sid)
+        if (dir) return resolveWorkspace(dir)
+      }
+    } catch { /* fall through */ }
+  }
+  try {
+    const wd2 = ctx.get('workingDirectory')
+    const svcCwd = wd2 ? (wd2.cwd ?? (typeof wd2.current === 'function' ? wd2.current() : undefined)) : undefined
+    if (typeof svcCwd === 'string' && existsSync(join(svcCwd, 'tickets'))) return resolveWorkspace(svcCwd)
+  } catch { /* fall through */ }
+  try {
+    if (existsSync(join(process.cwd(), 'tickets'))) return resolveWorkspace(process.cwd())
+  } catch { /* fall through */ }
+  throw new Error('无法确定工作区：请显式传 workspace 参数（工作区绝对路径，其下应有 tickets/ 与 squads/）')
+}
+
+/** Wrap a store function so its result is always lossless JSON (no undefined / NaN). */
+const lj = (fn) => async (...a) => lossless(await fn(...a))
+
+/**
+ * Can this caller hand work to role presets? Only a session composed under the dispatcher
+ * preset has `subagent.agent_preset` (allowedAgentPresets). A root/lead session, or any
+ * sub-agent (delegationDepth > 0), can only "act as" roles — which the dispatcher should
+ * know so it can flag the ticket as degraded (WI-0004 P-1).
+ */
+function callerCapability(exec) {
+  const h = exec?.agent?.session?.header
+  const depth = h?.delegationDepth ?? 0
+  const preset = h?.agentPreset ?? null
+  const canDelegate = preset === 'dh-aw-dispatcher' && Number(depth) === 0
+  return { canDelegate, depth, preset }
+}
+
+export function apply(ctx, config) {
+  /** Squad declarations live at <workspace>/squads/*.yaml|json; built-ins are the fallback. */
+  const squadsFor = (workspace) => loadSquads(join(workspace, 'squads'))
+
+  // Linked-bundle hot reload: lib/ or index.js changes bump our patch so HMR recomposes.
+  const stopReload = startSelfReload(ctx, { log: ctx.logger })
+  ctx.effect(() => () => stopReload(), 'autowonder: self-reload')
+
+  ctx.tools.register(defineTool({
+    name: 'ticket_board',
+    description: '列出工作区 tickets/ 下所有工单：ID、标题、squad 模式、规模、status、当前 step、assignee、已用时间、阻塞原因、未核销编号数。用于查看进度或选择下一张要处理的工单。只读。',
+    parameters: { workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录' } },
+    output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
+    isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      return lj(board)(ws(ctx, args, exec))
+    },
+  }), 'autowonder: ticket_board')
+
+  ctx.tools.register(defineTool({
+    name: 'ticket_init',
+    description: `创建或重置一张工单。创建：按模板生成 tickets/<id>/{TICKET.md,HANDOFF.md,LOG.md,evidence/}，校验 frontmatter 必填项，判定 squad 序列是否可用。重置（reset:true）：把 evidence/ 现有文件移到 evidence/_stale/，frontmatter 回到 intake，LOG 追加"重置重跑"一行，HANDOFF 保留历史。返回工单目录、校验结果和 squad 序列。`,
+    parameters: {
+      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录' },
+      id: { type: 'string', required: true, description: '工单 ID，形如 WI-2026-0004' },
+      title: { type: 'string', description: '一句话标题（创建时必填）' },
+      type: { type: 'string', description: 'feature | bug | task | spike' },
+      squad: { type: 'string', description: 'solo | dev-review | standard | fullchain（创建时必填）' },
+      size: { type: 'string', description: 'S | M | L；省略由调度员在 intake 判定后写入' },
+      priority: { type: 'string', description: 'P0–P3，默认 P2' },
+      repo: { type: 'string', description: '目标代码仓库绝对路径（创建时必填）' },
+      branch: { type: 'string', description: '工作分支；省略为 wi/<id>' },
+      deploy_target: { type: 'string', description: '部署目标；空 = 不部署' },
+      body: { type: 'string', description: 'TICKET.md 正文（Markdown）：背景 / 目标 / 范围 / 验收标准 / 约束' },
+      currentState: { type: 'string', description: '现状确认（intake 第零步）：exists | absent | partial（会写进 TICKET.md 的「## 现状确认」）' },
+      outOfScope: { type: 'array', items: { type: 'string' }, description: '不做清单（out_of_scope），每条附一句理由；写成「## 不做清单」' },
+      decisions: { type: 'array', items: { type: 'string' }, description: '待决策（decisions）清单，写成「## 待决策」' },
+      reset: { type: 'boolean', description: 'true = 重置已存在的工单从头重跑' },
+      note: { type: 'string', description: 'LOG 里记一行的话（可选）' },
+    },
+    output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
+    async execute(args, exec) {
+      const workspace = ws(ctx, args, exec)
+      const squads = await squadsFor(workspace)
+      return lj(initTicket)(workspace, squads, args)
+    },
+  }), 'autowonder: ticket_init')
+
+  ctx.tools.register(defineTool({
+    name: 'ticket_transition',
+    description: `推进工单状态：更新 frontmatter（status/step/assignee/rounds/commits/blocked_reason），追加 history 条目，并在 LOG.md 追加一行。合法迁移由 squads 序列 + 调度员决定；本工具只负责原子写入和记录，不做流程判断。每次派工前（to: 进行中）和每步核验后（to: 本步结论）各调用一次。`,
+    parameters: {
+      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录' },
+      id: { type: 'string', required: true, description: '工单 ID' },
+      status: { type: 'string', required: true, description: 'intake | clarifying | planning | implementing | reviewing | testing | releasing | done | blocked | cancelled' },
+      step: { type: 'string', required: true, description: '当前步骤名，如 design+plan / implement / reviewing / testing / releasing / close' },
+      assignee: { type: 'string', required: true, description: 'dispatcher | pm | dev | reviewer | qa | release | human' },
+      summary: { type: 'string', required: true, description: '一句话：本次动作与结果，写进 LOG（≤ 300 字）' },
+      rounds: { type: 'object', description: '可选 {review_round?, test_round?} 整数，写入 frontmatter' },
+      commits: { type: 'object', description: '可选 {base_commit?, head_commit?} sha，写入 frontmatter' },
+      blocked_reason: { type: 'string', description: 'status=blocked 时必填：原因与所需决策' },
+      size: { type: 'string', description: '可选，intake 判定后写入 S/M/L' },
+    },
+    output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
+    async execute(args, exec) {
+      const r = await lj(transition)(ws(ctx, args, exec), args)
+      const roleAssigned = !['dispatcher', 'human'].includes(args.assignee)
+      const cap = callerCapability(exec)
+      if (roleAssigned && !cap.canDelegate) {
+        r.delegationHint = `当前调用者无法派岗位子代理（preset=${cap.preset ?? 'none'}, depth=${cap.depth}）：岗位只能由本会话代执行。完整隔离需从「交付调度员」数字人会话发起。`
+      }
+      return r
+    },
+  }), 'autowonder: ticket_transition')
+
+  ctx.tools.register(defineTool({
+    name: 'ticket_handoff',
+    description: `在 HANDOFF.md 追加一棒记录并维护编号登记表。opens：本棒新产出的编号（如 dev 交 QA 的 D-1、评审的 R-1、设计风险 DR-1、测试缺陷 DEF-1、假设 A-1），closes：本棒核销的编号（如 QA 关掉 D-1）。工具校验：closes 的编号必须已登记且 open；同前缀编号自动续号。返回当前所有 open 编号，调度员据此判断能否推进（有未核销的 R/DEF 阻塞项不得推进）。`,
+    parameters: {
+      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录' },
+      id: { type: 'string', required: true, description: '工单 ID' },
+      role: { type: 'string', required: true, description: '本棒岗位：pm | dev | reviewer | qa | release | dispatcher' },
+      step: { type: 'string', required: true, description: '本棒步骤名' },
+      verdict: { type: 'string', required: true, description: 'DONE | PASS | REJECT | FAIL | BLOCKED' },
+      version: { type: 'string', description: '版本信息：分支、base..head、改动文件摘要（≤ 300 字）' },
+      evidence: { type: 'string', description: '证据引用：evidence 文件 + 关键章节（≤ 300 字）' },
+      opens: { type: 'array', items: { type: 'string' }, description: '本棒新登记的编号，格式 "D:描述" "R:描述" "DR:描述" "DEF:描述" "A:描述"；编号自动分配（D-1、D-2…）' },
+      closes: { type: 'array', items: { type: 'string' }, description: '本棒核销的已有编号，如 ["D-1","R-2"]' },
+      close_notes: { type: 'object', description: '可选 { "D-1": "核销说明", ... }' },
+      assumptions: { type: 'array', items: { type: 'string' }, description: '本棒替需求方做的假设（会同时登记为 A-n），如 ["byPath 为闭集"]' },
+      next: { type: 'string', description: '给下一棒的说明：要读什么、注意什么、禁止什么（≤ 500 字）' },
+      autoAdvance: { type: 'boolean', description: '可选。verdict 为 DONE/PASS 且无阻塞编号时，原子地把工单切到下一棒（status/step/assignee），省掉一次 ticket_transition；有阻塞或 verdict 非 DONE/PASS 时不推进（返回 autoAdvance.reason）' },
+      ruleGaps: { type: 'array', items: { type: 'object', properties: { rule: { type: 'string', description: '缺的规范一句话' }, source: { type: 'string', description: '公约 | 技能 | CLAUDE.md' } }, required: ['rule'], additionalProperties: false }, description: '规范缺口：本棒 R/DEF 是哪条规范没覆盖导致的；登记后 close 时由调度员分流' },
+    },
+    output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
+    async execute(args, exec) {
+      const workspace = ws(ctx, args, exec)
+      const r = await lj(handoff)(workspace, args)
+      if (Array.isArray(args.ruleGaps) && args.ruleGaps.length) {
+        r.ruleGapsRegistered = await recordRuleGaps(workspace, args.id, args.ruleGaps)
+      }
+      const openGaps = await listRuleGaps(workspace)
+      if (openGaps.length) r.ruleGapsOpen = openGaps.map((g) => `${g.ticket}:${g.rule}`)
+      return r
+    },
+  }), 'autowonder: ticket_handoff')
+
+  ctx.tools.register(defineTool({
+    name: 'ticket_verify',
+    description: `独立复核岗位交付的证据，返回每项检查的 pass/fail 与证据。checks 可选子集，默认全做：
+- head_match：code-delivery.md 的 head_commit == git rev-parse <branch>
+- red_replay：用 git worktree 检出 RED 提交复跑测试，确认失败（需 code-delivery 标注 RED sha）
+- tests_green：在 <branch> 上复跑测试命令
+- artifact_gate：git diff <head> main --stat 为空 且 两端 ^{tree} 相同（releasing 用）
+- tag_points：tag 的 ^{commit} == 目标提交（releasing 用）
+- no_deps：package.json 无 dependencies/devDependencies（若存在 CLAUDE.md 要求）
+- residue：无 src/server.js 类服务进程、无多余 worktree、无 /tmp/wi-* 残留
+调度员核验每步必调；任一 fail → 打回。`,
+    parameters: {
+      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录' },
+      id: { type: 'string', required: true, description: '工单 ID' },
+      checks: { type: 'array', items: { type: 'string' }, description: '要做的检查子集；省略 = 全部适用的' },
+      test_cmd: { type: 'string', description: '测试命令，默认 npm test' },
+      tag: { type: 'string', description: 'tag_points 检查用的 tag 名，如 v0.3.0' },
+      main: { type: 'string', description: '主分支名，默认 main' },
+    },
+    output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
+    isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      return lj(verify)(ws(ctx, args, exec), args)
+    },
+  }), 'autowonder: ticket_verify')
+
+  // HTTP for the Web board: thin adapter over the pure route handlers in lib/routes.js.
+  const deps = defaultDeps(ctx)
+  ctx.webServer.register({
+    kind: 'prefix',
+    auth: 'required',
+    path: '/autowonder',
+    handler: async (req, res, peer) => {
+      if (peer?.principal?.kind !== 'owner') { res.statusCode = 403; res.end(); return }
+      const url = new URL(req.url || '/', 'http://127.0.0.1')
+      let body
+      if (req.method === 'POST') {
+        const chunks = []
+        for await (const c of req) chunks.push(c)
+        const text = Buffer.concat(chunks).toString('utf8')
+        body = text ? JSON.parse(text) : {}
+      }
+      // ROADMAP 10.4 — SSE stream: the board subscribes instead of polling every 5 s.
+      if (req.method === 'GET' && url.pathname === '/autowonder/events') {
+        res.statusCode = 200
+        res.setHeader('content-type', 'text/event-stream')
+        res.setHeader('cache-control', 'no-store')
+        res.setHeader('connection', 'keep-alive')
+        res.write(': stream open\n\n')
+        const off = onTicketChanged((e) => { try { res.write(`data: ${JSON.stringify(e)}\n\n`) } catch { /* closed mid-write */ } })
+        const ping = setInterval(() => { try { res.write(': ping\n\n') } catch { /* ignore */ } }, 15000)
+        req.on('close', () => { off(); clearInterval(ping) })
+        return
+      }
+      const { code, body: out } = await handleSafe({ method: req.method, path: url.pathname.slice('/autowonder'.length) || '/', query: url.searchParams, body }, deps)
+      res.statusCode = code
+      res.setHeader('content-type', 'application/json; charset=utf-8')
+      res.setHeader('cache-control', 'no-store')
+      res.end(JSON.stringify(out))
+    },
+  })
+}

@@ -1,0 +1,15 @@
+# 工单产出与每票专属代码 clone（文件即状态，但不属于平台代码库）
+tickets/
+
+# 实验与产物
+playground/
+outputs/
+digital-humans/
+
+# 依赖与环境
+node_modules/
+wps-mcp-bundle/.venv/
+
+# 临时与系统文件
+*.log
+.DS_Store

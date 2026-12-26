@@ -1,0 +1,10 @@
+# 快速修复模式：开发 → 测试 → 发布，跳过设计。
+# 适合：明确的 bug fix、依赖升级、配置调整。
+steps:
+  - implement
+  - testing
+  - releasing
+roles:
+  - dev
+  - qa
+  - release

@@ -1,0 +1,17 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="wps_mcp_grad" x1="7" y1="6" x2="29" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F27A54" />
+      <stop offset="100%" stop-color="#D94B64" />
+    </linearGradient>
+    <mask id="wps_mcp_grid">
+      <rect x="0" y="0" width="36" height="36" fill="#FFFFFF" />
+      <rect x="11" y="13.5" width="6" height="4" rx="0.8" fill="#000000" />
+      <rect x="19" y="13.5" width="6" height="4" rx="0.8" fill="#000000" />
+      <rect x="11" y="19.5" width="6" height="4" rx="0.8" fill="#000000" />
+      <rect x="19" y="19.5" width="6" height="4" rx="0.8" fill="#000000" />
+    </mask>
+  </defs>
+  <rect x="7" y="8" width="22" height="20" rx="4" fill="url(#wps_mcp_grad)" mask="url(#wps_mcp_grid)" />
+  <path d="M27.5 4.5L28.4 7L30.9 7.9L28.4 8.8L27.5 11.3L26.6 8.8L24.1 7.9L26.6 7L27.5 4.5Z" fill="#F2994A" />
+</svg>

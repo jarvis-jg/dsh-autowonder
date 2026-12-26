@@ -1,0 +1,11 @@
+- insert:
+    - id: wps-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: wps
+        transport: stdio
+        command: /Volumes/samsung-9100-pro/developer/ai/dsh-workspace/wps-mcp-bundle/.venv/bin/wps-mcp
+        args: []
+        startupTimeoutMs: 30000
+        toolCallTimeoutMs: 120000
+        failOnStartupError: true

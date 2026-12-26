@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "AutoWonder 工单看板",
+    "description": "在左侧导航添加「工单看板」：聚合所有工作区 tickets/ 下的工单，显示状态、当前步骤、负责人、用时、未核销阻塞编号；点开查看流水账、交接账本、编号登记与证据文件。配套 ticket_* 模型工具（init / transition / handoff / verify / board）供调度员把 LOG、HANDOFF、frontmatter 和独立复核交给确定性代码执行。"
+  }
+}

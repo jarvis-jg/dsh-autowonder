@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "AutoWonder ticket board",
+    "description": "Adds a Tickets page to the left sidebar: aggregates tickets/ from every registered workspace with status, current step, owner, elapsed time and open blocking items; open a ticket to read its log, handoff ledger, item registry and evidence files. Ships the ticket_* model tools (init / transition / handoff / verify / board) so the dispatcher delegates logs, handoffs, frontmatter edits and independent verification to deterministic code."
+  }
+}

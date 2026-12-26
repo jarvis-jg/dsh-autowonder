@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "WPS desktop automation (MCP)",
+    "description": "Connects the local open-source wps-mcp server over stdio so agents and digital humans (including Dental nurse supervisor) can directly operate open WPS Office windows on this Mac—covering Spreadsheets, Presentation, and Writer. Runs locally without uploading files; open a document in WPS first and grant folder access via WPS Open dialog when prompted. Disabling this bundle closes the local MCP server and removes mcp__wps__* tools."
+  }
+}

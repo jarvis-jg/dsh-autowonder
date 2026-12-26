@@ -1,0 +1,15 @@
+# 从零项目：没有可运行测试 / 没有 CLAUDE.md / 可能连目录骨架都没有。
+# 与 fullchain 的差别：跳过 clarifying 的"现状确认"（没有现状），design+plan 兼职产出项目级
+# CLAUDE.md（项目概述含"不做什么"/架构与依赖原则/代码组织/公共基础设施清单/接口与数据规范/行为指令），
+# plan 的每个 T 以"能跑一条验证命令"为粒度，qa 的第一条用例永远是健康检查。
+steps:
+  - design+plan
+  - implement
+  - reviewing
+  - testing
+  - releasing
+roles:
+  - dev
+  - reviewer
+  - qa
+  - release

@@ -1,0 +1,508 @@
+window.__ModuleLoader__.load({
+  id: '@local/dsh-autowonder',
+  factory(require) {
+    const React = require('react')
+    const { useState, useEffect, useMemo, useCallback } = React
+    const h = React.createElement
+
+    const PANEL_ID = 'autowonder'
+    const LOCALE_NS = 'autowonder'
+    const DISPATCHER_PRESET = 'dh-aw-dispatcher'
+    const SQUADS = ['solo', 'quickfix', 'dev-review', 'standard', 'fullchain']
+    const SIZES = ['S', 'M', 'L']
+    const STEP_PROGRESS = {
+      solo: ['implement', 'testing', 'releasing'],
+      quickfix: ['implement', 'testing', 'releasing'],
+      'dev-review': ['implement', 'reviewing', 'testing', 'releasing'],
+      standard: ['design+plan', 'implement', 'reviewing', 'testing', 'releasing'],
+      fullchain: ['clarifying', 'design+plan', 'implement', 'reviewing', 'testing', 'releasing'],
+    }
+    const STEP_OF_STATUS = { implementing: 'implement', planning: 'design+plan', clarifying: 'clarifying' }
+
+    const DICT_ZH = {
+      'nav.title': '工单看板', 'tab.tickets': '工单', 'tab.lessons': '经验',
+      'lessons.title': '经验库', 'lessons.subtitle': '{t} 张工单沉淀 {n} 条经验：K 可复用，P 改进建议（已解决的不再注入新工单）', 'lessons.search': '搜标题 / 正文 / 工单', 'lessons.kind': '类型', 'lessons.all': 'K + P', 'lessons.keep': '可复用', 'lessons.problem': '改进建议', 'lessons.clearFilter': '显示全部工单', 'lessons.none': '没有匹配的经验', 'page.title': 'IT 交付工单看板',
+      'page.subtitle': 'AutoWonder on DSH · 工单为入口，数字人小队按流水线交付。',
+      'page.refresh': '刷新', 'page.loading': '正在加载工单…',
+      'page.empty': '还没有工单。点右上角「新建工单」，或在「交付调度员」会话里说：新建工单：<需求>，模式 standard，仓库 <路径>',
+      'page.error': '加载失败', 'page.auto': '自动刷新', 'page.new': '新建工单',
+      'page.active': '{a} 进行中 / 共 {b}', 'page.filterAll': '全部状态',
+      'col.id': '工单', 'col.status': '状态', 'col.step': '步骤', 'col.assignee': '负责', 'col.time': '用时', 'col.blocking': '未核销',
+      'status.intake': '待处理', 'status.clarifying': '需求澄清', 'status.planning': '设计中', 'status.implementing': '开发中',
+      'status.reviewing': '评审中', 'status.testing': '测试中', 'status.releasing': '发布中', 'status.done': '完成',
+      'status.blocked': '阻塞', 'status.cancelled': '已取消',
+      'detail.title': '工单详情', 'detail.close': '关闭', 'detail.openItems': '未核销编号', 'detail.noOpen': '全部已核销',
+      'detail.log': '流水账', 'detail.handoff': '交接账本', 'detail.evidence': '证据文件', 'detail.body': '工单正文', 'detail.blocked': '阻塞原因',
+      'detail.open': '在调度员会话中打开', 'detail.openHint': '以「交付调度员」预设新开会话并处理此工单（岗位隔离需要从数字人会话发起）',
+      'detail.assumptions': '待确认假设（A-n）', 'detail.noAssumptions': '没有待确认的假设',
+      'detail.accept': '接受', 'detail.reject': '推翻', 'detail.rejectPrompt': '推翻理由（可选）；填写「新工单标题」会自动开一张后续工单',
+      'detail.rejectNote': '理由', 'detail.rejectTitle': '新工单标题', 'detail.confirmReject': '确认推翻', 'detail.cancel': '取消',
+      'detail.assumptionAccepted': '已接受 A-{n}', 'detail.assumptionRejected': '已推翻 A-{n}{follow}',
+      'new.title': '新建工单', 'new.workspace': '工作区', 'new.id': '工单 ID', 'new.idHint': '留空自动编号', 'new.name': '标题', 'new.squad': '模式', 'new.size': '规模',
+      'new.repo': '仓库绝对路径', 'new.body': '正文（背景 / 目标 / 范围 / 验收标准 / 约束）', 'new.create': '创建', 'new.creating': '创建中…',
+      'new.created': '已创建 {id}，含 {n} 条经验提示', 'new.warnings': '校验提醒',
+      'role.dispatcher': '调度员', 'role.pm': '产品', 'role.dev': '开发', 'role.reviewer': '评审', 'role.qa': '测试', 'role.release': '发布', 'role.human': '人工',
+      'card.stale': '超时', 'card.staleHint': '当前步骤用时超过预期的 2 倍', 'card.stale': 'stale', 'card.staleHint': 'this step has taken more than 2× the expected time', 'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
+      'msg.presetUnavailable': '无法发起会话：uiWorkspace 不可用', 'msg.saved': '已保存',
+    }
+    const DICT_EN = {
+      'nav.title': 'Tickets', 'page.title': 'IT delivery ticket board',
+      'page.subtitle': 'AutoWonder on DSH · tickets in, squads deliver.',
+      'tab.tickets': 'Tickets', 'tab.lessons': 'Lessons', 'lessons.title': 'Lessons', 'lessons.subtitle': '{n} lessons from {t} tickets: K = reusable, P = improvement notes (resolved ones are no longer injected)', 'lessons.search': 'Search title / body / ticket', 'lessons.kind': 'Kind', 'lessons.all': 'K + P', 'lessons.keep': 'Keep', 'lessons.problem': 'Problem', 'lessons.clearFilter': 'Show all tickets', 'lessons.none': 'No matching lessons', 'page.refresh': 'Refresh', 'page.loading': 'Loading tickets…',
+      'page.empty': 'No tickets yet. Use "New ticket", or tell the dispatcher: 新建工单：<requirement>，模式 standard，仓库 <path>',
+      'page.error': 'Failed to load', 'page.auto': 'Auto refresh', 'page.new': 'New ticket',
+      'page.active': '{a} active / {b}', 'page.filterAll': 'All statuses',
+      'col.id': 'Ticket', 'col.status': 'Status', 'col.step': 'Step', 'col.assignee': 'Owner', 'col.time': 'Time', 'col.blocking': 'Open blockers',
+      'status.intake': 'Intake', 'status.clarifying': 'Clarifying', 'status.planning': 'Planning', 'status.implementing': 'Implementing',
+      'status.reviewing': 'Reviewing', 'status.testing': 'Testing', 'status.releasing': 'Releasing', 'status.done': 'Done',
+      'status.blocked': 'Blocked', 'status.cancelled': 'Cancelled',
+      'detail.title': 'Ticket', 'detail.close': 'Close', 'detail.openItems': 'Open items', 'detail.noOpen': 'All closed',
+      'detail.log': 'Log', 'detail.handoff': 'Handoff ledger', 'detail.evidence': 'Evidence', 'detail.body': 'Body', 'detail.blocked': 'Blocked reason',
+      'detail.open': 'Open in dispatcher session', 'detail.openHint': 'Starts a new session with the dispatcher preset (role isolation needs a digital-human session)',
+      'detail.assumptions': 'Open assumptions (A-n)', 'detail.noAssumptions': 'No open assumptions',
+      'detail.accept': 'Accept', 'detail.reject': 'Reject', 'detail.rejectPrompt': 'Reason (optional); a "new ticket title" opens a follow-up ticket',
+      'detail.rejectNote': 'Reason', 'detail.rejectTitle': 'New ticket title', 'detail.confirmReject': 'Confirm reject', 'detail.cancel': 'Cancel',
+      'detail.assumptionAccepted': 'Accepted A-{n}', 'detail.assumptionRejected': 'Rejected A-{n}{follow}',
+      'new.title': 'New ticket', 'new.workspace': 'Workspace', 'new.id': 'Ticket ID', 'new.idHint': 'blank = auto', 'new.name': 'Title', 'new.squad': 'Squad', 'new.size': 'Size',
+      'new.repo': 'Repo (absolute path)', 'new.body': 'Body (background / goal / scope / acceptance / constraints)', 'new.create': 'Create', 'new.creating': 'Creating…',
+      'new.created': 'Created {id} with {n} lesson hints', 'new.warnings': 'Validation notes',
+      'role.dispatcher': 'dispatcher', 'role.pm': 'pm', 'role.dev': 'dev', 'role.reviewer': 'reviewer', 'role.qa': 'qa', 'role.release': 'release', 'role.human': 'human',
+      'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
+      'msg.presetUnavailable': 'Cannot start session: uiWorkspace unavailable', 'msg.saved': 'Saved',
+    }
+
+    const STYLES = `
+.aw-page{height:100%;overflow:auto;padding:20px 24px 40px;color:var(--text-1,var(--dsw-text-1,#1f2328));font-size:13px}
+.aw-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
+.aw-title{font-size:18px;font-weight:600;letter-spacing:-.01em;margin:0 0 4px}
+.aw-sub{color:var(--text-3,var(--dsw-text-3,#6b7280));margin:0;font-size:12px}
+.aw-actions{display:flex;gap:8px;align-items:center;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.aw-btn{border:1px solid var(--border-2,var(--dsw-border-2,#d0d7de));background:var(--bg-2,var(--dsw-bg-2,#f6f8fa));color:inherit;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer}
+.aw-btn:hover{filter:brightness(.96)}
+.aw-btn:disabled{opacity:.55;cursor:default}
+.aw-btn.primary{background:var(--primary,#3b7ddd);color:#fff;border-color:transparent}
+.aw-btn.danger{color:#e5484d}
+.aw-btn.sm{padding:2px 7px;font-size:11px}
+.aw-tabs{display:inline-flex;border:1px solid var(--border-2,#d0d7de);border-radius:6px;overflow:hidden}
+.aw-tab{border:0;background:transparent;color:var(--text-3,#6b7280);padding:5px 12px;font-size:12px;cursor:pointer}
+.aw-tab.on{background:var(--bg-3,#eaeef2);color:var(--text-1,#1f2328);font-weight:600}
+.aw-check{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3,#6b7280);cursor:pointer;user-select:none}
+.aw-select{border:1px solid var(--border-2,#d0d7de);background:var(--bg-2,#f6f8fa);color:inherit;border-radius:6px;padding:4px 8px;font-size:12px}
+.aw-group{margin:16px 0 8px;font-size:12px;color:var(--text-3,#6b7280);display:flex;align-items:center;gap:8px}
+.aw-group code{font-size:11px;background:var(--bg-2,#f6f8fa);padding:2px 6px;border-radius:4px}
+.aw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px}
+.aw-card{border:1px solid var(--border-1,#d8dee4);border-radius:8px;padding:12px 14px;background:var(--bg-1,#fff);cursor:pointer;display:flex;flex-direction:column;gap:8px;transition:border-color .15s}
+.aw-card:hover,.aw-card:focus{border-color:var(--border-3,#9aa4ae);outline:none}
+.aw-card.is-blocked{border-color:rgba(229,72,77,.5)}
+.aw-card.is-done{opacity:.74}
+.aw-card.is-selected{box-shadow:0 0 0 2px var(--primary,#3b7ddd)}
+.aw-card.is-stale{border-color:rgba(183,121,31,.55);background:rgba(183,121,31,.04)}
+.aw-tag.stale{background:rgba(183,121,31,.12);color:#b7791f;border-color:rgba(183,121,31,.4)}
+.aw-card-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.aw-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--text-3,#6b7280)}
+.aw-title-line{font-weight:600;font-size:13px;line-height:1.35;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.aw-tags{display:flex;flex-wrap:wrap;gap:4px}
+.aw-tag{font-size:10.5px;padding:1px 6px;border-radius:4px;border:1px solid var(--border-1,#d8dee4);color:var(--text-2,#4b5563);background:var(--bg-2,#f6f8fa)}
+.aw-tag.block{background:rgba(229,72,77,.12);color:#e5484d;border-color:rgba(229,72,77,.4)}
+.aw-progress{height:4px;border-radius:2px;background:var(--bg-3,#eaeef2);overflow:hidden;display:flex}
+.aw-progress i{display:block;height:100%;background:var(--primary,#3b7ddd)}
+.aw-progress i.b{background:#e5484d}
+.aw-meta{display:flex;justify-content:space-between;font-size:11px;color:var(--text-3,#6b7280)}
+.aw-pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--border-1,#d8dee4)}
+.aw-pill i{width:7px;height:7px;border-radius:50%;background:var(--text-4,#9aa4ae)}
+.aw-pill.running i{background:#3b7ddd}.aw-pill.blocked i{background:#e5484d}.aw-pill.done i{background:#2f9e66}
+.aw-badge{position:fixed;right:0;top:0;bottom:0;width:min(760px,94vw);background:var(--bg-1,#fff);border-left:1px solid var(--border-2,#d0d7de);box-shadow:-8px 0 32px rgba(0,0,0,.18);z-index:50;display:flex;flex-direction:column}
+.aw-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.28);z-index:49}
+.aw-badge-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--border-1,#d8dee4);gap:10px}
+.aw-badge-body{flex:1;overflow:auto;padding:16px 18px 32px;display:flex;flex-direction:column;gap:18px}
+.aw-sec h4{margin:0 0 8px;font-size:12px;color:var(--text-3,#6b7280);text-transform:uppercase;letter-spacing:.04em}
+.aw-kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:12px;margin:0}
+.aw-kv dt{color:var(--text-3,#6b7280)}.aw-kv dd{margin:0;font-family:ui-monospace,Menlo,monospace;font-size:11.5px;word-break:break-all}
+.aw-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.aw-list li{font-size:12px;padding:6px 8px;border:1px solid var(--border-1,#d8dee4);border-radius:6px;display:flex;gap:8px;align-items:baseline}
+.aw-list li .id{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--text-3,#6b7280);flex:none}
+.aw-list li.b .id{color:#e5484d;font-weight:600}
+.aw-list li.assumption{align-items:flex-start;flex-wrap:wrap}
+.aw-list li.assumption .desc{flex:1;min-width:200px}
+.aw-list li.assumption .acts{display:flex;gap:6px;margin-left:auto}
+.aw-reject{width:100%;display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px}
+.aw-input,.aw-textarea{border:1px solid var(--border-2,#d0d7de);background:var(--bg-1,#fff);color:inherit;border-radius:6px;padding:5px 8px;font-size:12px}
+.aw-input{height:28px}.aw-textarea{min-height:120px;width:100%;resize:vertical;font-family:inherit;line-height:1.5}
+.aw-pre{white-space:pre-wrap;font-family:ui-monospace,Menlo,monospace;font-size:11px;line-height:1.55;background:var(--bg-2,#f6f8fa);border:1px solid var(--border-1,#d8dee4);border-radius:6px;padding:10px 12px;max-height:320px;overflow:auto;margin:0}
+.aw-md{font-size:12.5px;line-height:1.6}.aw-md h1,.aw-md h2{font-size:13px;margin:12px 0 6px}.aw-md p{margin:6px 0}.aw-md code{font-size:11px;background:var(--bg-2,#f6f8fa);padding:1px 4px;border-radius:3px}
+.aw-md strong{font-weight:600}
+.aw-md ul,.aw-md ol{padding-left:18px;margin:4px 0}.aw-md li{margin:2px 0}
+.aw-md blockquote{margin:6px 0;padding:4px 10px;border-left:3px solid var(--border-3,#9aa4ae);color:var(--text-2,#4b5563)}
+.aw-md hr{border:0;border-top:1px solid var(--border-1,#d8dee4);margin:10px 0}
+.aw-table{border-collapse:collapse;font-size:11.5px;margin:6px 0;width:100%}
+.aw-table th,.aw-table td{border:1px solid var(--border-1,#d8dee4);padding:3px 8px;text-align:left;vertical-align:top}
+.aw-table th{background:var(--bg-2,#f6f8fa);font-weight:600}
+.aw-table td code{word-break:break-all}
+.aw-ev{display:flex;flex-wrap:wrap;gap:6px}.aw-ev span{font-size:11.5px;font-family:ui-monospace,Menlo,monospace;color:var(--primary,#3b7ddd);border:1px solid var(--border-1,#d8dee4);border-radius:4px;padding:2px 7px}
+.aw-empty{color:var(--text-3,#6b7280);padding:40px;text-align:center;line-height:1.8}
+.aw-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#1f2328;color:#fff;padding:8px 14px;border-radius:8px;font-size:12px;z-index:60;box-shadow:0 4px 16px rgba(0,0,0,.25)}
+.aw-modal{position:fixed;inset:0;background:rgba(0,0,0,.28);z-index:55;display:flex;align-items:center;justify-content:center;padding:20px}
+.aw-modal-box{width:min(640px,100%);max-height:90vh;overflow:auto;background:var(--bg-1,#fff);border-radius:10px;padding:18px 20px;display:flex;flex-direction:column;gap:12px}
+.aw-modal-box h3{margin:0;font-size:15px}
+.aw-field{display:flex;flex-direction:column;gap:4px;font-size:12px}.aw-field label{color:var(--text-3,#6b7280)}
+.aw-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.aw-hint{font-size:11px;color:var(--text-3,#6b7280)}
+.aw-warn{font-size:12px;color:#b7791f;background:rgba(183,121,31,.08);border:1px solid rgba(183,121,31,.3);border-radius:6px;padding:6px 10px}
+`
+
+    function fmtMinutes(m) { if (m == null) return '—'; if (m < 60) return `${m} min`; return `${Math.floor(m / 60)}h ${m % 60}m` }
+
+    /** Minimal Markdown → React for ticket bodies and ledgers: headings, bold, inline code, lists, tables, hr, links-as-text. */
+    function renderMarkdown(src) {
+      const inline = (s) => {
+        const parts = []
+        const re = /(\*\*[^*]+\*\*|`[^`]+`)/g
+        let last = 0, m, k = 0
+        while ((m = re.exec(s))) {
+          if (m.index > last) parts.push(s.slice(last, m.index))
+          const tok = m[0]
+          if (tok.startsWith('**')) parts.push(h('strong', { key: 'b' + (k++) }, tok.slice(2, -2)))
+          else parts.push(h('code', { key: 'c' + (k++) }, tok.slice(1, -1)))
+          last = m.index + tok.length
+        }
+        if (last < s.length) parts.push(s.slice(last))
+        return parts
+      }
+      const lines = String(src || '').replace(/\r\n/g, '\n').split('\n')
+      const out = []
+      let list = null, table = null, para = []
+      const key = () => 'k' + out.length + '-' + Math.random().toString(36).slice(2, 6)
+      const flushPara = () => { if (para.length) { out.push(h('p', { key: key() }, inline(para.join(' ')))); para = [] } }
+      const flushList = () => { if (list) { out.push(h(list.ordered ? 'ol' : 'ul', { key: key() }, list.items)); list = null } }
+      const flushTable = () => {
+        if (!table) return
+        const [head, ...rows] = table
+        out.push(h('table', { key: key(), className: 'aw-table' },
+          h('thead', null, h('tr', null, head.map((c, i) => h('th', { key: i }, inline(c))))),
+          h('tbody', null, rows.map((r, i) => h('tr', { key: i }, r.map((c, j) => h('td', { key: j }, inline(c))))))))
+        table = null
+      }
+      for (const raw of lines) {
+        const line = raw.replace(/\s+$/, '')
+        if (/^\s*$/.test(line)) { flushPara(); flushList(); flushTable(); continue }
+        const cells = line.trim().startsWith('|') ? line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()) : null
+        if (cells && !cells.every((c) => /^:?-{2,}:?$/.test(c))) { flushPara(); flushList(); (table ||= []).push(cells); continue }
+        if (cells) continue // separator row
+        flushTable()
+        const hm = line.match(/^(#{1,6})\s+(.*)$/)
+        if (hm) { flushPara(); flushList(); out.push(h('h' + Math.min(hm[1].length + 1, 6), { key: key() }, inline(hm[2]))); continue }
+        if (/^\s*([-*_])\1{2,}\s*$/.test(line)) { flushPara(); flushList(); out.push(h('hr', { key: key() })); continue }
+        const lm = line.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/)
+        if (lm) { flushPara(); flushTable(); (list ||= { ordered: /\d/.test(lm[1]), items: [] }).items.push(h('li', { key: key() }, inline(lm[2]))); continue }
+        if (/^>\s?/.test(line)) { flushPara(); flushList(); out.push(h('blockquote', { key: key() }, inline(line.replace(/^>\s?/, '')))); continue }
+        flushList(); para.push(line)
+      }
+      flushPara(); flushList(); flushTable()
+      return out
+    }
+    function progressOf(t) {
+      const seq = STEP_PROGRESS[t.squad] || []
+      if (t.status === 'done') return 100
+      const idx = seq.indexOf(STEP_OF_STATUS[t.status] || t.step)
+      return seq.length ? Math.max(0, Math.round((idx / seq.length) * 100)) : 0
+    }
+    function NavIcon({ size }) {
+      const s = size || 18
+      return h('svg', { width: s, height: s, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+        h('rect', { x: 3.5, y: 4.5, width: 17, height: 15, rx: 2 }), h('path', { d: 'M3.5 9.5h17' }), h('path', { d: 'M8 4.5v-2M16 4.5v-2' }), h('path', { d: 'M7.5 13h4M7.5 16h7' }))
+    }
+    async function api(path, opts) {
+      const res = await fetch(path.startsWith('/autowonder') ? path : `autowonder${path}`, { credentials: 'same-origin', ...opts, headers: { ...(opts?.body ? { 'content-type': 'application/json' } : {}), ...(opts?.headers || {}) } })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      return data
+    }
+    const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) })
+
+    /* ───────── cards ───────── */
+    function TicketCard({ t, tr, selected, onOpen }) {
+      const pct = progressOf(t)
+      const dot = t.status === 'done' ? 'done' : t.status === 'blocked' ? 'blocked' : t.status === 'intake' ? '' : 'running'
+      const cls = 'aw-card' + (t.status === 'blocked' ? ' is-blocked' : '') + (t.status === 'done' ? ' is-done' : '') + (t.stale ? ' is-stale' : '') + (selected ? ' is-selected' : '')
+      const tags = [h('span', { key: 'sq', className: 'aw-tag' }, tr('squad.' + t.squad) || t.squad)]
+      if (t.size) tags.push(h('span', { key: 'sz', className: 'aw-tag' }, t.size))
+      if (t.blockingOpen > 0) tags.push(h('span', { key: 'bl', className: 'aw-tag block' }, `${t.blockingOpen} ${tr('col.blocking')}`))
+      if (t.openItems > t.blockingOpen) tags.push(h('span', { key: 'as', className: 'aw-tag', title: tr('detail.assumptions') }, `A×${t.openItems - t.blockingOpen}`))
+      if (t.stale) tags.push(h('span', { key: 'st', className: 'aw-tag stale', title: `${tr('card.staleHint')}（${t.stepMinutes}/${t.expectedMinutes} min）` }, `${tr('card.stale')} ${t.stepMinutes}m`))
+      const meta = h('div', { className: 'aw-meta' },
+        h('span', { key: 'a' }, `${tr('col.step')}: ${t.step}`),
+        h('span', { key: 'b' }, `${t.assignee ? (tr('role.' + t.assignee) || t.assignee) : ''} · ${fmtMinutes(t.minutes)}${t.stepMinutes != null && !['done', 'intake'].includes(t.status) ? ` (本步 ${t.stepMinutes}m/${t.expectedMinutes ?? '—'})` : ''}`))
+      const blocked = t.blocked_reason ? h('div', { className: 'aw-meta', style: { color: '#e5484d' } }, t.blocked_reason.slice(0, 140)) : null
+      return h('div', { className: cls, onClick: () => onOpen(t), role: 'button', tabIndex: 0, 'aria-pressed': selected,
+        onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(t) } } },
+        h('div', { className: 'aw-card-top' }, h('span', { className: 'aw-id' }, t.id), h('span', { className: 'aw-pill ' + dot }, h('i'), tr('status.' + t.status) || t.status)),
+        h('p', { className: 'aw-title-line', title: t.title }, t.title || '(untitled)'),
+        h('div', { className: 'aw-tags' }, tags),
+        h('div', { className: 'aw-progress', title: `${tr('col.step')}: ${t.step}` }, h('i', { className: t.status === 'blocked' ? 'b' : '', style: { width: pct + '%' } })),
+        meta, blocked)
+    }
+
+    /* ───────── detail drawer ───────── */
+    function AssumptionRow({ r, tr, busy, onDecide }) {
+      const [rejecting, setRejecting] = useState(false)
+      const [note, setNote] = useState('')
+      const [title, setTitle] = useState('')
+      const li = h('li', { className: 'assumption' },
+        h('span', { className: 'id' }, r.id), h('span', { className: 'desc' }, r.desc),
+        h('span', { className: 'acts' },
+          h('button', { type: 'button', className: 'aw-btn sm', disabled: busy, onClick: () => onDecide(r, 'accept') }, tr('detail.accept')),
+          h('button', { type: 'button', className: 'aw-btn sm danger', disabled: busy, onClick: () => setRejecting((v) => !v) }, tr('detail.reject'))),
+        rejecting && h('div', { className: 'aw-reject' },
+          h('input', { className: 'aw-input', style: { flex: 1 }, placeholder: tr('detail.rejectNote'), value: note, onChange: (e) => setNote(e.target.value) }),
+          h('input', { className: 'aw-input', style: { flex: 1 }, placeholder: tr('detail.rejectTitle'), value: title, onChange: (e) => setTitle(e.target.value) }),
+          h('button', { type: 'button', className: 'aw-btn sm danger', disabled: busy, onClick: () => { setRejecting(false); onDecide(r, 'reject', { note, newTitle: title }) } }, tr('detail.confirmReject')),
+          h('button', { type: 'button', className: 'aw-btn sm', onClick: () => setRejecting(false) }, tr('detail.cancel')),
+          h('div', { className: 'aw-hint', style: { width: '100%' } }, tr('detail.rejectPrompt'))))
+      return li
+    }
+
+    function Detail({ workspace, id, tr, ctx, onClose, onChanged, toast }) {
+      const [d, setD] = useState(null)
+      const [err, setErr] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const load = useCallback(() => api(`/autowonder/ticket?workspace=${encodeURIComponent(workspace)}&id=${encodeURIComponent(id)}`).then(setD).catch((e) => setErr(String(e.message || e))), [workspace, id])
+      useEffect(() => { setD(null); setErr(null); load() }, [load])
+      useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [onClose])
+      useEffect(() => { document.querySelector('.aw-badge-head .aw-btn')?.focus() }, [])
+
+      const openInDispatcher = () => {
+        const uiWorkspace = ctx.get('uiWorkspace')
+        if (!uiWorkspace) { toast(tr('msg.presetUnavailable')); return }
+        uiWorkspace.startSession(undefined, { clearPreviousDraft: false, agentPreset: DISPATCHER_PRESET, prompt: `处理工单 tickets/${id}`, whenDraftExists: 'replace' })
+      }
+      const decide = async (r, decision, extra) => {
+        setBusy(true)
+        try {
+          const res = await post('/autowonder/assumption', { workspace, id, n: r.n, decision, note: extra?.note, newTitle: extra?.newTitle || undefined })
+          toast(decision === 'accept' ? tr('detail.assumptionAccepted').replace('{n}', r.n) : tr('detail.assumptionRejected').replace('{n}', r.n).replace('{follow}', res.followUp ? ` → 已开 ${res.followUp.id}` : ''))
+          await load(); onChanged?.()
+        } catch (e) { toast(String(e.message || e)) } finally { setBusy(false) }
+      }
+
+      let body
+      if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
+      else if (!d) body = h('div', { className: 'aw-empty' }, tr('page.loading'))
+      else {
+        const fm = d.fm
+        const kv = [
+          h('dt', { key: 's' }, tr('col.status')), h('dd', { key: 's2' }, `${tr('status.' + fm.status) || fm.status} · ${fm.step}`),
+          h('dt', { key: 'a' }, tr('col.assignee')), h('dd', { key: 'a2' }, tr('role.' + fm.assignee) || fm.assignee),
+          h('dt', { key: 'q' }, 'squad / size'), h('dd', { key: 'q2' }, `${fm.squad} / ${fm.size || '—'}`),
+          h('dt', { key: 'r' }, 'repo'), h('dd', { key: 'r2' }, fm.repo),
+          h('dt', { key: 'b' }, 'branch'), h('dd', { key: 'b2' }, fm.branch),
+        ]
+        if (fm.base_commit) kv.push(h('dt', { key: 'c' }, 'base..head'), h('dd', { key: 'c2' }, `${fm.base_commit.slice(0, 12)}..${(fm.head_commit || '').slice(0, 12)}`))
+        if (fm.review_round || fm.test_round) kv.push(h('dt', { key: 'n' }, 'rounds'), h('dd', { key: 'n2' }, `review ${fm.review_round || 0} / test ${fm.test_round || 0}`))
+        const sec = (title, ...kids) => h('div', { className: 'aw-sec' }, h('h4', null, title), ...kids)
+        const openActions = d.openItems.filter((r) => r.prefix !== 'A')
+        const openAssumptions = d.openItems.filter((r) => r.prefix === 'A')
+        const openLis = openActions.map((r) => h('li', { key: r.id, className: ['R', 'DEF', 'Q'].includes(r.prefix) ? 'b' : '' },
+          h('span', { className: 'id' }, r.id), h('span', null, r.desc), h('span', { className: 'id' }, `${r.by}·${r.step}`)))
+        body = h(React.Fragment, null,
+          fm.blocked_reason && sec(tr('detail.blocked'), h('div', { className: 'aw-md', style: { color: '#e5484d' } }, fm.blocked_reason)),
+          sec(tr('detail.openItems'), openActions.length === 0 ? h('div', { className: 'aw-hint' }, tr('detail.noOpen')) : h('ul', { className: 'aw-list' }, openLis)),
+          sec(tr('detail.assumptions'), openAssumptions.length === 0 ? h('div', { className: 'aw-hint' }, tr('detail.noAssumptions'))
+            : h('ul', { className: 'aw-list' }, openAssumptions.map((r) => h(AssumptionRow, { key: r.id, r, tr, busy, onDecide: decide })))),
+          sec(tr('detail.evidence'), d.evidence.length === 0 ? h('div', { className: 'aw-hint' }, '—') : h('div', { className: 'aw-ev' }, d.evidence.map((f) => h('span', { key: f, title: `${d.dir}/evidence/${f}` }, f)))),
+          sec(tr('detail.body'), h('div', { className: 'aw-md' }, renderMarkdown(d.body))),
+          sec(tr('detail.log'), h('div', { className: 'aw-md' }, renderMarkdown(d.log))),
+          d.handoff && sec(tr('detail.handoff'), h('div', { className: 'aw-md' }, renderMarkdown(d.handoff))))
+      }
+      return h(React.Fragment, null,
+        h('div', { className: 'aw-backdrop', onClick: onClose }),
+        h('div', { className: 'aw-badge', role: 'dialog', 'aria-modal': true, 'aria-label': tr('detail.title') },
+          h('div', { className: 'aw-badge-head' },
+            h('div', { style: { minWidth: 0 } }, h('div', { className: 'aw-id' }, id), h('div', { style: { fontWeight: 600, fontSize: 14 }, title: d?.fm?.title || '' }, d?.fm?.title || '')),
+            h('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
+              h('button', { type: 'button', className: 'aw-btn primary', onClick: openInDispatcher, title: tr('detail.openHint') }, tr('detail.open')),
+              h('button', { type: 'button', className: 'aw-btn', onClick: onClose }, tr('detail.close')))),
+          h('div', { className: 'aw-badge-body' }, body)))
+    }
+
+    /* ───────── new ticket modal ───────── */
+    function NewTicketModal({ workspaces, initialWorkspace, tr, ctx, onClose, onCreated, toast }) {
+      const wsOptions = workspaces.length ? workspaces : [{ path: initialWorkspace, title: initialWorkspace }]
+      const [form, setForm] = useState({ workspace: initialWorkspace || wsOptions[0]?.path || '', id: '', title: '', squad: 'standard', size: 'S', repo: '', body: '' })
+      const [busy, setBusy] = useState(false)
+      const [result, setResult] = useState(null)
+      const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+      const openInDispatcher = (id) => {
+        const uiWorkspace = ctx?.get?.('uiWorkspace')
+        if (!uiWorkspace) { toast(tr('msg.presetUnavailable')); return }
+        uiWorkspace.startSession(undefined, { clearPreviousDraft: false, agentPreset: DISPATCHER_PRESET, prompt: `处理工单 tickets/${id}`, whenDraftExists: 'replace' })
+        onClose()
+      }
+      const submit = async () => {
+        setBusy(true)
+        try {
+          const r = await post('/autowonder/ticket', { ...form, workspace: form.workspace || initialWorkspace, id: form.id?.trim() || undefined, type: 'feature' })
+          setResult(r); onCreated?.(); toast(tr('new.created').replace('{id}', r.id).replace('{n}', (r.lessonHints || []).length))
+        } catch (e) { toast(String(e.message || e)) } finally { setBusy(false) }
+      }
+      const field = (label, control) => h('div', { className: 'aw-field' }, h('label', null, label), control)
+      let content
+      if (result) {
+        const warns = result.warnings || []
+        const hints = result.lessonHints || []
+        content = [
+          h('div', null, h('div', { className: 'aw-id' }, result.id), h('div', { style: { fontWeight: 600 } }, result.fm.title)),
+          warns.length > 0 && h('div', { className: 'aw-warn' }, `${tr('new.warnings')}: ${warns.join('；')}`),
+          hints.length > 0 && h('div', { className: 'aw-sec' }, h('h4', null, 'lessonHints'), h('ul', { className: 'aw-list' }, hints.map((x) => h('li', { key: x.id + x.title }, h('span', { className: 'id' }, x.id), h('span', null, x.title))))),
+          h('div', { className: 'aw-row', style: { gridTemplateColumns: 'auto auto 1fr' } },
+            h('button', { type: 'button', className: 'aw-btn primary', onClick: () => openInDispatcher(result.id) }, tr('detail.open')),
+            h('button', { type: 'button', className: 'aw-btn', onClick: onClose }, tr('detail.close'))),
+        ].filter(Boolean)
+      } else {
+        content = [
+          wsOptions.length > 1 && h('div', { className: 'aw-field' }, h('label', null, tr('new.workspace')),
+            h('select', { className: 'aw-select', value: form.workspace, onChange: set('workspace') },
+              wsOptions.map((w) => h('option', { key: w.path, value: w.path }, w.title || w.path)))),
+          h('div', { className: 'aw-row' },
+            field(tr('new.id'), h('input', { className: 'aw-input', placeholder: tr('new.idHint'), value: form.id, onChange: set('id') })),
+            field(tr('new.squad'), h('select', { className: 'aw-select', value: form.squad, onChange: set('squad') }, SQUADS.map((s) => h('option', { key: s, value: s }, s)))),
+            field(tr('new.size'), h('select', { className: 'aw-select', value: form.size, onChange: set('size') }, SIZES.map((s) => h('option', { key: s, value: s }, s))))),
+          field(tr('new.name'), h('input', { className: 'aw-input', value: form.title, onChange: set('title') })),
+          field(tr('new.repo'), h('input', { className: 'aw-input', placeholder: '/abs/path/to/repo', value: form.repo, onChange: set('repo') })),
+          field(tr('new.body'), h('textarea', { className: 'aw-textarea', value: form.body, onChange: set('body') })),
+          h('div', { className: 'aw-row', style: { gridTemplateColumns: 'auto auto 1fr' } },
+            h('button', { type: 'button', className: 'aw-btn', onClick: onClose }, tr('detail.cancel')),
+            h('button', { type: 'button', className: 'aw-btn primary', disabled: busy || !form.title || !form.repo, onClick: submit }, busy ? tr('new.creating') : tr('new.create'))),
+        ]
+      }
+      return h('div', { className: 'aw-modal', onClick: (e) => { if (e.target === e.currentTarget) onClose() } },
+        h('div', { className: 'aw-modal-box', role: 'dialog', 'aria-modal': true }, h('h3', null, tr('new.title')), ...content))
+    }
+
+    /* ───────── lessons tab ───────── */
+    function LessonsPanel({ workspace, tr, toast }) {
+      const [data, setData] = useState(null)
+      const [err, setErr] = useState(null)
+      const [q, setQ] = useState('')
+      const [kind, setKind] = useState('')
+      const [only, setOnly] = useState('')
+      const load = useCallback(() => {
+        const usp = new URLSearchParams({ workspace })
+        if (q) usp.set('q', q); if (kind) usp.set('kind', kind)
+        return api(`/autowonder/lessons?${usp}`).then(setData).catch((e) => setErr(String(e.message || e)))
+      }, [workspace, q, kind])
+      useEffect(() => { const id = setTimeout(load, q ? 250 : 0); return () => clearTimeout(id) }, [load])
+
+      const tickets = data?.tickets || []
+      const items = (data?.items || []).filter((x) => !only || x.from === only)
+      const sec = only ? tickets.find((t) => t.id === only) : null
+      const head = h('div', { className: 'aw-header' },
+        h('div', null, h('h1', { className: 'aw-title' }, tr('lessons.title')), h('p', { className: 'aw-sub' }, tr('lessons.subtitle').replace('{t}', tickets.length).replace('{n}', data?.total ?? 0))),
+        h('div', { className: 'aw-actions' },
+          h('input', { className: 'aw-input', style: { width: 220 }, placeholder: tr('lessons.search'), value: q, onChange: (e) => setQ(e.target.value) }),
+          h('select', { className: 'aw-select', value: kind, onChange: (e) => setKind(e.target.value), 'aria-label': tr('lessons.kind') },
+            h('option', { value: '' }, tr('lessons.all')), h('option', { value: 'K' }, 'K · ' + tr('lessons.keep')), h('option', { value: 'P' }, 'P · ' + tr('lessons.problem'))),
+          only && h('button', { type: 'button', className: 'aw-btn', onClick: () => setOnly('') }, tr('lessons.clearFilter')),
+          h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh'))))
+
+      let body
+      if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
+      else if (!data) body = h('div', { className: 'aw-empty' }, tr('page.loading'))
+      else if (!only && !q && !kind) {
+        body = h('div', { className: 'aw-grid' }, tickets.map((t) => h('div', { key: t.id, className: 'aw-card', role: 'button', tabIndex: 0, onClick: () => setOnly(t.id), onKeyDown: (e) => { if (e.key === 'Enter') setOnly(t.id) } },
+          h('div', { className: 'aw-card-top' }, h('span', { className: 'aw-id' }, t.id), h('span', { className: 'aw-tag' }, `${t.count}`)),
+          h('p', { className: 'aw-title-line' }, t.title || t.id),
+          h('div', { className: 'aw-tags' }, h('span', { className: 'aw-tag' }, `K ×${t.k}`), h('span', { className: 'aw-tag' }, `P ×${t.p}`), t.header && h('span', { className: 'aw-tag', title: t.header }, t.header.replace(/squad=([^ ]+).*/, '$1'))))))
+      } else {
+        body = items.length === 0
+          ? h('div', { className: 'aw-empty' }, tr('lessons.none'))
+          : h('div', { className: 'aw-sec' },
+              sec && h('div', { className: 'aw-group' }, h('code', null, sec.id), h('span', null, sec.title)),
+              h('ul', { className: 'aw-list' }, items.map((x) => h('li', { key: x.id + x.from + x.title, className: x.kind === 'P' ? 'b' : '' },
+                h('span', { className: 'id' }, `${x.id} · ${x.from}`),
+                h('div', { style: { flex: 1, minWidth: 240 } }, h('div', { style: { fontWeight: 600 } }, x.title), h('div', { className: 'aw-hint', style: { marginTop: 2 } }, x.body))))))
+      }
+      return h('div', { className: 'aw-page' }, head, body)
+    }
+
+    /* ───────── page ───────── */
+    function BoardPage({ tr, ctx }) {
+      const t = tr
+      const [data, setData] = useState(null)
+      const [err, setErr] = useState(null)
+      const [auto, setAuto] = useState(true)
+      const [filter, setFilter] = useState('all')
+      const [selected, setSelected] = useState(() => { try { return JSON.parse(localStorage.getItem('aw.selected') || 'null') } catch { return null } })
+      const [showNew, setShowNew] = useState(false)
+      const [tab, setTab] = useState(() => { try { return localStorage.getItem('aw.tab') || 'tickets' } catch { return 'tickets' } })
+      useEffect(() => { try { localStorage.setItem('aw.tab', tab) } catch {} }, [tab])
+      const [toastMsg, setToastMsg] = useState(null)
+      const toast = useCallback((m) => { setToastMsg(m); setTimeout(() => setToastMsg(null), 3200) }, [])
+      const load = useCallback(() => api('/autowonder/board-all').then(setData).catch((e) => setErr(String(e.message || e))), [])
+      // ROADMAP 10.4 — server-sent events replace polling; fall back to 5 s polling if SSE dies.
+      useEffect(() => {
+        load()
+        if (!auto) return
+        let iv = null
+        let es = null
+        try {
+          es = new EventSource('autowonder/events')
+          es.onmessage = () => load()
+          es.onerror = () => { if (!iv) iv = setInterval(load, 5000) }
+        } catch { iv = setInterval(load, 5000) }
+        return () => { if (es) es.close(); if (iv) clearInterval(iv) }
+      }, [auto, load])
+      useEffect(() => { try { localStorage.setItem('aw.selected', JSON.stringify(selected)) } catch {} }, [selected])
+      useEffect(() => { if (!toastMsg) return; const id = setTimeout(() => setToastMsg(null), 3200); return () => clearTimeout(id) }, [toastMsg])
+
+      const all = useMemo(() => (data?.groups || []).flatMap((g) => g.tickets.map((x) => ({ ...x, workspace: g.workspace }))), [data])
+      const shown = useMemo(() => all.filter((x) => filter === 'all' || x.status === filter).sort((a, b) => (b.minutes || 0) - (a.minutes || 0)), [all, filter])
+      const active = all.filter((x) => !['done', 'cancelled'].includes(x.status)).length
+      const groups = useMemo(() => { const m = new Map(); for (const x of shown) { if (!m.has(x.workspace)) m.set(x.workspace, []); m.get(x.workspace).push(x) } return [...m.entries()] }, [shown])
+      const openInDispatcher = (id) => {
+        const uiWorkspace = ctx.get('uiWorkspace')
+        if (!uiWorkspace) { toast(t('msg.presetUnavailable')); return }
+        uiWorkspace.startSession(undefined, { clearPreviousDraft: false, agentPreset: DISPATCHER_PRESET, prompt: `处理工单 tickets/${id}`, whenDraftExists: 'replace' })
+      }
+      const selectedTicket = selected && all.find((x) => x.id === selected.id && x.workspace === selected.workspace)
+
+      const header = h('div', { className: 'aw-header' },
+        h('div', null, h('h1', { className: 'aw-title' }, t('page.title')), h('p', { className: 'aw-sub' }, `${t('page.subtitle')} · ${t('page.active').replace('{a}', active).replace('{b}', all.length)}`)),
+        h('div', { className: 'aw-actions' },
+          h('div', { className: 'aw-tabs', role: 'tablist' },
+            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'tickets', className: 'aw-tab' + (tab === 'tickets' ? ' on' : ''), onClick: () => setTab('tickets') }, tr('tab.tickets')),
+            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'lessons', className: 'aw-tab' + (tab === 'lessons' ? ' on' : ''), onClick: () => setTab('lessons') }, tr('tab.lessons'))),
+          tab === 'tickets' && h('select', { className: 'aw-select', value: filter, onChange: (e) => setFilter(e.target.value), 'aria-label': t('page.filterAll') },
+            h('option', { value: 'all' }, t('page.filterAll')), ...['intake', 'implementing', 'reviewing', 'testing', 'releasing', 'blocked', 'done'].map((s) => h('option', { key: s, value: s }, t('status.' + s)))),
+          tab === 'tickets' && h(React.Fragment, null,
+            h('label', { className: 'aw-check' }, h('input', { type: 'checkbox', checked: auto, onChange: (e) => setAuto(e.target.checked) }), t('page.auto')),
+            h('button', { type: 'button', className: 'aw-btn', onClick: load }, t('page.refresh')),
+            h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setShowNew(true) }, t('page.new')))))
+
+      const body = tab === 'lessons' ? h(LessonsPanel, { workspace: all[0]?.workspace || '', tr: t, toast })
+        : err ? h('div', { className: 'aw-empty' }, `${t('page.error')}: ${err}`)
+        : !data ? h('div', { className: 'aw-empty' }, t('page.loading'))
+        : all.length === 0 ? h('div', { className: 'aw-empty' }, t('page.empty'))
+        : shown.length === 0 ? h('div', { className: 'aw-empty' }, t('page.filterAll'))
+        : groups.map(([ws, list]) => h(React.Fragment, { key: ws },
+            h('div', { className: 'aw-group' }, h('code', null, ws), h('span', null, `${list.length}`)),
+            h('div', { className: 'aw-grid' }, list.map((tk) => h(TicketCard, { key: tk.id, t: tk, tr: t, selected: selected?.id === tk.id, onOpen: (x) => setSelected({ workspace: x.workspace, id: x.id }) })))))
+
+      return h('div', { className: 'aw-page' },
+        h('style', null, STYLES), header, body,
+        selectedTicket && h(Detail, { workspace: selectedTicket.workspace, id: selectedTicket.id, tr: t, ctx, onClose: () => setSelected(null), onChanged: load, toast }),
+        showNew && h(NewTicketModal, { workspaces: (data?.groups || []).map((g) => ({ path: g.workspace, title: g.title })), initialWorkspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, ctx, onClose: () => setShowNew(false), onCreated: load, toast }),
+        toastMsg && h('div', { className: 'aw-toast', role: 'status' }, toastMsg))
+    }
+
+    return {
+      inject: ['slots', 'locale', 'uiWorkspace'],
+      apply(ctx) {
+        ctx.effect(() => ctx.locale.register(LOCALE_NS, { zh: DICT_ZH, en: DICT_EN }), 'autowonder: locale')
+        const t = ctx.locale.bind(LOCALE_NS)
+        const Page = () => h(BoardPage, { tr: t, ctx })
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 21, label: () => t('nav.title') }, NavIcon))
+        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, Page))
+      },
+    }
+  },
+})
