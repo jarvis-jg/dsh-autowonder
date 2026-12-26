@@ -4,13 +4,15 @@
  * All git/process work runs with a bounded timeout and cleans up its own worktree.
  */
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm, readFile, writeFile, access } from 'node:fs/promises'
+import { mkdtemp, rm, readFile, writeFile, access, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
 import { readProject, previewStart, previewStop, probeHealthUntil } from './project-store.js'
 
 const TIMEOUT = 180_000
+/** R-1 (WI-2026-0015): keep this many timestamped preview-gate round files, prune older ones. */
+const GATE_KEEP = 5
 
 function run(cmd, args, cwd) {
   return new Promise((resolve) => {
@@ -54,6 +56,30 @@ export function pickChecks(step, { hasTag, hasProject } = {}) {
 }
 
 function tsOf() { return new Date().toISOString().replace(/[:+]/g, '-') }
+
+/**
+ * R-1: each preview_gate round spills to `preview-gate-<hhmmss>[-n].json` so rounds never overwrite
+ * each other (same-second collisions get an incremental suffix), plus a `preview-gate.json` compat
+ * alias carrying the latest round for existing readers. Retention keeps the newest GATE_KEEP
+ * timestamped files (mtime-based) so rounds cannot pile up. Returns the actual file name.
+ */
+async function spillGateEvidence(ev, payload) {
+  const hhmmss = new Date().toTimeString().slice(0, 8).replace(/:/g, '')
+  let name = `preview-gate-${hhmmss}.json`
+  for (let i = 2; existsSync(ev(name)); i++) name = `preview-gate-${hhmmss}-${i}.json`
+  const body = `${JSON.stringify(payload, null, 2)}\n`
+  await writeFile(ev(name), body, 'utf8')
+  await writeFile(ev('preview-gate.json'), body, 'utf8')
+  try {
+    const evDir = ev('.')
+    const gates = (await readdir(evDir)).filter((f) => /^preview-gate-\d{6}(-\d+)?\.json$/.test(f))
+    const aged = await Promise.all(gates.map(async (f) => ({ f, m: (await stat(join(evDir, f))).mtimeMs })))
+    for (const { f } of aged.sort((a, b) => b.m - a.m).slice(GATE_KEEP)) {
+      await rm(join(evDir, f), { force: true })
+    }
+  } catch { /* retention is best-effort */ }
+  return name
+}
 
 export async function verify(ws, args, deps = {}) {
   const dir = join(ws, 'tickets', args.id)
@@ -134,6 +160,7 @@ export async function verify(ws, args, deps = {}) {
   }
 
   let gateUrl
+  let gateEvidence
   if (on('preview_gate')) {
     if (!project?.preview) {
       results.push({ check: 'preview_gate', pass: true, skipped: true, detail: '无项目/未配置预览四件套' })
@@ -199,7 +226,7 @@ export async function verify(ws, args, deps = {}) {
       const gatePass = steps.every((s) => s.pass)
       const stop = { ran: !!started && !started.reused, reused: !!(started && started.reused), detail: stopNote }
       try {
-        await writeFile(ev('preview-gate.json'), `${JSON.stringify({ at: new Date().toISOString(), project: project.id, steps, url: gateUrl, logs, stop }, null, 2)}\n`, 'utf8')
+        gateEvidence = await spillGateEvidence(ev, { at: new Date().toISOString(), project: project.id, steps, url: gateUrl, logs, stop })
       } catch { /* best-effort */ }
       const stopTag = started ? (started.reused ? 'skip(复用用户资产，未 stop)' : '✓(自起自停)') : 'skip(未 start)'
       results.push({ check: 'preview_gate', pass: gatePass, detail: steps.map((s) => `${s.name}:${s.skipped ? 'skip' : s.pass ? '✓' : '✗'}`).join(' ') + ` · stop:${stopTag}` })
@@ -246,6 +273,7 @@ export async function verify(ws, args, deps = {}) {
   const pass = results.every((r) => r.pass || r.warningOnly)
   const out = { id: args.id, pass, results, failed: results.filter((r) => !r.pass && !r.warningOnly).map((r) => r.check), ...(explicit ? {} : { autoChecks: { step, checks: auto.checks, reason: auto.reason } }) }
   if (gateUrl) out.previewUrl = gateUrl
+  if (gateEvidence) out.previewGateLog = `evidence/${gateEvidence}` // R-1: pointer to the actual round file
   // ROADMAP 10.6 evidence spill: full log to disk, return summary + locator (course 12: 大块内容只进线索不进全文).
   try {
     if (delivery || results.length) {

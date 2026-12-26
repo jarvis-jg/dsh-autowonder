@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile, readFile, mkdir } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile, readFile, mkdir, readdir, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
@@ -108,6 +108,34 @@ test('preview_gate all green: five steps run, previewUrl surfaces, evidence land
     assert.ok(existsSync(join(ws, 'tickets', id, 'evidence', 'preview-install.log')))
     const pid = gate.steps.find((s) => s.name === 'start').pid
     assert.throws(() => process.kill(pid, 0), ESRCH, 'verify finally collected the preview process (DR-3)')
+  } finally { await cleanup() }
+})
+
+test('R-1 repeated gate rounds land timestamped preview-gate-*.json files, newest 5 kept, result points at the actual file', async () => {
+  const { ws, id, cleanup } = await world()
+  try {
+    const evDir = join(ws, 'tickets', id, 'evidence')
+    // plant 5 historical rounds with aging mtimes so retention has something to prune
+    for (let i = 1; i <= 5; i++) {
+      const f = join(evDir, `preview-gate-01010${i}.json`)
+      await writeFile(f, '{"planted":true}\n')
+      await utimes(f, new Date(), new Date(Date.now() - 60_000 + i * 1000))
+    }
+    const v1 = await verify(ws, { id, checks: ['preview_gate'] })
+    assert.match(v1.previewGateLog, /^evidence\/preview-gate-\d{6}(-\d+)?\.json$/, 'pointer names the actual timestamped file')
+    assert.ok(existsSync(join(ws, 'tickets', id, v1.previewGateLog)), 'the pointed-at file exists on disk')
+    const v2 = await verify(ws, { id, checks: ['preview_gate'] })
+    assert.notEqual(v2.previewGateLog, v1.previewGateLog, 'a new round never overwrites the previous round')
+    const gates = (await readdir(evDir)).filter((f) => /^preview-gate-\d{6}(-\d+)?\.json$/.test(f)).sort()
+    assert.equal(gates.length, 5, `retention keeps the newest 5, got: ${gates.join(', ')}`)
+    assert.ok(gates.includes(v2.previewGateLog.replace(/^evidence\//, '')), 'newest round survived retention')
+    assert.equal(gates.includes('preview-gate-010101.json'), false, 'oldest planted round pruned')
+    assert.equal(gates.includes('preview-gate-010102.json'), false, 'second-oldest planted round pruned')
+    // compat alias (old readers / dashboard) still carries the latest round verbatim
+    const compat = JSON.parse(await readFile(join(evDir, 'preview-gate.json'), 'utf8'))
+    assert.equal(compat.project, 'demo')
+    const latest = JSON.parse(await readFile(join(ws, 'tickets', id, v2.previewGateLog), 'utf8'))
+    assert.equal(latest.project, 'demo')
   } finally { await cleanup() }
 })
 
