@@ -44,6 +44,16 @@ window.__ModuleLoader__.load({
       'role.dispatcher': '调度员', 'role.pm': '产品', 'role.dev': '开发', 'role.reviewer': '评审', 'role.qa': '测试', 'role.release': '发布', 'role.human': '人工',
       'card.stale': '超时', 'card.staleHint': '当前步骤用时超过预期的 2 倍', 'card.stale': 'stale', 'card.staleHint': 'this step has taken more than 2× the expected time', 'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
       'msg.presetUnavailable': '无法发起会话：uiWorkspace 不可用', 'msg.saved': '已保存',
+      'tab.projects': '项目',
+      'proj.title': '项目', 'proj.subtitle': '共 {n} 个项目：仓库、生产分支与预览四件套。命令经 sh -c 执行；start 从 AW_PORT/PORT 读端口；health 支持 http(s):// URL（{port} 占位）或命令。',
+      'proj.new': '新建项目', 'proj.edit': '编辑', 'proj.delete': '删除',
+      'proj.confirmDelete': '确定删除项目 {id} ？已引用它的工单会悬空（不影响工单文件本身）',
+      'proj.id': '项目 ID', 'proj.name': '显示名', 'proj.repo': '仓库（本地绝对路径 / http(s):// / ssh:// / git@）', 'proj.branch': '生产分支',
+      'proj.port': '预览端口（0=自动）', 'proj.install': 'install 命令', 'proj.build': 'build 命令', 'proj.test': 'test 命令', 'proj.start': 'start 命令', 'proj.health': 'health（URL 或命令）',
+      'proj.validate': '校验', 'proj.validated': '校验通过', 'proj.empty': '还没有项目。点「新建项目」注册仓库：路径、生产分支与预览四件套。', 'proj.remoteUnverified': '远程仓库：注册不校验，prepare 时验证',
+      'new.project': '项目', 'new.projectManual': '手动填仓库（不用项目）',
+      'detail.project': '项目', 'detail.codeRoot': '工作副本', 'detail.preview': '预览',
+      'detail.previewRunning': '运行中 :{port}', 'detail.previewStopped': '未运行', 'detail.previewUrl': '预览地址',
     }
     const DICT_EN = {
       'nav.title': 'Tickets', 'page.title': 'IT delivery ticket board',
@@ -69,6 +79,16 @@ window.__ModuleLoader__.load({
       'role.dispatcher': 'dispatcher', 'role.pm': 'pm', 'role.dev': 'dev', 'role.reviewer': 'reviewer', 'role.qa': 'qa', 'role.release': 'release', 'role.human': 'human',
       'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
       'msg.presetUnavailable': 'Cannot start session: uiWorkspace unavailable', 'msg.saved': 'Saved',
+      'tab.projects': 'Projects',
+      'proj.title': 'Projects', 'proj.subtitle': '{n} projects: repo, production branch and preview commands. Commands run via sh -c; start reads AW_PORT/PORT; health accepts an http(s):// URL ({port} placeholder) or a command.',
+      'proj.new': 'New project', 'proj.edit': 'Edit', 'proj.delete': 'Delete',
+      'proj.confirmDelete': 'Delete project {id}? Tickets referencing it will dangle (ticket files unaffected)',
+      'proj.id': 'Project ID', 'proj.name': 'Name', 'proj.repo': 'Repo (absolute path / http(s):// / ssh:// / git@)', 'proj.branch': 'Production branch',
+      'proj.port': 'Preview port (0 = auto)', 'proj.install': 'install command', 'proj.build': 'build command', 'proj.test': 'test command', 'proj.start': 'start command', 'proj.health': 'health (URL or command)',
+      'proj.validate': 'Validate', 'proj.validated': 'Validation passed', 'proj.empty': 'No projects yet. Use "New project" to register a repo: path, production branch and preview commands.', 'proj.remoteUnverified': 'Remote repo is validated at prepare time',
+      'new.project': 'Project', 'new.projectManual': 'Manual repo (no project)',
+      'detail.project': 'Project', 'detail.codeRoot': 'Working copy', 'detail.preview': 'Preview',
+      'detail.previewRunning': 'running :{port}', 'detail.previewStopped': 'not running', 'detail.previewUrl': 'Preview URL',
     }
 
     const STYLES = `
@@ -226,6 +246,8 @@ window.__ModuleLoader__.load({
       const cls = 'aw-card' + (t.status === 'blocked' ? ' is-blocked' : '') + (t.status === 'done' ? ' is-done' : '') + (t.stale ? ' is-stale' : '') + (selected ? ' is-selected' : '')
       const tags = [h('span', { key: 'sq', className: 'aw-tag' }, tr('squad.' + t.squad) || t.squad)]
       if (t.size) tags.push(h('span', { key: 'sz', className: 'aw-tag' }, t.size))
+      if (t.project) tags.push(h('span', { key: 'pj', className: 'aw-tag', title: t.project }, t.project))
+      if (t.branch && !String(t.branch).startsWith('wi/')) tags.push(h('span', { key: 'br', className: 'aw-tag' }, t.branch))
       if (t.blockingOpen > 0) tags.push(h('span', { key: 'bl', className: 'aw-tag block' }, `${t.blockingOpen} ${tr('col.blocking')}`))
       if (t.openItems > t.blockingOpen) tags.push(h('span', { key: 'as', className: 'aw-tag', title: tr('detail.assumptions') }, `A×${t.openItems - t.blockingOpen}`))
       if (t.stale) tags.push(h('span', { key: 'st', className: 'aw-tag stale', title: `${tr('card.staleHint')}（${t.stepMinutes}/${t.expectedMinutes} min）` }, `${tr('card.stale')} ${t.stepMinutes}m`))
@@ -267,6 +289,13 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       const load = useCallback(() => api(`/autowonder/ticket?workspace=${encodeURIComponent(workspace)}&id=${encodeURIComponent(id)}`).then(setD).catch((e) => setErr(String(e.message || e))), [workspace, id])
       useEffect(() => { setD(null); setErr(null); load() }, [load])
+      // WI-2026-0014: live preview status pill (best-effort; no project → gray state stays)
+      const [pv, setPv] = useState(null)
+      useEffect(() => {
+        let live = true
+        api(`/autowonder/preview?workspace=${encodeURIComponent(workspace)}&id=${encodeURIComponent(id)}`).then((x) => { if (live) setPv(x) }).catch(() => {})
+        return () => { live = false }
+      }, [workspace, id])
       useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [onClose])
       useEffect(() => { document.querySelector('.aw-badge-head .aw-btn')?.focus() }, [])
 
@@ -295,6 +324,8 @@ window.__ModuleLoader__.load({
           h('dt', { key: 'q' }, 'squad / size'), h('dd', { key: 'q2' }, `${fm.squad} / ${fm.size || '—'}`),
           h('dt', { key: 'r' }, 'repo'), h('dd', { key: 'r2' }, fm.repo),
           h('dt', { key: 'b' }, 'branch'), h('dd', { key: 'b2' }, fm.branch),
+          ...(fm.project ? [h('dt', { key: 'pj' }, tr('detail.project')), h('dd', { key: 'pj2' }, fm.project)] : []),
+          ...(fm.code_root ? [h('dt', { key: 'cr' }, tr('detail.codeRoot')), h('dd', { key: 'cr2' }, fm.code_root)] : []),
         ]
         if (fm.base_commit) kv.push(h('dt', { key: 'c' }, 'base..head'), h('dd', { key: 'c2' }, `${fm.base_commit.slice(0, 12)}..${(fm.head_commit || '').slice(0, 12)}`))
         if (fm.review_round || fm.test_round) kv.push(h('dt', { key: 'n' }, 'rounds'), h('dd', { key: 'n2' }, `review ${fm.review_round || 0} / test ${fm.test_round || 0}`))
@@ -309,6 +340,11 @@ window.__ModuleLoader__.load({
           sec(tr('detail.assumptions'), openAssumptions.length === 0 ? h('div', { className: 'aw-hint' }, tr('detail.noAssumptions'))
             : h('ul', { className: 'aw-list' }, openAssumptions.map((r) => h(AssumptionRow, { key: r.id, r, tr, busy, onDecide: decide })))),
           sec(tr('detail.evidence'), d.evidence.length === 0 ? h('div', { className: 'aw-hint' }, '—') : h('div', { className: 'aw-ev' }, d.evidence.map((f) => h('span', { key: f, title: `${d.dir}/evidence/${f}` }, f)))),
+          fm.project && sec(tr('detail.preview'), pv == null ? h('div', { className: 'aw-hint' }, '—')
+            : pv.running ? h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+                h('span', { className: 'aw-pill running' }, h('i'), tr('detail.previewRunning').replace('{port}', String(pv.port ?? ''))),
+                pv.url ? h('span', { className: 'aw-hint' }, `${tr('detail.previewUrl')}: ${pv.url}`) : null)
+              : h('span', { className: 'aw-pill' }, h('i'), tr('detail.previewStopped'))),
           sec(tr('detail.body'), h('div', { className: 'aw-md' }, renderMarkdown(d.body))),
           sec(tr('detail.log'), h('div', { className: 'aw-md' }, renderMarkdown(d.log))),
           d.handoff && sec(tr('detail.handoff'), h('div', { className: 'aw-md' }, renderMarkdown(d.handoff))))
@@ -327,9 +363,17 @@ window.__ModuleLoader__.load({
     /* ───────── new ticket modal ───────── */
     function NewTicketModal({ workspaces, initialWorkspace, tr, ctx, onClose, onCreated, toast }) {
       const wsOptions = workspaces.length ? workspaces : [{ path: initialWorkspace, title: initialWorkspace }]
-      const [form, setForm] = useState({ workspace: initialWorkspace || wsOptions[0]?.path || '', id: '', title: '', squad: 'standard', size: 'S', repo: '', body: '' })
+      const [form, setForm] = useState({ workspace: initialWorkspace || wsOptions[0]?.path || '', id: '', title: '', squad: 'standard', size: 'S', repo: '', project: '', body: '' })
       const [busy, setBusy] = useState(false)
       const [result, setResult] = useState(null)
+      // WI-2026-0014: project dropdown auto-fills the repo (still editable — manual path stays, AC-6)
+      const [projects, setProjects] = useState([])
+      useEffect(() => {
+        const wsx = initialWorkspace || wsOptions[0]?.path
+        if (!wsx) return
+        api(`/autowonder/projects?workspace=${encodeURIComponent(wsx)}`).then((d) => setProjects(d.projects || [])).catch(() => {})
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [initialWorkspace])
       const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
       const openInDispatcher = (id) => {
         const uiWorkspace = ctx?.get?.('uiWorkspace')
@@ -340,7 +384,7 @@ window.__ModuleLoader__.load({
       const submit = async () => {
         setBusy(true)
         try {
-          const r = await post('/autowonder/ticket', { ...form, workspace: form.workspace || initialWorkspace, id: form.id?.trim() || undefined, type: 'feature' })
+          const r = await post('/autowonder/ticket', { ...form, workspace: form.workspace || initialWorkspace, id: form.id?.trim() || undefined, type: 'feature', project: form.project || undefined })
           setResult(r); onCreated?.(); toast(tr('new.created').replace('{id}', r.id).replace('{n}', (r.lessonHints || []).length))
         } catch (e) { toast(String(e.message || e)) } finally { setBusy(false) }
       }
@@ -367,6 +411,13 @@ window.__ModuleLoader__.load({
             field(tr('new.squad'), h('select', { className: 'aw-select', value: form.squad, onChange: set('squad') }, SQUADS.map((s) => h('option', { key: s, value: s }, s)))),
             field(tr('new.size'), h('select', { className: 'aw-select', value: form.size, onChange: set('size') }, SIZES.map((s) => h('option', { key: s, value: s }, s))))),
           field(tr('new.name'), h('input', { className: 'aw-input', value: form.title, onChange: set('title') })),
+          projects.length > 0 && field(tr('new.project'), h('select', { className: 'aw-select', value: form.project, onChange: (e) => {
+            const pid = e.target.value
+            const p = projects.find((x) => x.id === pid)
+            setForm((f) => ({ ...f, project: pid, repo: p ? p.repo : f.repo }))
+          } },
+            h('option', { value: '' }, tr('new.projectManual')),
+            projects.map((p) => h('option', { key: p.id, value: p.id }, `${p.name} (${p.id})`)))),
           field(tr('new.repo'), h('input', { className: 'aw-input', placeholder: '/abs/path/to/repo', value: form.repo, onChange: set('repo') })),
           field(tr('new.body'), h('textarea', { className: 'aw-textarea', value: form.body, onChange: set('body') })),
           h('div', { className: 'aw-row', style: { gridTemplateColumns: 'auto auto 1fr' } },
@@ -424,6 +475,91 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'aw-page' }, head, body)
     }
 
+    /* ───────── projects tab (WI-2026-0014) ───────── */
+    function ProjectsPanel({ workspace, tr, toast }) {
+      const [data, setData] = useState(null)
+      const [err, setErr] = useState(null)
+      const [form, setForm] = useState(null) // null = list mode, object = edit mode
+      const [busy, setBusy] = useState(false)
+      const load = useCallback(() => api(`/autowonder/projects?workspace=${encodeURIComponent(workspace)}`).then(setData).catch((e) => setErr(String(e.message || e))), [workspace])
+      useEffect(() => { setForm(null); load() }, [load])
+      const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+      const emptyProject = () => ({ id: '', name: '', repo: '', prodBranch: 'main', preview: { port: 0, install: '', build: '', test: '', start: '', health: '' } })
+      const submit = async (dryRun) => {
+        setBusy(true)
+        try {
+          const project = { id: form.id?.trim(), name: form.name?.trim(), repo: form.repo?.trim(), prodBranch: form.prodBranch?.trim() || 'main', preview: { port: Number(form.preview?.port ?? 0) || 0, install: form.preview?.install || '', build: form.preview?.build || '', test: form.preview?.test || '', start: form.preview?.start || '', health: form.preview?.health || '' } }
+          if (dryRun) {
+            const r = await post('/autowonder/projects', { workspace, project, dryRun: true })
+            toast(`${tr('proj.validated')}${(r.warnings || []).length ? ` · ${r.warnings.join('；')}` : ''}`)
+          } else {
+            await post('/autowonder/projects', { workspace, project })
+            toast(tr('msg.saved'))
+            setForm(null)
+          }
+          await load()
+        } catch (e) { toast(String(e.message || e)) } finally { setBusy(false) }
+      }
+      const del = async (id) => {
+        if (!window.confirm(tr('proj.confirmDelete').replace('{id}', id))) return
+        try {
+          const res = await fetch(`autowonder/projects?workspace=${encodeURIComponent(workspace)}&id=${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin' })
+          const out = await res.json().catch(() => ({}))
+          if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`)
+          toast(tr('msg.saved')); await load()
+        } catch (e) { toast(String(e.message || e)) }
+      }
+      const field = (label, control) => h('div', { className: 'aw-field' }, h('label', null, label), control)
+      const head = h('div', { className: 'aw-header' },
+        h('div', null, h('h1', { className: 'aw-title' }, tr('proj.title')), h('p', { className: 'aw-sub' }, tr('proj.subtitle').replace('{n}', data?.projects?.length ?? 0))),
+        h('div', { className: 'aw-actions' },
+          !form && h(React.Fragment, null,
+            h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
+            h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm(emptyProject()) }, tr('proj.new')))))
+      let body
+      if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
+      else if (!data) body = h('div', { className: 'aw-empty' }, tr('page.loading'))
+      else if (form) {
+        body = h('div', { className: 'aw-modal' }, h('div', { className: 'aw-modal-box', role: 'dialog', 'aria-modal': true },
+          h('h3', null, form.id ? tr('proj.edit') : tr('proj.new')),
+          h('div', { className: 'aw-row' },
+            field(tr('proj.id'), h('input', { className: 'aw-input', value: form.id, onChange: set('id'), placeholder: 'lowercase-id', disabled: !!form._existing })),
+            field(tr('proj.name'), h('input', { className: 'aw-input', value: form.name, onChange: set('name') })),
+            field(tr('proj.branch'), h('input', { className: 'aw-input', value: form.prodBranch, onChange: set('prodBranch') }))),
+          field(tr('proj.repo'), h('input', { className: 'aw-input', value: form.repo, onChange: set('repo'), placeholder: '/abs/path/to/repo' })),
+          h('div', { className: 'aw-row' },
+            field(tr('proj.port'), h('input', { className: 'aw-input', value: form.preview.port, onChange: (e) => setForm((f) => ({ ...f, preview: { ...f.preview, port: e.target.value } })) })),
+            field(tr('proj.install'), h('input', { className: 'aw-input', value: form.preview.install, onChange: (e) => setForm((f) => ({ ...f, preview: { ...f.preview, install: e.target.value } })) })),
+            field(tr('proj.build'), h('input', { className: 'aw-input', value: form.preview.build, onChange: (e) => setForm((f) => ({ ...f, preview: { ...f.preview, build: e.target.value } })) })),
+            field(tr('proj.test'), h('input', { className: 'aw-input', value: form.preview.test, onChange: (e) => setForm((f) => ({ ...f, preview: { ...f.preview, test: e.target.value } })) })),
+            field(tr('proj.start'), h('input', { className: 'aw-input', value: form.preview.start, onChange: (e) => setForm((f) => ({ ...f, preview: { ...f.preview, start: e.target.value } })) })),
+            field(tr('proj.health'), h('input', { className: 'aw-input', value: form.preview.health, onChange: (e) => setForm((f) => ({ ...f, preview: { ...f.preview, health: e.target.value } })) }))),
+          h('div', { className: 'aw-hint' }, /^https?:\/\/|git@/.test(form.repo || '') ? tr('proj.remoteUnverified') : ''),
+          h('div', { className: 'aw-row', style: { gridTemplateColumns: 'auto auto auto 1fr' } },
+            h('button', { type: 'button', className: 'aw-btn', onClick: () => setForm(null) }, tr('detail.cancel')),
+            h('button', { type: 'button', className: 'aw-btn', disabled: busy, onClick: () => submit(true) }, tr('proj.validate')),
+            h('button', { type: 'button', className: 'aw-btn primary', disabled: busy || !form.id || !form.name || !form.repo, onClick: () => submit(false) }, tr('new.create')))))
+      } else {
+        const projects = data.projects || []
+        body = projects.length === 0 ? h('div', { className: 'aw-empty' }, tr('proj.empty'))
+          : h('div', { className: 'aw-grid' }, projects.map((p) => {
+            const cmds = ['install', 'build', 'test', 'start', 'health'].filter((k) => p.preview?.[k])
+            return h('div', { key: p.id, className: 'aw-card' },
+              h('div', { className: 'aw-card-top' }, h('span', { className: 'aw-id' }, p.id), h('span', { className: 'aw-tag' }, p.prodBranch)),
+              h('p', { className: 'aw-title-line', title: p.name }, p.name),
+              h('div', { className: 'aw-hint', title: p.repo }, String(p.repo).slice(0, 80)),
+              h('div', { className: 'aw-tags' },
+                h('span', { className: 'aw-tag' }, p.preview?.port ? `:${p.preview.port}` : ':auto'),
+                h('span', { className: 'aw-tag' }, `${cmds.length}/5`),
+                /^https?:\/\/|git@/.test(p.repo) && h('span', { className: 'aw-tag' }, 'remote')),
+              h('div', { style: { display: 'flex', gap: 6 } },
+                h('button', { type: 'button', className: 'aw-btn sm', onClick: () => setForm({ ...p, preview: { port: p.preview?.port ?? 0, install: p.preview?.install || '', build: p.preview?.build || '', test: p.preview?.test || '', start: p.preview?.start || '', health: p.preview?.health || '' }, _existing: true }) }, tr('proj.edit')),
+                h('button', { type: 'button', className: 'aw-btn sm danger', onClick: () => del(p.id) }, tr('proj.delete'))))
+          }))
+      }
+      return h('div', { className: 'aw-page' }, head, body)
+    }
+
     /* ───────── page ───────── */
     function BoardPage({ tr, ctx }) {
       const t = tr
@@ -470,6 +606,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'aw-actions' },
           h('div', { className: 'aw-tabs', role: 'tablist' },
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'tickets', className: 'aw-tab' + (tab === 'tickets' ? ' on' : ''), onClick: () => setTab('tickets') }, tr('tab.tickets')),
+            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'projects', className: 'aw-tab' + (tab === 'projects' ? ' on' : ''), onClick: () => setTab('projects') }, tr('tab.projects')),
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'lessons', className: 'aw-tab' + (tab === 'lessons' ? ' on' : ''), onClick: () => setTab('lessons') }, tr('tab.lessons'))),
           tab === 'tickets' && h('select', { className: 'aw-select', value: filter, onChange: (e) => setFilter(e.target.value), 'aria-label': t('page.filterAll') },
             h('option', { value: 'all' }, t('page.filterAll')), ...['intake', 'implementing', 'reviewing', 'testing', 'releasing', 'blocked', 'done'].map((s) => h('option', { key: s, value: s }, t('status.' + s)))),
@@ -478,7 +615,8 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'aw-btn', onClick: load }, t('page.refresh')),
             h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setShowNew(true) }, t('page.new')))))
 
-      const body = tab === 'lessons' ? h(LessonsPanel, { workspace: all[0]?.workspace || '', tr: t, toast })
+      const body = tab === 'projects' ? h(ProjectsPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
+        : tab === 'lessons' ? h(LessonsPanel, { workspace: all[0]?.workspace || '', tr: t, toast })
         : err ? h('div', { className: 'aw-empty' }, `${t('page.error')}: ${err}`)
         : !data ? h('div', { className: 'aw-empty' }, t('page.loading'))
         : all.length === 0 ? h('div', { className: 'aw-empty' }, t('page.empty'))
