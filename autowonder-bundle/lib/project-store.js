@@ -160,3 +160,109 @@ export async function deleteProject(ws, id) {
     return { action: 'deleted', id, total: arr.length }
   })
 }
+
+/* ───────────────────────── per-ticket workspace copy ───────────────────────── */
+
+/**
+ * Frontmatter order until ticket-store exports FM_ORDER (lead's C5): ticket-store's flat order
+ * with `project`/`code_root` inserted right after `branch` (design §4.2). Old tickets without the
+ * two keys serialize byte-for-byte unchanged (serializeFrontmatter skips absent keys).
+ */
+const FM_WITH_PROJECT = ['id', 'title', 'type', 'squad', 'size', 'status', 'assignee', 'step', 'priority', 'repo', 'branch',
+  'project', 'code_root', 'base_commit', 'head_commit', 'review_round', 'test_round', 'deploy_target', 'blocked_reason',
+  'blocked_from', 'created', 'updated']
+
+const tail = (s, n = 400) => (String(s || '').length > n ? String(s).slice(-n) : String(s || ''))
+
+/** Compare repo URLs/paths modulo trailing slashes and a trailing .git. */
+const normRepo = (u) => {
+  const s = String(u || '').trim().replace(/\/+$/, '')
+  const noGit = s.replace(/\.git$/, '')
+  return isRemoteRepo(noGit) ? noGit : resolve(noGit)
+}
+
+const errPrepare = (msg) => new Error(`ERR_PREPARE_FAILED: ${msg}（可安全重试；远程 clone 失败时 stderr 尾部如下）\n`)
+
+/**
+ * Idempotently materialize a ticket's working copy at tickets/<id>/code/:
+ *  - fresh: clone (local `--local`, URL as-is) → branch `aw/<id>` at origin/<prodBranch> → frontmatter
+ *  - existing valid code/ → reused:true with zero writes (dev's uncommitted work is preserved, A-2)
+ *  - existing invalid code/ → ERR_CODE_ROOT_MISMATCH unless force:true (then rebuild)
+ * Half-way clone/branch failures clean up the newly created code/ (V4).
+ */
+export async function prepareWorkspace(ws, ticketId, { project: projectArg, force } = {}) {
+  const dir = ticketDir(ws, ticketId)
+  const t = await readTicket(ws, ticketId)
+  if (!t) throw new Error(`ERR_UNKNOWN_TICKET: 工单不存在：${ticketId}（先用 ticket_board 看可用工单）`)
+  const projectId = projectArg || t.fm.project
+  if (!projectId) throw new Error(`ERR_UNKNOWN_PROJECT: 未指定项目（开票时选择项目，或 prepare 传 options.project）`)
+  const project = await readProject(ws, projectId)
+  if (!project) throw new Error(`ERR_UNKNOWN_PROJECT: 项目不存在：${projectId}（可能已被删除——先重新注册或改用工单的其他项目，DR-7）`)
+  const repo = project.repo
+  const prodBranch = project.prodBranch
+  const codeRoot = join(ws, 'tickets', ticketId, 'code')
+  const branch = `aw/${ticketId}`
+
+  // Step 3 — source repo sanity (local form only; remote URLs are validated by cloning itself).
+  if (!isRemoteRepo(repo)) {
+    if (!existsSync(repo)) throw new Error(`ERR_PROJECT_REPO_MISSING: 仓库路径不存在：${repo}`)
+    if (!(await isGitWorkTree(repo))) throw new Error(`ERR_NOT_GIT_REPO: 不是 git 工作树（bare 或普通目录）：${repo}`)
+    if (!(await branchExists(repo, prodBranch))) throw new Error(`ERR_BRANCH_MISSING: 生产分支不存在（本地与 origin 均无）：${prodBranch}`)
+  }
+
+  // Step 4 — reuse path: a valid existing code/ is returned untouched (idempotent exit).
+  if (existsSync(codeRoot)) {
+    const reasons = []
+    if (!(await isGitWorkTree(codeRoot))) reasons.push('code/ 不是 git 工作树')
+    else {
+      const origin = await gitRun(codeRoot, ['remote', 'get-url', 'origin'], 10000)
+      if (origin.code !== 0 || normRepo(origin.stdout) !== normRepo(repo)) reasons.push(`origin (${origin.stdout.trim() || '无'}) 与项目 repo (${repo}) 不一致`)
+      const br = await gitRun(codeRoot, ['rev-parse', '--verify', '--quiet', `${branch}^{commit}`], 10000)
+      if (br.code !== 0) reasons.push(`分支 ${branch} 缺失`)
+    }
+    if (reasons.length === 0) {
+      const st = await gitRun(codeRoot, ['status', '--porcelain'], 10000)
+      const dirty = st.stdout.trim() !== ''
+      const baseCommit = t.fm.base_commit
+        || (await gitRun(codeRoot, ['rev-parse', `origin/${prodBranch}^{commit}`], 10000)).stdout.trim()
+      const out = { id: ticketId, project: projectId, repo, codeRoot, branch, baseCommit, reused: true }
+      if (dirty) { out.dirty = true; out.detail = `code/ 有未提交改动，未做任何写操作；如需重建用 force:true` }
+      return out
+    }
+    if (force !== true) {
+      throw new Error(`ERR_CODE_ROOT_MISMATCH: tickets/${ticketId}/code/ 已存在但无效：${reasons.join('；')}。`
+        + `为防误删未提交代码不会自动重建；确认后传 force:true（options.force）重建`)
+    }
+    await rm(codeRoot, { recursive: true, force: true })
+  }
+
+  // Steps 4b–5 — fresh clone + branch. Any failure cleans up the directory we just created.
+  const createdHere = true
+  const cleanup = async (stderr) => {
+    await rm(codeRoot, { recursive: true, force: true }).catch(() => {})
+    throw errPrepare(`${stderr}`)
+  }
+  const clone = isRemoteRepo(repo)
+    ? await gitRun(ws, ['clone', repo, codeRoot], 180000)
+    : await gitRun(ws, ['clone', '--local', repo, codeRoot], 180000)
+  if (clone.code !== 0) await cleanup(tail(clone.stderr))
+  const base = await gitRun(codeRoot, ['rev-parse', `origin/${prodBranch}^{commit}`], 30000)
+  if (base.code !== 0) await cleanup(`取基点 origin/${prodBranch} 失败：${tail(base.stderr)}`)
+  const co = await gitRun(codeRoot, ['checkout', '-B', branch, base.stdout.trim()], 30000)
+  if (co.code !== 0) await cleanup(`建分支 ${branch} 失败：${tail(co.stderr)}`)
+
+  // Step 6 — frontmatter bookkeeping (project id only; preview config stays in projects.json).
+  try {
+    await withLock(dir, async () => {
+      const cur = await readTicket(ws, ticketId)
+      if (!cur) throw new Error(`ERR_UNKNOWN_TICKET: 工单不存在：${ticketId}`)
+      const fm = { ...cur.fm, project: projectId, base_commit: base.stdout.trim(), branch, code_root: codeRoot }
+      await atomicWrite(join(dir, 'TICKET.md'), serializeFrontmatter(fm, FM_WITH_PROJECT, cur.body))
+    })
+  } catch (e) {
+    if (createdHere) await rm(codeRoot, { recursive: true, force: true }).catch(() => {})
+    throw e
+  }
+
+  return { id: ticketId, project: projectId, repo, codeRoot, branch, baseCommit: base.stdout.trim(), reused: false }
+}
