@@ -121,8 +121,11 @@ export function serializeFrontmatter(fm, order, body) {
   return `---\n${lines.join('\n')}\n---\n\n${body.replace(/^\n+/, '')}`
 }
 
-const FM_ORDER = ['id', 'title', 'type', 'squad', 'size', 'status', 'assignee', 'step', 'priority', 'repo', 'branch',
-  'base_commit', 'head_commit', 'review_round', 'test_round', 'deploy_target', 'blocked_reason', 'blocked_from', 'created', 'updated']
+// WI-2026-0014: `project`/`code_root` slot in right after `branch` (design §4.2). serializeFrontmatter
+// only emits keys present in fm, so old tickets without them serialize byte-for-byte unchanged.
+export const FM_ORDER = ['id', 'title', 'type', 'squad', 'size', 'status', 'assignee', 'step', 'priority', 'repo', 'branch',
+  'project', 'code_root', 'base_commit', 'head_commit', 'review_round', 'test_round', 'deploy_target', 'blocked_reason',
+  'blocked_from', 'created', 'updated']
 
 /* ───────────────────────── read ───────────────────────── */
 
@@ -187,6 +190,7 @@ export async function board(ws) {
         id, title: t.fm.title || '', squad: t.fm.squad || '', size: t.fm.size || '',
         status: t.fm.status || '', step: t.fm.step || '', assignee: t.fm.assignee || '',
         priority: t.fm.priority || '', repo: t.fm.repo || '',
+        project: t.fm.project || '', branch: t.fm.branch || '', // WI-2026-0014; '' on old tickets, client hides empty
         minutes: Number.isFinite(created) && Number.isFinite(updated) ? Math.round((updated - created) / 60000) : null,
         openItems: t.openItems.length, blockingOpen: t.blockingOpen.length,
         evidence: t.evidence.length,
@@ -395,7 +399,8 @@ export async function initTicket(ws, squads, args) {
         ...(args.size ? { size: args.size } : {}),
         status: 'intake', assignee: 'dispatcher', step: 'intake',
         priority: args.priority || 'P2', repo: resolve(args.repo),
-        branch: args.branch || `wi/${id}`, ...(args.deploy_target ? { deploy_target: args.deploy_target } : {}),
+        ...(args.project ? { project: args.project } : {}),
+        branch: args.branch || (args.project ? `aw/${id}` : `wi/${id}`), ...(args.deploy_target ? { deploy_target: args.deploy_target } : {}),
         created: ts, updated: ts,
       }
       body = (args.body || '').trim() || `# ${args.title}\n\n（正文待补：背景 / 目标 / 范围 / 验收标准 / 约束）\n`
