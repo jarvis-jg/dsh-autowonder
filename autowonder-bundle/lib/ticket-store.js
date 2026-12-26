@@ -10,9 +10,13 @@
  *   squads/<name>.yaml         optional squad declarations (fallback: built-in)
  */
 import { readFile, writeFile, rename, mkdir, readdir, stat, rm, cp } from 'node:fs/promises'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
+import { execFile } from 'node:child_process'
 import { join, resolve, basename } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { promisify } from 'node:util'
+
+const execFileP = promisify(execFile)
 
 const WID_RE = /^WI-\d{4}-\d{3,}$/
 const STATUSES = ['intake', 'clarifying', 'planning', 'implementing', 'reviewing', 'testing', 'releasing', 'done', 'blocked', 'cancelled']
@@ -172,6 +176,51 @@ async function readHandoff(dir) {
 
 /* ───────────────────────── board ───────────────────────── */
 
+/* ─────────────── output activity (WI-2026-0020) ─────────────── */
+
+/** Statuses where output should be flowing; activityStale only judges these. */
+const ACTIVE_STATUSES = ['clarifying', 'planning', 'implementing', 'reviewing', 'testing', 'releasing']
+/** Stalled = no output for more than ACTIVITY_FACTOR × the step's expectedMinutes. */
+const ACTIVITY_FACTOR = 2
+
+/** Newest mtime (unix seconds) among entries directly inside <dir>/evidence; null when unreadable/empty. */
+function evidenceMtime(dir) {
+  let entries
+  try { entries = readdirSync(join(dir, 'evidence'), { withFileTypes: true }) } catch { return null }
+  let max = null
+  for (const e of entries) {
+    try {
+      const m = statSync(join(dir, 'evidence', e.name)).mtimeMs
+      if (max === null || m > max) max = m
+    } catch { /* entry vanished mid-scan: skip it */ }
+  }
+  return max === null ? null : Math.floor(max / 1000)
+}
+
+/** HEAD commit time (unix seconds) of tickets/<id>/code; null without code/.git, an empty repo, or git failure. */
+async function codeHeadTime(dir) {
+  const code = join(dir, 'code')
+  if (!existsSync(join(code, '.git'))) return null
+  try {
+    const { stdout } = await execFileP('git', ['-C', code, 'log', '-1', '--format=%ct'], { timeout: 3000 })
+    const sec = Number.parseInt(String(stdout).trim(), 10)
+    return Number.isFinite(sec) ? sec : null
+  } catch { return null }
+}
+
+/**
+ * WI-2026-0020 — latest output-activity instant for a ticket (unix seconds):
+ * max(evidence/ newest mtime, code/ git HEAD commit time); null when neither is readable
+ * (code/ absent → evidence only). Board budget ≤50 ms per ticket: one readdir + per-entry
+ * stat on a single evidence level, one `git log -1` execFile, both wrapped so a bad ticket
+ * dir can never turn its board row into an error row.
+ */
+async function lastActivityAt(dir) {
+  const [ev, gitAt] = await Promise.all([evidenceMtime(dir), codeHeadTime(dir)])
+  if (ev === null && gitAt === null) return null
+  return Math.max(ev ?? -Infinity, gitAt ?? -Infinity)
+}
+
 export async function board(ws) {
   const root = ticketsDir(ws)
   if (!existsSync(root)) return { workspace: ws, tickets: [] }
@@ -205,6 +254,14 @@ export async function board(ws) {
         row.expectedMinutes = exp
         if (stepMin > 2 * exp) row.stale = true
       }
+      // WI-2026-0020 — output activity, parallel to the wall-clock watchdog above (both flags
+      // may be true; neither replaces the other): lastActivity = newest evidence mtime / code
+      // HEAD commit time; activityStale = in-progress and no output beyond 2× expected minutes.
+      row.lastActivity = await lastActivityAt(t.dir)
+      if (
+        exp && row.lastActivity !== null && ACTIVE_STATUSES.includes(t.fm.status) &&
+        Date.now() - row.lastActivity * 1000 > ACTIVITY_FACTOR * exp * 60_000
+      ) row.activityStale = true
       tickets.push(row)
     } catch (err) {
       tickets.push({ id, error: err instanceof Error ? err.message : String(err) })
