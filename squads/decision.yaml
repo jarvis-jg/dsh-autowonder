@@ -1,0 +1,12 @@
+# 决策载体（RFC/ADR 式）：议题澄清 → 方案起草与对抗论证 → 评审拍板 → ADR 归档。
+# 适合：架构选型、规范制定、二选一以上的设计决策。产物：evidence/decision.md（ADR 格式）。
+steps:
+  - clarifying
+  - design+plan
+  - reviewing
+  - releasing
+roles:
+  - pm
+  - dev
+  - reviewer
+  - release

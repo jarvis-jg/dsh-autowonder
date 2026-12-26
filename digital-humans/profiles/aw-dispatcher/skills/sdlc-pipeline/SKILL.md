@@ -123,6 +123,11 @@ intake ──▶ [pm]clarifying ──▶ [dev]design+plan ──▶ [dev]implem
 
 **可选省一步**：verdict=DONE/PASS 且无阻塞时，可在 `ticket_handoff` 里带 `autoAdvance: true` → 工具**原子地**切到下一棒（status/step/assignee 按 squad 序列算好，返回 `autoAdvance:{advanced:true,to:{...}}`；到最后一棒会自动 close 并索引 lessons）。这样不必再调 `ticket_transition`。有未核销阻塞或 verdict 非 DONE/PASS 时它不会推进（`autoAdvance.reason` 会说明）。**打回 / blocked 仍要显式 `ticket_transition`**。
 
+**评审棒派工异构纪律（ADR-0001，2026-12-26 拍板；每次派 reviewer 前必做三步）**——分层先说清：公约 §5「与开发不同模型/供应商（异构互验）」是**公约级加强性建议**，不是宪法欠账；宪法第 5 条的硬检查=独立验证手法（断言独立可推导 + 手算/突变验证），不受本纪律影响、也不得因「已配不同模型」而豁免（见 `decisions/ADR-0001-per-role-model.md`，状态 accepted+watch）：
+1. **查清单**：派工前查当前可选 provider/model（`list_subagent_models` 或派工链等价途径），清单结果写进本次派工记录；
+2. **记模型行**：评审棒的 evidence（或派工摘要）写一行「评审所选模型 vs 开发所用模型」；同源（同 provider/model）即写明「降级：模型异构缺席，以宪法第 5 条独立手法补位」；
+3. **显式降级**：清单无可选第二项时，显式声明降级（不得沉默略过），手法硬检查照常执行。清单可选模型 ≥2 时本纪律自动改派异构模型（无需改技能），并按 ADR-0001 触发 DR-1 升级票（平台级 per-role 模型映射；开票首项验收=一次真实派工实测传参可行性，不可行即 BLOCKED 回 reviewer）。
+
 ## 6. 汇报格式（每步结束向需求方）
 
 ```

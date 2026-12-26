@@ -128,7 +128,8 @@
 | ✅ 12.10 | 流程记录：QA 打回 DEF-1 major → 返工 → 复核（突变三发三抓出）→ 复测 PASS——流水线两轮闭环首例 | 82e6a35，11 commits |
 | ✅ 12.11 | 飞轮沉淀：6 条 K 入库（经验库 133→139）；2 条 ruleGaps 挂账（异构互验无 per-role 模型配置 / 配置上界应收敛 validateProject）待分流 | lessons.md |
 
-**遗留（更新 12.26 晚）**：preview.test.js m2 用例 flake（进程组 id 复用 EPERM≠ESRCH）已三次现身（0018 QA/0019 dev/0021 merge 冒烟）——小票：stale-pid 检测对 EPERM 容忍或测试重试语义；
+**遗留（更新 12.26 深夜）**：spike 工具侧候选——resolveRuleGap 支持 routed_to 记录、规模校验按载体选口径（字节 vs 行数）、squad yaml 加 stepHints 补步骤语义缝；
+preview.test.js m2 用例 flake（进程组 id 复用 EPERM≠ESRCH）已三次现身（0018 QA/0019 dev/0021 merge 冒烟）——小票：stale-pid 检测对 EPERM 容忍或测试重试语义；
 P-n 新增——`ticket_board` 行加 `lastActivity`（工单 clone 最近 commit + evidence 最新 mtime），让 stale 判定从纯墙钟升级为"产出活动"判据（调度员活性巡检的机检底座，WI-0018 合并后做避免同文件冲突）；
 ~~R-1/R-2/R-3/R-4/R-5~~ 已由 WI-2026-0015/0016 落实并在 0014 账本核销；剩 DR-1（Windows taskkill TODO）、DR-4（端口 TOCTOU，info）、DR-8（跨进程互斥，架构边界）；D-1 看板真机渲染点检待用户 merge 后 ⌘R。
 | ✅ 12.12 | 收尾 S 票 WI-2026-0015（R-1/R-3/m3/m4/n5/n7，83/83+5 突变，QA PASS）与 WI-2026-0016（n2/n4/n6，QA PASS 5/5）→ 均已 merge main | 5fe3a58 / 0042cb2 |
@@ -144,7 +145,8 @@ P-n 新增——`ticket_board` 行加 `lastActivity`（工单 clone 最近 commi
 | ⬜ 13.2 | 机检层：ticket_board 加 lastActivity/activityStale（产出停滞判据） | WI-2026-0020（intake，等 0018） |
 | ✅ 13.3 | 通用巡检：new_once 专用巡检会话 + 每 15 分钟定时（schedule-73aaf189），默认报告模式、连续两轮停滞才判中断、不自行派工（自动续派 opt-in 另议） | 2026-12-26T22:00 起生效 |
 | ⬜ 13.4 | Windows 兼容（W1–W6 + GUIDE Windows 专节，DR-1 收口） | WI-2026-0019（intake，等 0018/0020） |
-| ⬜ 13.5 | 部署文档：第二台机器 clone→junction→档案恢复→每机 projects.json→SSH key | 0019 后 |
+| ✅ 13.5 | 部署文档：GUIDE §10（0019 交付）+ 环境清单（node≥18/git≥2.28/Python 仅 WPS MCP 需要） | 06886ff |
+| ✅ 13.6 | **决策载体 spike（WI-0022）**：decision squad 零代码全流程走通，ADR-0001 归档+rule-gap 分流+技能纪律落地；多载体路线=postmortem→case file，下载体试点先补 squad stepHints | 0022 |
 
 ## 原则
 
