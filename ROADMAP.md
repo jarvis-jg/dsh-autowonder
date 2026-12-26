@@ -128,7 +128,8 @@
 | ✅ 12.10 | 流程记录：QA 打回 DEF-1 major → 返工 → 复核（突变三发三抓出）→ 复测 PASS——流水线两轮闭环首例 | 82e6a35，11 commits |
 | ✅ 12.11 | 飞轮沉淀：6 条 K 入库（经验库 133→139）；2 条 ruleGaps 挂账（异构互验无 per-role 模型配置 / 配置上界应收敛 validateProject）待分流 | lessons.md |
 
-**遗留（更新 12.26 晚）**：P-n 新增——`ticket_board` 行加 `lastActivity`（工单 clone 最近 commit + evidence 最新 mtime），让 stale 判定从纯墙钟升级为"产出活动"判据（调度员活性巡检的机检底座，WI-0018 合并后做避免同文件冲突）；
+**遗留（更新 12.26 晚）**：preview.test.js m2 用例 flake（进程组 id 复用 EPERM≠ESRCH）已三次现身（0018 QA/0019 dev/0021 merge 冒烟）——小票：stale-pid 检测对 EPERM 容忍或测试重试语义；
+P-n 新增——`ticket_board` 行加 `lastActivity`（工单 clone 最近 commit + evidence 最新 mtime），让 stale 判定从纯墙钟升级为"产出活动"判据（调度员活性巡检的机检底座，WI-0018 合并后做避免同文件冲突）；
 ~~R-1/R-2/R-3/R-4/R-5~~ 已由 WI-2026-0015/0016 落实并在 0014 账本核销；剩 DR-1（Windows taskkill TODO）、DR-4（端口 TOCTOU，info）、DR-8（跨进程互斥，架构边界）；D-1 看板真机渲染点检待用户 merge 后 ⌘R。
 | ✅ 12.12 | 收尾 S 票 WI-2026-0015（R-1/R-3/m3/m4/n5/n7，83/83+5 突变，QA PASS）与 WI-2026-0016（n2/n4/n6，QA PASS 5/5）→ 均已 merge main | 5fe3a58 / 0042cb2 |
 | ✅ 12.13 | dogfooding 缺口：测试依赖 gitignored fixture → WI-2026-0017（fixture 自建，17 用例解除外部依赖） | 进行中 |
