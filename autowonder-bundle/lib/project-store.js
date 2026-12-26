@@ -66,6 +66,33 @@ const PREVIEW_KEYS = ['install', 'build', 'test', 'start', 'health']
  * held hostage by a pathological config — the gate probe deadline is clamped to the same bound.
  */
 export const PREVIEW_READY_TIMEOUT_MAX = 180_000
+/**
+ * R-WI-2026-0034: the TCP port upper bound. The board form has always advertised 0–65535
+ * (client.js proj.portInvalid) but the registration side never enforced it — a port beyond the
+ * range registers fine and then fails for real only when something listens. Caught here instead.
+ */
+export const PREVIEW_PORT_MAX = 65535
+/** Valid top-level project keys; anything else is a likely typo → warning (never blocking). */
+const PROJECT_KEYS = ['id', 'name', 'repo', 'prodBranch', 'preview']
+const PREVIEW_CONFIG_KEYS = ['port', 'readyTimeout', ...PREVIEW_KEYS]
+/**
+ * R-WI-2026-0034: prodBranch format check (git-check-ref-format essentials). The branch name is
+ * interpolated into `rev-parse --verify origin/<b>^{commit}` and `checkout -B <b>`; remote-URL
+ * repos get NO registration-time existence check (V3), so format is the only line of defense here.
+ * Space is forbidden by git too; leading `-` would be eaten as a command-line option.
+ */
+const BAD_BRANCH_FRAGMENT_RE = /[~^:?*[\]\\]|\s|[\u0000-\u001f\u007f]|\.\.|\/\/|@\{/
+const badBranchReason = (b) => {
+  if (!b) return '为空'
+  if (b === '@') return '单独的 "@"（git 保留）'
+  if (b.startsWith('.')) return '以 "." 开头'
+  if (b.startsWith('-')) return '以 "-" 开头（会被当成 git 命令选项）'
+  if (b.endsWith('.lock')) return '以 ".lock" 结尾'
+  if (b.endsWith('/')) return '以 "/" 结尾'
+  const m = BAD_BRANCH_FRAGMENT_RE.exec(b)
+  if (m) return `含 git 禁止的字符/片段：${JSON.stringify(m[0])}（禁 ~ ^ : ? * [ ] \\ 空白、控制字符、连续点 ..、双斜线 //、@{）`
+  return null
+}
 
 async function readProjectsRaw(ws) {
   const f = projectsFile(ws)
@@ -91,6 +118,10 @@ export async function readProject(ws, id) {
 /**
  * Normalize + validate a project input. Throws ERR_* on invalid input; never writes to disk.
  * Remote-URL repos skip local checks and carry a warning — validation is deferred to prepare (V3).
+ * WI-2026-0034 closure of the rule-gap "preview/verify 配置项缺少注册侧数值上界校验，应统一在
+ * validateProject 钳制" — full surface now checked here: id / name(≤80) / repo(+git checks) /
+ * prodBranch(git ref format) / preview{ port(≥0 ≤65535), readyTimeout(≥0 ≤180s), five command
+ * strings(≤500, string-typed) }; unknown keys anywhere → non-blocking warnings (typo guard).
  */
 export async function validateProject(ws, input) {
   const src = input && typeof input === 'object' ? input : {}
@@ -104,6 +135,10 @@ export async function validateProject(ws, input) {
   const name = String(src.name).trim()
   if (name.length > 80) throw new Error(`ERR_MISSING_FIELD: name 超长（≤80 字）`)
   const prodBranch = String(src.prodBranch).trim()
+  const branchBad = badBranchReason(prodBranch)
+  if (branchBad) throw new Error(`ERR_BAD_PROD_BRANCH: prodBranch 格式不合法：${branchBad}（git ref 命名规则）。`
+    + `分支名会被拼进 git 命令（rev-parse / checkout），远程仓库注册侧只查格式、不查存在性（留待 prepare）`
+    + `——收到 ${JSON.stringify(prodBranch)}`)
 
   const warnings = []
   const repoRaw = String(src.repo).trim()
@@ -116,6 +151,12 @@ export async function validateProject(ws, input) {
     if (!(await branchExists(repo, prodBranch))) throw new Error(`ERR_BRANCH_MISSING: 生产分支不存在（本地与 origin 均无）：${prodBranch}`)
   }
 
+  // WI-2026-0034: a non-object preview (typo like preview:"npm start" or an array) used to be
+  // silently swallowed as {} — the whole config block disappeared without a trace. Type error → 400.
+  if (src.preview != null && (typeof src.preview !== 'object' || Array.isArray(src.preview))) {
+    throw new Error(`ERR_BAD_PREVIEW_CONFIG: preview 必须是对象（收到 ${Array.isArray(src.preview) ? '数组' : typeof src.preview}），`
+      + `各配置项应写在 preview 对象内部——非对象会被整体当作「未配置」静默吞掉`)
+  }
   const rawPreview = src.preview && typeof src.preview === 'object' ? src.preview : {}
   const num = (v, label) => {
     if (v == null || v === '') return null
@@ -132,10 +173,29 @@ export async function validateProject(ws, input) {
       + `上界理由：verify 总超时 TIMEOUT=180s 不覆盖 preview_gate 健康探测，更大的值会让 gate 探测合法拖住 verify；`
       + `gate 侧已同步把探测 deadline 钳制到该上界（收到 ${preview.readyTimeout}）`)
   }
+  if (preview.port > PREVIEW_PORT_MAX) {
+    throw new Error(`ERR_BAD_PREVIEW_CONFIG: preview.port 超上界：${preview.port} > ${PREVIEW_PORT_MAX}（TCP 端口合法范围 0–65535，0=自动分配）。`
+      + `看板表单一直按 0–65535 提示，但注册侧此前从未执行该上界——超界端口必然在监听时失败，注册侧直接拦下（收到 ${preview.port}）`)
+  }
   for (const k of PREVIEW_KEYS) {
-    const v = rawPreview[k] == null ? '' : String(rawPreview[k])
+    // WI-2026-0034: command fields must be strings (or empty) — a number/bool/object used to be
+    // silently String()-coerced into a garbage command (e.g. "[object Object]"). Type error → 400.
+    const raw = rawPreview[k]
+    if (raw != null && typeof raw !== 'string') {
+      throw new Error(`ERR_BAD_PREVIEW_CONFIG: preview.${k} 必须是字符串命令或留空（收到 ${typeof raw} 类型：${JSON.stringify(String(raw)).slice(0, 60)}）`
+        + `——非字符串会被静默强转成错误命令，注册侧直接拦下`)
+    }
+    const v = raw == null ? '' : raw
     if (v.length > 500) throw new Error(`ERR_BAD_PREVIEW_CONFIG: preview.${k} 超长（≤500 字符）`)
     preview[k] = v
+  }
+  // WI-2026-0034: unknown keys are a typo hazard (e.g. "prot" instead of "port" silently ignored) —
+  // surface them as warnings, never blocking: the caller may have a reason we do not know about.
+  for (const k of Object.keys(src)) {
+    if (!PROJECT_KEYS.includes(k)) warnings.push(`未知配置键（可能是拼写错误，仅提示不阻断）：顶层 "${k}"——已知键：${PROJECT_KEYS.join(' / ')}`)
+  }
+  for (const k of Object.keys(rawPreview)) {
+    if (!PREVIEW_CONFIG_KEYS.includes(k)) warnings.push(`未知配置键（可能是拼写错误，仅提示不阻断）：preview."${k}"——已知键：${PREVIEW_CONFIG_KEYS.join(' / ')}`)
   }
 
   const project = { id, name, repo, prodBranch, preview, warnings }
