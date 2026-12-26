@@ -2,7 +2,7 @@
  * ROADMAP 10.7 — the flywheel: recurring lessons promote into role SKILL.md; rule gaps track & route.
  * Run: node --test test/*.test.js   (from autowonder-bundle/)
  */
-import { test } from 'node:test'
+import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -10,7 +10,13 @@ import { tmpdir } from 'node:os'
 
 const storePath = '../lib/ticket-store.js'
 import { transition, handoff, initTicket } from '../lib/ticket-store.js'
-const REPO = join(import.meta.dirname, '..', '..', 'playground', 'demo-api')
+import { createFixtureRepo, destroyFixtureRepo } from './helpers/fixture-repo.js'
+
+// WI-2026-0017: self-built git fixture replaces the gitignored external demo repo.
+let REPO
+let fixture
+before(async () => { fixture = await createFixtureRepo(); REPO = fixture.repoPath })
+after(async () => { await destroyFixtureRepo(fixture) })
 
 test('10.7 flywheel: recurring K promotes into role SKILL.md 常见坑; non-recurring does not', async () => {
   // fake HOME so promoteRecurringLessons writes into a sandbox, not the real digital-humans

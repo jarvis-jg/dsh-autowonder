@@ -2,23 +2,25 @@
  * Unit tests for Phase 3 additions: lessons index, title/scope warnings, assumption resolution.
  * Run: node --test test/*.test.js   (from autowonder-bundle/)
  */
-import { test } from 'node:test'
+import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { cp } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import { dirname } from 'node:path'
 
 import {
   extractLessons, indexLessons, relevantLessons, titleScopeWarnings, resolveAssumption, readTicket, initTicket, loadSquads, lossless,
   markResolved, readResolved, handoff,
 } from '../lib/ticket-store.js'
+import { createFixtureRepo, destroyFixtureRepo } from './helpers/fixture-repo.js'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const REPO = join(HERE, '..', '..', 'playground', 'demo-api')
+// WI-2026-0017: self-built git fixture replaces the gitignored external demo repo.
+let REPO
+let fixture
+before(async () => { fixture = await createFixtureRepo(); REPO = fixture.repoPath })
+after(async () => { await destroyFixtureRepo(fixture) })
 
 async function tmpWs() {
   const ws = await mkdtemp(join(tmpdir(), 'aw-p3-'))
