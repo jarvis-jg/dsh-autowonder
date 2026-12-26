@@ -266,3 +266,208 @@ export async function prepareWorkspace(ws, ticketId, { project: projectArg, forc
 
   return { id: ticketId, project: projectId, repo, codeRoot, branch, baseCommit: base.stdout.trim(), reused: false }
 }
+
+/* ───────────────────────── preview lifecycle ───────────────────────── */
+
+const evidenceDir = (ws, ticketId) => join(ticketDir(ws, ticketId), 'evidence')
+const pidFileOf = (ws, ticketId) => join(evidenceDir(ws, ticketId), 'preview.pid')
+const logFileOf = (ws, ticketId) => join(evidenceDir(ws, ticketId), 'preview-server.log')
+const isUrlHealth = (h) => /^https?:\/\//.test(String(h || ''))
+
+const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+const groupAlive = (pid) => { try { process.kill(-pid, 0); return true } catch { return false } }
+
+async function readPidState(ws, ticketId) {
+  const f = pidFileOf(ws, ticketId)
+  if (!existsSync(f)) return null
+  try { return JSON.parse(await readFile(f, 'utf8')) } catch { return { corrupt: true } }
+}
+
+/** Is `port` free right now? (listen probe; TOCTOU window is milliseconds — DR-4) */
+function probePortFree(port) {
+  return new Promise((res) => {
+    const srv = net.createServer()
+    srv.once('error', () => res(false))
+    srv.listen({ port, host: '127.0.0.1' }, () => srv.close(() => res(true)))
+  })
+}
+
+/** Ask the OS for a free port (listen(0)) — used when no explicit port is configured. */
+function pickFreePort() {
+  return new Promise((res, rej) => {
+    const srv = net.createServer()
+    srv.once('error', rej)
+    srv.listen({ port: 0, host: '127.0.0.1' }, () => {
+      const port = srv.address().port
+      srv.close(() => res(port))
+    })
+  })
+}
+
+function runSh(cmd, cwd, timeout = 10000) {
+  return new Promise((res) => {
+    execFile('sh', ['-c', cmd], { cwd, timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+      res({ code: err ? (err.code ?? 1) : 0, stdout: String(stdout || ''), stderr: String(stderr || '') })
+    })
+  })
+}
+
+/** One health probe: URL form → 2xx; command form → exit 0. 3s per-probe timeout (§7.3). */
+async function probeHealth(health, url, cwd) {
+  if (isUrlHealth(health)) {
+    const ac = new AbortController()
+    const timer = setTimeout(() => ac.abort(), 3000)
+    try {
+      const res = await fetch(url, { signal: ac.signal })
+      return res.ok
+    } catch { return false } finally { clearTimeout(timer) }
+  }
+  const r = await runSh(health, cwd, 10000)
+  return r.code === 0
+}
+
+/** Poll health every 500 ms until ready, deadline, or early process death. */
+async function waitHealthy(health, url, cwd, pid, readyTimeout) {
+  const deadline = Date.now() + readyTimeout
+  while (Date.now() < deadline) {
+    if (!alive(pid)) return { ok: false, dead: true }
+    if (await probeHealth(health, url, cwd)) return { ok: true }
+    await sleep(500)
+  }
+  return { ok: false }
+}
+
+/**
+ * Start the ticket's preview server (project.preview.start):
+ *  - picks a port (explicit → ERR_PORT_IN_USE if occupied; 0 → OS-assigned), injects AW_PORT+PORT (A-4)
+ *  - spawns `sh -c <start>` detached so the process becomes a group leader → kill(-pid) fells the tree
+ *  - appends a `=== start` separator + server output to evidence/preview-server.log (V16)
+ *  - writes evidence/preview.pid and polls the health check (URL or command form)
+ * An alive pid file short-circuits to `reused:true` (never a second instance, V7).
+ */
+export async function previewStart(ws, ticketId, { port: portOpt, readyTimeout: rtOpt } = {}) {
+  const dir = ticketDir(ws, ticketId)
+  const t = await readTicket(ws, ticketId)
+  if (!t) throw new Error(`ERR_UNKNOWN_TICKET: 工单不存在：${ticketId}（先用 ticket_board 看可用工单）`)
+  const projectId = t.fm.project
+  if (!projectId) throw new Error(`ERR_UNKNOWN_PROJECT: 工单 ${ticketId} 未关联项目（先 prepare 或开票时选项目）`)
+  const project = await readProject(ws, projectId)
+  if (!project) throw new Error(`ERR_UNKNOWN_PROJECT: 项目不存在：${projectId}（可能已被删除，DR-7）`)
+  const preview = project.preview || {}
+  const startCmd = preview.start || ''
+  if (!startCmd) throw new Error(`ERR_PREVIEW_NO_START: 项目 ${projectId} 未配置 start 命令，无法起预览`)
+
+  // Reuse: pid file present and process alive → current state, zero new processes.
+  const prev = await readPidState(ws, ticketId)
+  if (prev && !prev.corrupt && Number.isInteger(Number(prev.pid)) && alive(Number(prev.pid))) {
+    const st = { id: ticketId, project: projectId, running: true, reused: true, pid: Number(prev.pid), port: Number(prev.port), startedAt: prev.startedAt, log: 'evidence/preview-server.log' }
+    if (isUrlHealth(preview.health)) st.url = String(preview.health).replace(/\{port\}/g, String(st.port))
+    return st
+  }
+
+  // Port: explicit option > project config > auto.
+  let port = portOpt != null ? Number(portOpt) : Number(preview.port ?? 0)
+  if (!Number.isInteger(port) || port < 0) throw new Error(`ERR_BAD_PREVIEW_CONFIG: port 必须是 ≥0 的整数（收到 ${JSON.stringify(portOpt ?? preview.port)}）`)
+  if (port > 0) {
+    if (!(await probePortFree(port))) throw new Error(`ERR_PORT_IN_USE: 端口 ${port} 已被占用（换一个端口或配置 port:0 自动分配）`)
+  } else {
+    port = await pickFreePort()
+  }
+
+  const readyTimeout = rtOpt != null ? Number(rtOpt) : (Number(preview.readyTimeout) || 30000)
+  const codeRoot = join(ws, 'tickets', ticketId, 'code')
+  const cwd = existsSync(codeRoot) ? codeRoot : project.repo // A-6: fallback lets old-flow previews run unprepared
+  const health = String(preview.health || '')
+  const ts = nowLocal()
+
+  const logPath = logFileOf(ws, ticketId)
+  await mkdir(join(logPath, '..'), { recursive: true })
+  await appendFile(logPath, `\n=== start ${ts} pid=pending port=${port} cmd=${startCmd} ===\n`)
+  const fh = await open(logPath, 'a')
+  let child
+  try {
+    // Windows (not implemented/tested this round, DR-1 TODO): spawn with windowsHide:true and kill
+    // via execFile('taskkill', ['/PID', String(pid), '/T', '/F']).
+    child = spawn('sh', ['-c', startCmd], {
+      cwd,
+      detached: true, // ★ new process group on POSIX: child.pid is the group leader
+      stdio: ['ignore', fh.fd, fh.fd],
+      env: { ...process.env, AW_PORT: String(port), PORT: String(port) },
+    })
+  } finally {
+    await fh.close().catch(() => {})
+  }
+  child.on('error', () => { /* spawn races are surfaced by the health poll instead */ })
+  child.unref()
+  if (!child.pid) throw new Error(`ERR_PREVIEW_NO_START: 预览进程启动失败（cmd=${startCmd}）`)
+  const pid = child.pid
+  await atomicWrite(pidFileOf(ws, ticketId), `${JSON.stringify({ pid, port, startedAt: ts, cmd: startCmd, project: projectId }, null, 2)}\n`)
+
+  const state = { id: ticketId, project: projectId, running: true, pid, port, startedAt: ts, log: 'evidence/preview-server.log' }
+  if (isUrlHealth(health)) state.url = health.replace(/\{port\}/g, String(port))
+  if (!health) { state.detail = '未配置 health，未探测健康'; return state }
+  if (!readyTimeout) { state.detail = 'readyTimeout=0，未探测健康'; return state }
+
+  const r = await waitHealthy(health, state.url, cwd, pid, readyTimeout)
+  if (r.ok) state.healthy = true
+  else {
+    state.healthy = false
+    state.detail = r.dead
+      ? `预览进程已提前退出（日志尾部可定位）；日志: evidence/preview-server.log`
+      : `健康检查超时 ${readyTimeout}ms；进程保留便于排查；日志: evidence/preview-server.log`
+  }
+  return state
+}
+
+/**
+ * Kill the preview process tree. POSIX: detached spawn made the pid a group leader, so negative-pid
+ * signals hit sh + node + every grandchild. SIGTERM → up to 2 s grace → SIGKILL. Idempotent:
+ * no pid file → { stopped:false, reason:'no pid file' }, corrupt file → kept as evidence.
+ */
+export async function previewStop(ws, ticketId) {
+  const dir = ticketDir(ws, ticketId)
+  const prev = await readPidState(ws, ticketId)
+  if (!prev) return { id: ticketId, stopped: false, reason: 'no pid file' }
+  if (prev.corrupt || !Number.isInteger(Number(prev.pid))) return { id: ticketId, stopped: false, reason: 'pid file corrupt' }
+  const pid = Number(prev.pid)
+
+  if (!alive(pid) && !groupAlive(pid)) {
+    await rm(pidFileOf(ws, ticketId), { force: true }).catch(() => {})
+    return { id: ticketId, stopped: true, pid, killed: 'already-dead' }
+  }
+  let viaSingle = false
+  try { process.kill(-pid, 'SIGTERM') } catch (e) {
+    if (!(e && e.code === 'ESRCH')) {
+      try { process.kill(pid, 'SIGTERM'); viaSingle = true } catch { /* died in between */ }
+    }
+  }
+  const deadline = Date.now() + 2000
+  while (Date.now() < deadline) {
+    if (!alive(pid) && !groupAlive(pid)) break
+    await sleep(100)
+  }
+  if (alive(pid) || groupAlive(pid)) {
+    try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+    await sleep(200)
+  }
+  await rm(pidFileOf(ws, ticketId), { force: true }).catch(() => {})
+  return { id: ticketId, stopped: true, pid, killed: viaSingle ? 'single' : 'group' }
+}
+
+/** Read-only preview status. Dead process → running:false + stale:true, pid file kept as evidence. */
+export async function previewStatus(ws, ticketId) {
+  ticketDir(ws, ticketId)
+  const prev = await readPidState(ws, ticketId)
+  const base = { id: ticketId, running: false, log: 'evidence/preview-server.log' }
+  if (!prev) return base
+  if (prev.corrupt || !Number.isInteger(Number(prev.pid))) return { ...base, stale: true, reason: 'pid file corrupt' }
+  const pid = Number(prev.pid)
+  const running = alive(pid)
+  const out = { ...base, running, pid, port: Number(prev.port), startedAt: prev.startedAt }
+  if (!running) out.stale = true
+  else {
+    const startedMs = Date.parse(prev.startedAt || '')
+    if (Number.isFinite(startedMs)) out.uptimeSec = Math.max(0, Math.round((Date.now() - startedMs) / 1000))
+  }
+  return out
+}
