@@ -8,6 +8,7 @@ import { mkdtemp, rm, readFile, writeFile, access, readdir, stat } from 'node:fs
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
+import { spawnShellArgs } from './platform.js'
 import { parseFrontmatter } from './ticket-store.js'
 
 const TIMEOUT = 180_000
@@ -23,6 +24,16 @@ function run(cmd, args, cwd) {
 }
 const head = (s, n = 400) => (s.length > n ? s.slice(0, n) + '…' : s)
 const sha = (s) => (String(s || '').match(/\b[0-9a-f]{40}\b/) || [])[0]
+
+/**
+ * W1 (WI-2026-0019): runner for SHELL command lines (tests, preview install/build/test, residue
+ * probe). The shell itself comes from lib/platform.js — posix `sh -c` (byte-identical legacy),
+ * win32 `cmd /c`. Raw executables (git) keep using run() directly — no shell involved.
+ */
+function runShell(cmd, cwd, platform = process.platform) {
+  const { file, args } = spawnShellArgs(cmd, platform)
+  return run(file, args, cwd)
+}
 
 /** Extract a scalar field from a markdown bullet list ("- **head_commit**：`abc…`" / "- head_commit: abc…"). */
 function fieldFromMarkdown(text, name) {
@@ -87,9 +98,13 @@ const DEP_KEYS = ['readProject', 'previewStart', 'previewStop', 'probeHealthUnti
 export async function verify(ws, args, deps = {}) {
   // ① seam: the checker layer takes the runtime layer through deps only. Default bindings live at
   // the composition root (index.js VERIFY_DEPS); a missing dep fails fast so tests inject mocks.
+  // WI-2026-0019 W1/W4: `runCmd` (shell-command runner) and `platform` are OPTIONAL capabilities
+  // with in-module defaults backed by lib/platform.js — injected by tests to mock or force win32.
   const missing = DEP_KEYS.filter((k) => deps[k] === undefined)
   if (missing.length) throw new Error(`ERR_MISSING_DEPS: verify 缺少注入依赖 ${missing.join(', ')}（生产由 index.js 组装 VERIFY_DEPS，测试注入 mock）`)
   const { readProject, previewStart, previewStop, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX } = deps
+  const platform = deps.platform ?? process.platform
+  const runCmd = deps.runCmd ?? ((cmd, cwd) => runShell(cmd, cwd, platform))
   const dir = join(ws, 'tickets', args.id)
   const ev = (f) => join(dir, 'evidence', f)
   const read = async (f) => (existsSync(ev(f)) ? readFile(ev(f), 'utf8') : '')
@@ -121,7 +136,7 @@ export async function verify(ws, args, deps = {}) {
     return { id: args.id, pass: false, results: [], error: `repo 不存在或未在 frontmatter 指定：${repo}` }
   }
   const git = (...a) => run('git', a, repo)
-  const npm = () => run('sh', ['-c', testCmd], repo)
+  const npm = () => runCmd(testCmd, repo)
 
   const delivery = await read('code-delivery.md')
   const deliveryHead = sha(fieldFromMarkdown(delivery, 'head_commit')) || sha(delivery)
@@ -142,7 +157,7 @@ export async function verify(ws, args, deps = {}) {
         const add = await git('worktree', 'add', '--detach', tmp, deliveryRed)
         if (add.code !== 0) results.push({ check: 'red_replay', pass: false, detail: `worktree add 失败：${head(add.stderr)}` })
         else {
-          const r = await npmIn(tmp, testCmd)
+          const r = await npmIn(tmp, testCmd, runCmd)
           results.push({ check: 'red_replay', pass: r.code !== 0, detail: `RED ${deliveryRed.slice(0, 12)} 上 ${testCmd} → exit ${r.code}${r.code === 0 ? '（预期失败却通过了）' : ''}；${head(pickSummary(r.stdout + r.stderr), 160)}` })
         }
       } finally {
@@ -186,7 +201,7 @@ export async function verify(ws, args, deps = {}) {
       for (const name of ['install', 'build', 'test']) {
         const cmd = String(pv[name] || '')
         if (!cmd) { steps.push({ name, skipped: true, pass: true, detail: '未配置，跳过' }); continue }
-        const r = await run('sh', ['-c', cmd], repo)
+        const r = await runCmd(cmd, repo) // W1: preview install/build/test go through the platform shell
         steps.push({ name, cmd, exit: r.code, pass: r.code === 0, detail: head(r.stdout + r.stderr, 200) })
         try {
           await writeFile(ev(`preview-${name}.log`), `${r.stdout}\n--stderr--\n${r.stderr}`.slice(-800), 'utf8')
@@ -280,10 +295,21 @@ export async function verify(ws, args, deps = {}) {
     const wt = await git('worktree', 'list', '--porcelain')
     const wtCount = (wt.stdout.match(/^worktree /gm) || []).length
     const tmps = existsSync(tmpdir()) ? (await import('node:fs/promises')).readdir(tmpdir()).then((l) => l.filter((x) => /^(aw-red-|wi-)/.test(x))) : []
-    const procs = await run('sh', ['-c', "pgrep -fl 'src/serv[e]r\\.js|npm st[a]rt' || true"], repo)
+    // W4 (WI-2026-0019): pgrep is POSIX-only. On win32 the proc check degrades to skip+warning
+    // (disclosed in detail — never silently) while the worktree/tmp checks still run; the whole
+    // result is warningOnly so an unrunnable check cannot hard-block Windows verification.
+    const isWin = platform === 'win32'
+    let procNote = '无'
+    let cleanProc = true
+    if (!isWin) {
+      const procs = await runCmd("pgrep -fl 'src/serv[e]r\\.js|npm st[a]rt' || true", repo)
+      cleanProc = procs.stdout.trim() === ''
+      procNote = procs.stdout.trim() ? head(procs.stdout.trim().split('\n').join(' | '), 120) : '无'
+    } else {
+      procNote = 'tasklist 检查 Windows 暂缺，skip（pgrep 为 POSIX-only）'
+    }
     const cleanWt = wtCount <= 1 && (await tmps).length === 0
-    const cleanProc = procs.stdout.trim() === ''
-    results.push({ check: 'residue', pass: cleanWt && cleanProc, detail: `worktrees=${wtCount}；tmp=${(await tmps).join(',') || '无'}；server 进程=${procs.stdout.trim() ? head(procs.stdout.trim().split('\n').join(' | '), 120) : '无'}` })
+    results.push({ check: 'residue', pass: cleanWt && cleanProc, ...(isWin ? { warningOnly: true } : {}), detail: `worktrees=${wtCount}；tmp=${(await tmps).join(',') || '无'}；server 进程=${procNote}` })
   }
 
   const pass = results.every((r) => r.pass || r.warningOnly)
@@ -304,7 +330,7 @@ export async function verify(ws, args, deps = {}) {
   return out
 }
 
-async function npmIn(cwd, testCmd) { return run('sh', ['-c', testCmd], cwd) }
+async function npmIn(cwd, testCmd, runCmd) { return runCmd(testCmd, cwd) }
 function pickSummary(s) {
   const m = s.match(/ℹ (tests|pass|fail) \d+/g) || s.match(/\d+ passed|\d+ failed/gi) || []
   return m.join(' ') || s.trim().split('\n').slice(-2).join(' ')

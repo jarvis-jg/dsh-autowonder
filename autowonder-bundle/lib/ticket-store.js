@@ -9,7 +9,7 @@
  *   tickets/<id>/evidence/     role outputs; evidence/_stale/ holds archived runs
  *   squads/<name>.yaml         optional squad declarations (fallback: built-in)
  */
-import { readFile, writeFile, rename, mkdir, readdir, stat, rm, cp } from 'node:fs/promises'
+import { readFile, writeFile, rename, copyFile, unlink, mkdir, readdir, stat, rm, cp } from 'node:fs/promises'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { join, resolve, basename } from 'node:path'
@@ -84,11 +84,40 @@ async function withLock(key, fn) {
 
 /* ───────────────────────── atomic write ───────────────────────── */
 
-async function atomicWrite(file, content) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * Atomic write: tmp + rename, serialized by the callers' locks. W6 (WI-2026-0019): on Windows the
+ * rename can fail with EPERM/EACCES while the target is briefly held (AV scan, editor handle) —
+ * retry up to 3 × 50 ms, then fall back to copyFile+unlink. Non-lock errors and a failed fallback
+ * surface the ORIGINAL error unchanged (never a fabricated success — the write either landed or
+ * threw). Already exported via this module's bottom export list (project-store imports it);
+ * WI-2026-0019 adds the injectable `io` so the retry/fallback branches are unit-testable — every
+ * internal call site keeps the default real-fs behavior.
+ */
+async function atomicWrite(file, content, io = {}) {
+  const {
+    writeFile: wf = writeFile, rename: rn = rename, copyFile: cf = copyFile, unlink: ul = unlink,
+    sleep: zzz = sleep, attempts = 3, delayMs = 50,
+  } = io
   await mkdir(join(file, '..'), { recursive: true })
   const tmp = `${file}.${process.pid}.${randomBytes(3).toString('hex')}.tmp`
-  await writeFile(tmp, content, 'utf8')
-  await rename(tmp, file)
+  await wf(tmp, content, 'utf8')
+  let lastErr = null
+  for (let i = 0; i < attempts; i++) {
+    try { await rn(tmp, file); return } catch (e) {
+      lastErr = e
+      if (!(e && (e.code === 'EPERM' || e.code === 'EACCES'))) throw e // not a Windows lock → rethrow as-is
+      if (i < attempts - 1) await zzz(delayMs)
+    }
+  }
+  // rename exhausted on lock errors → copy+delete fallback (same observable end state)
+  try {
+    await cf(tmp, file)
+    await ul(tmp).catch(() => {}) // the target already has the content; tmp cleanup is best-effort
+  } catch {
+    throw lastErr // fallback failed too → the original rename error is the diagnosis
+  }
 }
 
 /* ───────────────────────── frontmatter ───────────────────────── */

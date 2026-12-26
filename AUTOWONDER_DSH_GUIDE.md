@@ -57,6 +57,8 @@
 | `deploy_target` | **留空 = 不部署**，止于合并到主分支 + 打 tag |
 | `branch` | 默认 `wi/<id>`，一工单一分支 |
 
+> **Windows 第二台机器**：Mac 之外再装一台 Windows 机器的安装步骤、与 Mac 的已知差异、两机协作方式，见 **§10**（WI-2026-0019 起平台代码已做 Windows 兼容）。
+
 ### 项目化工作空间（WI-2026-0014）
 
 对同一个代码仓库反复开票时，先用「项目」把仓库与预览命令登记一次，之后每张工单获得**独立工作副本**，互不踩踏：
@@ -147,3 +149,34 @@ intake → [pm] clarifying → [dev] design+plan → [dev] implement
 
 - AutoWonder（阿里云开源）：工单/小队/SDLC/门禁/交接的设计蓝本 — [github.com/aliyun/alibabacloud-autowonder](https://github.com/aliyun/alibabacloud-autowonder)
 - superpowers（obra）：brainstorming / writing-plans / TDD / code-review / debugging / finishing-a-branch 被拆解吸收到各岗位技能 — [github.com/obra/superpowers](https://github.com/obra/superpowers)
+
+## 10. Windows 第二台机器：安装、已知差异、两机协作（WI-2026-0019）
+
+Mac 是第一台机器；Windows 照本节从零装到可用。平台代码已把「起预览、杀进程树、查进程启动时间、残留检查」这类平台差异集中到一处抽象（`lib/platform.js`）：在 Windows 上自动走 Windows 分支，Mac（posix）行为一字不变。
+
+### 10.1 安装（从零到可用）
+
+1. **装基础**：Node LTS（建议 22+，本仓实测 v24）、Git for Windows；SSH key（`ssh-keygen -t ed25519` → 公钥加到 GitHub → `ssh -T git@github.com` 通了才算），否则 fetch/push 远程用不了。
+2. **clone 仓库 ≈ 安装**：`git clone git@github.com:jarvis-jg/dsh-autowonder.git` 到本地目录（下称 `<repo>`），之后 `git pull` 即升级。
+3. **插件挂载用目录 junction（不要用 symlink）**：Windows 建 symlink 需要管理员权限或开发者模式；目录 junction `mklink /J` 普通权限就能建。在普通 cmd 里（目录不存在先 `mkdir`）：
+   ```bat
+   mklink /J "%USERPROFILE%\.dsh\profiles\desktop\node_modules\@local\dsh-autowonder" "<repo>\autowonder-bundle"
+   mklink /J "%USERPROFILE%\.dsh\profiles\desktop\node_modules\@local\dsh-digital-humans" "<repo>\digital-humans"
+   ```
+   （profile 目录名以你实际安装的 DSH profile 为准；WPS MCP、IM 助理等外部插件按各自说明装。）
+4. **数字人档案恢复**：岗位档案快照就在仓库里（`digital-humans/profiles/aw-*/`，人设 + 技能全套）——clone 即得；在数字人工作台里核对/恢复五个 `aw-*` 岗位预设（名称、人设、技能引用与本仓一致即可开工）。
+5. **projects.json 每机配置**：项目登记（`projects.json`）已被 gitignore——repo 路径是各机本地路径，不能跨机共享。Windows 机器要在看板「项目」页**重新注册**项目：仓库路径填本机路径，预览四件套命令按 10.2 的写法填。
+
+### 10.2 与 Mac 的已知差异
+
+- **命令由谁执行**：预览 install/build/test/start/health 与 verify 跑测试，Mac 由 `sh -c` 执行，Windows 由 `cmd /c` 执行。**预览命令优先写成 node 脚本**（`node server.js` 两边通吃）；shell 专属语法（`VAR=x cmd`、`&` 后台、`||` 兜底链）在 cmd 里语义不同，不要依赖。
+- **杀预览进程树**：Mac 先 SIGTERM 再组杀、最后 SIGKILL（约 2 秒宽限）；Windows 直接 `taskkill /PID <pid> /T /F` 整树强杀，无宽限——这是两平台行为差异最大的点。
+- **陈旧 PID 检测（m3）**：Mac 用 `ps lstart`；Windows 用 PowerShell `Get-Process .StartTime`。若 PowerShell 不可用，平台会**弃权**：不做比对，并在返回的 detail 写明「检测不可用」——弃权 ≠ 检测通过，不会假装查过。看到该提示时，stop 前建议人工 `tasklist /FI "PID eq <pid>"` 核对一下再动手。
+- **残留（residue）检查**：进程检查用的 `pgrep` 是 Mac/Linux 命令，Windows 上**暂缺**——该项降级为警告（不挡 verify），detail 写明 skip；worktree 与临时目录检查照常生效。
+- **写盘**：Windows 上目标文件偶尔被杀毒扫描/编辑器短暂占用，rename 会报 EPERM/EACCES；写盘函数已加自动重试（3 次 × 50ms），仍失败改走复制兜底——对上层无感。
+
+### 10.3 两机协作
+
+- 各机各自 clone（`tickets/`、`projects.json` 都不入库），各自开票；**同一张工单只在其中一台机器上做**，避免对账纠纷。
+- 工单分支 `aw/<id>` 只存在于工单副本 `tickets/<id>/code`；push 前先 `git fetch tickets/<id>/code aw/<id>:aw/<id>` 取回主仓再 push（与 §2 的项目化工作空间同款顺序，直接 push 会报 `src refspec ... does not match any`）。
+- 对账方式 = 工单分支 push 到 origin + 工单看板；另一台机器 `git pull` 主仓即能看到全部工单分支。
