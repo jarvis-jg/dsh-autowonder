@@ -59,6 +59,12 @@ export async function branchExists(p, branch) {
 export const PROJECT_ID_RE = /^[a-z][a-z0-9-]{0,31}$/
 const projectsFile = (ws) => join(ws, 'projects.json')
 const PREVIEW_KEYS = ['install', 'build', 'test', 'start', 'health']
+/**
+ * R-3 (WI-2026-0015): upper bound for preview.readyTimeout. verify's own git/test timeout is 180s and
+ * does not cover the preview gate probe, so an unbounded readyTimeout would let verify be legally
+ * held hostage by a pathological config — the gate probe deadline is clamped to the same bound.
+ */
+export const PREVIEW_READY_TIMEOUT_MAX = 180_000
 
 async function readProjectsRaw(ws) {
   const f = projectsFile(ws)
@@ -119,6 +125,11 @@ export async function validateProject(ws, input) {
   const preview = {
     port: num(rawPreview.port, 'port') ?? 0,
     readyTimeout: num(rawPreview.readyTimeout, 'readyTimeout') ?? 30000,
+  }
+  if (preview.readyTimeout > PREVIEW_READY_TIMEOUT_MAX) {
+    throw new Error(`ERR_BAD_PREVIEW_CONFIG: preview.readyTimeout 超上界：${preview.readyTimeout}ms > ${PREVIEW_READY_TIMEOUT_MAX}ms（180s）。`
+      + `上界理由：verify 总超时 TIMEOUT=180s 不覆盖 preview_gate 健康探测，更大的值会让 gate 探测合法拖住 verify；`
+      + `gate 侧已同步把探测 deadline 钳制到该上界（收到 ${preview.readyTimeout}）`)
   }
   for (const k of PREVIEW_KEYS) {
     const v = rawPreview[k] == null ? '' : String(rawPreview[k])
@@ -234,6 +245,7 @@ export async function prepareWorkspace(ws, ticketId, { project: projectArg, forc
   // Steps 4b–5 — fresh clone + branch. Any failure cleans up the directory we just created.
   const createdHere = true
   let exdevFallback = false
+  let exdevReason = ''
   const cleanup = async (stderr) => {
     await rm(codeRoot, { recursive: true, force: true }).catch(() => {})
     throw errPrepare(`${stderr}`)
@@ -244,10 +256,20 @@ export async function prepareWorkspace(ws, ticketId, { project: projectArg, forc
   if (clone.code !== 0 && !isRemoteRepo(repo) && /EXDEV|Invalid cross-device link/i.test(clone.stderr)) {
     // DEF-2: --local hardlinks cannot cross filesystems; fall back to a plain clone (slower, always works).
     exdevFallback = true
+    exdevReason = tail(clone.stderr)
     console.warn(`[prepareWorkspace] 本地 clone 跨设备失败（EXDEV），回退为普通 clone 重试：${repo} → ${codeRoot}`)
     clone = await gr(ws, ['clone', repo, codeRoot], 180000)
   }
-  if (clone.code !== 0) await cleanup(tail(clone.stderr))
+  if (clone.code !== 0) {
+    if (exdevFallback) {
+      // n5 (WI-2026-0015): a failed --local attempt may leave a non-empty half-directory, so the
+      // retry can die with "already exists and is not an empty directory" — report the cross-volume
+      // fallback and the ORIGINAL reason, never the misleading directory symptom.
+      await rm(codeRoot, { recursive: true, force: true }).catch(() => {})
+      throw new Error(`ERR_PREPARE_FAILED: 跨卷 clone 回退也失败：原始原因 ${exdevReason}；回退重试 stderr 尾部：${tail(clone.stderr)}（可安全重试）\n`)
+    }
+    await cleanup(tail(clone.stderr))
+  }
   const base = await gr(codeRoot, ['rev-parse', `origin/${prodBranch}^{commit}`], 30000)
   if (base.code !== 0) await cleanup(`取基点 origin/${prodBranch} 失败：${tail(base.stderr)}`)
   const co = await gr(codeRoot, ['checkout', '-B', branch, base.stdout.trim()], 30000)
@@ -281,6 +303,45 @@ const isUrlHealth = (h) => /^https?:\/\//.test(String(h || ''))
 
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 const groupAlive = (pid) => { try { process.kill(-pid, 0); return true } catch { return false } }
+
+/**
+ * m3 (WI-2026-0015): when did `pid` actually start? `ps -o lstart=` (POSIX-only, DR-1) answers in the
+ * local wall clock ("Sat Dec 26 19:51:38 2026"); null when the pid is gone or ps is unavailable.
+ * Injectable via deps.processStart so tests can force a mismatch without a real pid-recycle window.
+ */
+function processStart(pid) {
+  return new Promise((res) => {
+    execFile('ps', ['-p', String(pid), '-o', 'lstart='], { timeout: 5000 }, (err, stdout) => {
+      res(err ? null : (String(stdout || '').trim() || null))
+    })
+  })
+}
+
+const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 }
+const START_TIME_TOLERANCE_MS = 3000 // ps lstart has 1s granularity; the record is written at spawn
+
+/** Parse ps lstart's local wall time → epoch ms; null when it does not match the expected shape. */
+function parseLstart(s) {
+  const m = /^\w{3}\s+(\w{3})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})\s+(\d{4})$/.exec(String(s || '').trim())
+  const month = m && MONTHS[m[1]]
+  if (month == null) return null
+  return new Date(Number(m[6]), month, Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])).getTime()
+}
+
+/**
+ * Does the live process behind `pid` match the pid file's recorded startedAt? A recycled pid
+ * (machine reboot + stale preview.pid) must never be killed or reused as "our" preview. A mismatch
+ * beyond the tolerance marks the pid stale; when either side is unverifiable (dead process, legacy
+ * pid file without startedAt, ps unavailable) the check abstains and legacy behavior applies.
+ */
+async function pidMatchesStart(pid, startedAt, psStart = processStart) {
+  const raw = await psStart(pid)
+  if (!raw || !startedAt) return true
+  const real = parseLstart(raw)
+  const recorded = Date.parse(startedAt)
+  if (real == null || !Number.isFinite(recorded)) return true
+  return Math.abs(real - recorded) <= START_TIME_TOLERANCE_MS
+}
 
 async function readPidState(ws, ticketId) {
   const f = pidFileOf(ws, ticketId)
@@ -366,7 +427,16 @@ export async function probeHealthUntil(health, url, cwd, readyTimeout) {
  * the whole process group (m2): a dead leader with surviving members (e.g. `a & b` start commands)
  * still counts as running instead of double-starting; previewStop fells such a group as usual.
  */
-export async function previewStart(ws, ticketId, { port: portOpt, readyTimeout: rtOpt } = {}) {
+/**
+ * Start the ticket's preview server, serialized per ticket (m4, WI-2026-0015): concurrent starts
+ * queue on an in-process lock (the ticket-store withLock promise chain) so exactly one of them
+ * spawns — the loser observes the fresh pid file and reuses instead of double-starting.
+ */
+export async function previewStart(ws, ticketId, opts = {}) {
+  return withLock(`preview:${ws}:${ticketId}`, () => previewStartOnce(ws, ticketId, opts))
+}
+
+async function previewStartOnce(ws, ticketId, { port: portOpt, readyTimeout: rtOpt, deps } = {}) {
   const dir = ticketDir(ws, ticketId)
   const t = await readTicket(ws, ticketId)
   if (!t) throw new Error(`ERR_UNKNOWN_TICKET: 工单不存在：${ticketId}（先用 ticket_board 看可用工单）`)
@@ -378,12 +448,19 @@ export async function previewStart(ws, ticketId, { port: portOpt, readyTimeout: 
   const startCmd = preview.start || ''
   if (!startCmd) throw new Error(`ERR_PREVIEW_NO_START: 项目 ${projectId} 未配置 start 命令，无法起预览`)
 
+  let staleNote = '' // m3: set when a recorded pid turned out to be recycled (never reused, never killed)
+
   // Reuse: pid file present and process alive → current state, zero new processes.
   const prev = await readPidState(ws, ticketId)
   if (prev && !prev.corrupt && Number.isInteger(Number(prev.pid)) && (alive(Number(prev.pid)) || groupAlive(Number(prev.pid)))) {
-    const st = { id: ticketId, project: projectId, running: true, reused: true, pid: Number(prev.pid), port: Number(prev.port), startedAt: prev.startedAt, log: 'evidence/preview-server.log' }
-    if (isUrlHealth(preview.health)) st.url = String(preview.health).replace(/\{port\}/g, String(st.port))
-    return st
+    if (await pidMatchesStart(Number(prev.pid), prev.startedAt, deps?.processStart)) {
+      const st = { id: ticketId, project: projectId, running: true, reused: true, pid: Number(prev.pid), port: Number(prev.port), startedAt: prev.startedAt, log: 'evidence/preview-server.log' }
+      if (isUrlHealth(preview.health)) st.url = String(preview.health).replace(/\{port\}/g, String(st.port))
+      return st
+    }
+    // m3: the recorded pid no longer describes our process (recycled by the OS) — never reuse it.
+    staleNote = `检测到陈旧 PID：pid 文件记录 startedAt=${prev.startedAt} 与实际进程启动时间不符（pid 疑似被系统复用），不复用，已清 pid 文件并新起实例`
+    await rm(pidFileOf(ws, ticketId), { force: true }).catch(() => {})
   }
 
   // Port: explicit option > project config > auto.
@@ -426,8 +503,9 @@ export async function previewStart(ws, ticketId, { port: portOpt, readyTimeout: 
 
   const state = { id: ticketId, project: projectId, running: true, pid, port, startedAt: ts, log: 'evidence/preview-server.log' }
   if (isUrlHealth(health)) state.url = health.replace(/\{port\}/g, String(port))
-  if (!health) { state.detail = '未配置 health，未探测健康'; return state }
-  if (!readyTimeout) { state.detail = 'readyTimeout=0，未探测健康'; return state }
+  if (staleNote) state.detail = staleNote
+  if (!health) { state.detail = state.detail ? `${state.detail}；未配置 health，未探测健康` : '未配置 health，未探测健康'; return state }
+  if (!readyTimeout) { state.detail = state.detail ? `${state.detail}；readyTimeout=0，未探测健康` : 'readyTimeout=0，未探测健康'; return state }
 
   const r = await waitHealthy(health, state.url, cwd, pid, readyTimeout)
   if (r.ok) state.healthy = true
@@ -437,6 +515,7 @@ export async function previewStart(ws, ticketId, { port: portOpt, readyTimeout: 
       ? `预览进程已提前退出（日志尾部可定位）；日志: evidence/preview-server.log`
       : `健康检查超时 ${readyTimeout}ms；进程保留便于排查；日志: evidence/preview-server.log`
   }
+  if (staleNote) state.detail = `${staleNote}；${state.detail}`
   return state
 }
 
@@ -445,7 +524,7 @@ export async function previewStart(ws, ticketId, { port: portOpt, readyTimeout: 
  * signals hit sh + node + every grandchild. SIGTERM → up to 2 s grace → SIGKILL. Idempotent:
  * no pid file → { stopped:false, reason:'no pid file' }, corrupt file → kept as evidence.
  */
-export async function previewStop(ws, ticketId) {
+export async function previewStop(ws, ticketId, { deps } = {}) {
   const dir = ticketDir(ws, ticketId)
   const prev = await readPidState(ws, ticketId)
   if (!prev) return { id: ticketId, stopped: false, reason: 'no pid file' }
@@ -455,6 +534,12 @@ export async function previewStop(ws, ticketId) {
   if (!alive(pid) && !groupAlive(pid)) {
     await rm(pidFileOf(ws, ticketId), { force: true }).catch(() => {})
     return { id: ticketId, stopped: true, pid, killed: 'already-dead' }
+  }
+  if (!(await pidMatchesStart(pid, prev.startedAt, deps?.processStart))) {
+    // m3: the pid file survived a reboot/pid recycle — killing would hit an unrelated process.
+    await rm(pidFileOf(ws, ticketId), { force: true }).catch(() => {})
+    return { id: ticketId, stopped: false, pid, reason: 'stale-pid',
+      detail: `进程存活但启动时间与 pid 文件记录（${prev.startedAt}）不符——pid 疑似被系统复用，拒绝误杀无关进程，已清 pid 文件（如需清理请人工核对 pid=${pid}）` }
   }
   let viaSingle = false
   try { process.kill(-pid, 'SIGTERM') } catch (e) {

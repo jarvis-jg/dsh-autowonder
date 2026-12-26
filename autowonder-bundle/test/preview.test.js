@@ -29,6 +29,34 @@ const ESRCH = (e) => e && e.code === 'ESRCH'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 
+/**
+ * n7 (WI-2026-0015) group-kill fixture: a node group leader that spawns a middle layer
+ * (`sh -c 'sleep 60 & wait'`) which in turn spawns a grandchild (`sleep 60`). The leader writes all
+ * three pids to leader-pids.json so the test can assert every layer fell. A shallow tree
+ * (sh execs node) cannot distinguish a group kill from a plain single kill — this one can.
+ */
+const LEADER_SRC = `import { spawn } from 'node:child_process'
+import { writeFile } from 'node:fs/promises'
+const middle = spawn('sh', ['-c', 'sleep 60 & wait'], { stdio: 'ignore' })
+const grand = await new Promise((res) => {
+  const t0 = Date.now()
+  const tick = () => {
+    const p = spawn('pgrep', ['-P', String(middle.pid)], { stdio: ['ignore', 'pipe', 'ignore'] })
+    let buf = ''
+    p.stdout.on('data', (d) => { buf += d })
+    p.on('close', () => {
+      const pid = Number(buf.trim().split('\\n')[0])
+      if (Number.isInteger(pid) && pid > 0) return res(pid)
+      if (Date.now() - t0 > 5000) return res(0)
+      setTimeout(tick, 100)
+    })
+  }
+  tick()
+})
+await writeFile('leader-pids.json', JSON.stringify({ leader: process.pid, middle: middle.pid, grand }))
+setInterval(() => {}, 1000) // stay alive until the group kill collects us
+`
+
 /** Temp workspace + serverFixture repo + project (start=node server.js, health=URL) + ticket prepared. */
 async function world({ preview } = {}) {
   const ws = await mkdtemp(join(tmpdir(), 'aw-pv-'))
@@ -153,8 +181,9 @@ test('reuse judgment uses the process GROUP (m2): dead leader + living member �
   try {
     const first = await previewStart(ws, ID)
     const pid = first.pid
-    // `sleep 30 &` backgrounds the sleeper and sh exits: the leader dies while the group lives on
-    const deadline = Date.now() + 3000
+    // `sleep 30 &` backgrounds the sleeper and sh exits: the leader dies while the group lives on.
+    // n7 (review-r2 §1.6): 3s was flaky under machine load — give the sh 10s to exit.
+    const deadline = Date.now() + 10000
     while (Date.now() < deadline && alive(pid)) await sleep(50)
     assert.throws(() => process.kill(pid, 0), ESRCH, 'group leader (sh) exited on its own')
     assert.doesNotThrow(() => process.kill(-pid, 0), 'the backgrounded sleeper keeps the group alive')
@@ -165,5 +194,90 @@ test('reuse judgment uses the process GROUP (m2): dead leader + living member �
     const sp = await previewStop(ws, ID)
     assert.equal(sp.stopped, true, 'stop fells the surviving group member too')
     assert.throws(() => process.kill(-pid, 0), ESRCH, 'group gone after stop')
+  } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
+})
+
+test('n7 stop fells a three-layer tree (node leader → sh middle → sleep grandchild): every layer ESRCH', async () => {
+  const { ws, code, cleanup } = await world({ preview: { start: 'node leader.js', health: 'exit 0' } })
+  let st
+  try {
+    await writeFile(join(code, 'leader.js'), LEADER_SRC)
+    st = await previewStart(ws, ID)
+    const pidsFile = join(code, 'leader-pids.json')
+    const deadline = Date.now() + 8000
+    let pids = null
+    while (Date.now() < deadline && !pids) {
+      if (existsSync(pidsFile)) pids = JSON.parse(await readFile(pidsFile, 'utf8'))
+      else await sleep(100)
+    }
+    assert.ok(pids, 'the fixture reported its three pids in time')
+    assert.equal(pids.leader, st.pid, 'the preview pid IS the node group leader')
+    assert.ok(Number.isInteger(pids.middle) && pids.middle > 0, 'middle layer (sh) spawned')
+    assert.ok(Number.isInteger(pids.grand) && pids.grand > 0, 'grandchild (sleep) spawned by the middle layer')
+    for (const p of [pids.leader, pids.middle, pids.grand]) {
+      assert.doesNotThrow(() => process.kill(p, 0), `layer ${p} alive before stop`)
+    }
+    const sp = await previewStop(ws, ID)
+    assert.equal(sp.stopped, true)
+    assert.equal(sp.killed, 'group', 'the group kill reported itself (not a single kill)')
+    for (const p of [pids.leader, pids.middle, pids.grand]) {
+      assert.throws(() => process.kill(p, 0), ESRCH, `layer ${p} fell with the group — a single-kill implementation cannot pass this`)
+    }
+    assert.throws(() => process.kill(-st.pid, 0), ESRCH, 'the whole process group is gone')
+  } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
+})
+
+test('m3 stop with a start-time mismatch treats the pid as stale: never killed, pid file cleared, stopped:false', async () => {
+  const { ws, pidFile, cleanup } = await world()
+  let first
+  try {
+    first = await previewStart(ws, ID)
+    // the m3 window made real: pid file survived (machine reboot / pid recycled) and no longer
+    // describes the live process — the real `ps lstart` comparison must refuse to kill it
+    const forged = { ...JSON.parse(await readFile(pidFile, 'utf8')), startedAt: '2001-01-01T00:00:00+08:00' }
+    await writeFile(pidFile, `${JSON.stringify(forged, null, 2)}\n`)
+    const sp = await previewStop(ws, ID)
+    assert.equal(sp.stopped, false, 'mismatched lstart → stale pid, never killed')
+    assert.match(`${sp.reason || ''} ${sp.detail || ''}`, /陈旧|stale/)
+    assert.doesNotThrow(() => process.kill(first.pid, 0), 'the (possibly unrelated) live process is untouched')
+    assert.equal(existsSync(pidFile), false, 'stale pid file cleared as part of the refusal')
+  } finally {
+    if (first) { try { process.kill(-first.pid, 'SIGKILL') } catch { /* already gone */ } }
+    await cleanup()
+  }
+})
+
+test('m3 start with a stale pid file does not reuse: a fresh instance spawns and reclaims the pid file', async () => {
+  const { ws, pidFile, cleanup } = await world()
+  let first
+  try {
+    first = await previewStart(ws, ID)
+    const forged = { ...JSON.parse(await readFile(pidFile, 'utf8')), startedAt: '2001-01-01T00:00:00+08:00' }
+    await writeFile(pidFile, `${JSON.stringify(forged, null, 2)}\n`)
+    const second = await previewStart(ws, ID)
+    assert.notEqual(second.pid, first.pid, 'stale pid → reuse refused, a fresh instance spawned')
+    assert.notEqual(second.reused, true, 'refusal is explicit, not a silent reuse')
+    assert.match(second.detail || '', /陈旧|stale/, 'detail explains the stale-pid refusal')
+    assert.equal(JSON.parse(await readFile(pidFile, 'utf8')).pid, second.pid, 'pid file now tracks the fresh instance')
+    assert.doesNotThrow(() => process.kill(first.pid, 0), 'the unrelated first process is never touched by the fresh start')
+  } finally {
+    await previewStop(ws, ID).catch(() => {}) // collect the fresh (second) instance
+    if (first) { try { process.kill(-first.pid, 'SIGKILL') } catch { /* already gone */ } }
+    await cleanup()
+  }
+})
+
+test('m4 concurrent starts are serialized per ticket: exactly one spawns, the other reuses it', async () => {
+  const { ws, logFile, cleanup } = await world()
+  let winner
+  try {
+    const [a, b] = await Promise.all([previewStart(ws, ID), previewStart(ws, ID)])
+    winner = a.reused ? b : a // the instance that actually spawned
+    const reuser = a.reused ? a : b
+    assert.equal(reuser.reused, true, 'the second start reuses the instance the first one spawned')
+    assert.equal(reuser.pid, winner.pid, 'both callers point at the one real instance')
+    const seps = (await readFile(logFile, 'utf8')).match(/=== start /g) || []
+    assert.equal(seps.length, 1, `only one spawn separator in the server log, got ${seps.length}`)
+    assert.equal((await previewStatus(ws, ID)).running, true)
   } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
 })

@@ -107,6 +107,30 @@ test('validateProject rejects non-integer port/readyTimeout (A-7: strict, no sil
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 
+test('R-3 validateProject clamps preview.readyTimeout to the 180s verify upper bound (0 and the bound itself stay legal)', async () => {
+  const ws = await tmpWs()
+  try {
+    const { root } = await makeRepo(ws)
+    // missing / 0 / exactly at the bound → all still fine
+    assert.equal((await validateProject(ws, { id: 'a', name: 'n', repo: root, prodBranch: 'main' })).preview.readyTimeout, 30000)
+    assert.equal((await validateProject(ws, { id: 'b', name: 'n', repo: root, prodBranch: 'main', preview: { readyTimeout: 0 } })).preview.readyTimeout, 0)
+    assert.equal((await validateProject(ws, { id: 'c', name: 'n', repo: root, prodBranch: 'main', preview: { readyTimeout: 180000 } })).preview.readyTimeout, 180000)
+    // beyond the bound → 400 ERR_BAD_PREVIEW_CONFIG with the bound and the reason spelled out
+    await assert.rejects(
+      () => validateProject(ws, { id: 'd', name: 'n', repo: root, prodBranch: 'main', preview: { readyTimeout: 180001 } }),
+      (e) => {
+        assert.match(e.message, /ERR_BAD_PREVIEW_CONFIG/)
+        assert.match(e.message, /180000/, 'message states the numeric upper bound')
+        assert.match(e.message, /180s/, 'message states the bound in seconds too')
+        assert.match(e.message, /180/, 'message explains why (verify gate deadline)')
+        return true
+      })
+    await assert.rejects(
+      () => validateProject(ws, { id: 'e', name: 'n', repo: root, prodBranch: 'main', preview: { readyTimeout: 86400000 } }),
+      /ERR_BAD_PREVIEW_CONFIG/)
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
 test('saveProject upserts by id: created → updated, total counts, createdAt preserved, warnings not persisted', async () => {
   const ws = await tmpWs()
   try {
