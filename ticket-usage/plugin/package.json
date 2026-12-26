@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
   "description": "Per-ticket token usage for DSH work-item squads: fold session logs, attribute subagent runs to tickets, and show per-ticket / per-role usage in a sidebar panel.",
   "exports": {
     ".": "./index.js",
