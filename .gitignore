@@ -4,7 +4,6 @@ tickets/
 # 实验与产物
 playground/
 outputs/
-digital-humans/
 
 # 依赖与环境
 node_modules/

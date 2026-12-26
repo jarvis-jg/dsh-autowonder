@@ -348,7 +348,7 @@ window.__ModuleLoader__.load({
             h('span', null, `最近构建 ${data?.generatedAt ? new Date(data.generatedAt).toLocaleTimeString('zh-CN', { hour12: false }) : '—'} · 耗时 ${data?.buildMs ?? '—'} ms · 本轮解析 ${data?.scanned ?? '—'} 个日志 · 缓存 ${data?.cached ?? '—'} 条`)))))
     }
 
-    /** Compact glance for the sidebar foot (above Settings). */
+    /** Compact glance for the sidebar foot (beside Settings). Click opens the panel. */
     function TicketUsageFootCard() {
       const [data, setData] = useState(null)
       useEffect(() => {
@@ -363,13 +363,26 @@ window.__ModuleLoader__.load({
       const key = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
       const row = (data?.days || []).find((d) => d.date === key)
       const value = row ? fmtTokens(row.ticketTokens) : '—'
-      return h('div', { style: { padding: '6px 10px', fontSize: 12, lineHeight: 1.5 } },
-        h('div', { style: { color: 'var(--dsw-alias-label-secondary)' } }, '工单用量 · 今日'),
-        h('div', { style: { color: 'var(--dsw-alias-label-primary)', fontWeight: 600, fontVariantNumeric: 'tabular-nums' } }, value))
+      const open = useCallback(() => ctx.layout?.selectPanel?.(PANEL_ID), [])
+      return h('button', {
+        type: 'button',
+        onClick: open,
+        title: '打开工单用量',
+        style: {
+          display: 'flex', alignItems: 'center', gap: 6, height: 28, padding: '0 10px', borderRadius: 8,
+          border: '1px solid var(--dsw-alias-border-l2)', background: 'transparent',
+          color: 'var(--dsw-alias-label-secondary)', fontSize: 12, cursor: 'pointer',
+          fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
+        },
+      },
+        h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+          h('path', { d: 'M4 20V10' }), h('path', { d: 'M10 20V4' }), h('path', { d: 'M16 20v-7' }), h('path', { d: 'M22 20H2' })),
+        h('span', { style: { color: 'var(--dsw-alias-label-primary)', fontWeight: 600 } }, value),
+        h('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, '工单 · 今日'))
     }
 
     return {
-      inject: ['slots', 'uiLayout'],
+      inject: ['slots', 'layout'],
       apply(ctx) {
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist',
@@ -386,6 +399,14 @@ window.__ModuleLoader__.load({
           name: 'main',
           key: PANEL_ID,
         }, TicketUsagePage))
+
+        // Sidebar foot: a compact "today's ticket tokens" glance beside Settings.
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action',
+          id: 'ticket-usage-foot',
+          order: 10,
+          label: () => '工单用量',
+        }, TicketUsageFootCard))
       },
     }
   },

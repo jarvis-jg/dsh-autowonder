@@ -1,0 +1,157 @@
+---
+name: sdlc-pipeline
+description: "调度员 SDLC 状态机：通过 ticket_init / transition / handoff / verify / board 五个工具驱动工单（记录、编号登记、独立复核、经验索引均由工具完成，调度员只做判断），intake 时读 ticket_init 的 warnings 与 lessonHints，按 squad 模式逐步派工给岗位数字人（subagent + agent_preset），处理打回与阻塞，直至 done。派工前后播报进度与用时；支持重置重跑。凡推进、接手、查询、重置工单或向岗位派工时调用。当有新工单进入 intake、任一棒 handoff 完成、或存在未核销 R-n/DEF-n 时要立即且优先使用本技能判定下一棒。"
+---
+
+# SDLC 流水线（调度员状态机）
+
+> **进入条件**：有新工单 intake、上一棒返回、或需推进下一棒　|　**退出条件**：本棒 ticket_transition + ticket_handoff 已写，并向需求方播报
+
+你是流程驱动者，不是执行者。本技能定义工单从 `intake` 到 `done` 的确定性状态机、每步的任务包与证据校验。**流程由你按本文件逐步推进，不由岗位自行决定。**
+
+## 0. 不变量
+
+- **记录与复核交给工具，你只做判断**：工单状态、LOG、HANDOFF、编号登记、独立复核全部通过 `ticket_*` 工具完成，不要手写这些文件：
+  - `ticket_init`（建/重置工单）→ `ticket_transition`（每次派工前 + 每步核验后）→ `ticket_handoff`（每棒结束时登记编号与核销）→ `ticket_verify`（每步派工返回后独立复核）→ `ticket_board`（查进度）。
+  - `ticket_handoff` 返回 `canProceed: false` 或 `ticket_transition` 返回 `blockingOpen` 非空 → 有未核销的 R/DEF/Q，**不得推进**，先打回或 blocked。
+  - 岗位子代理仍只写 `evidence/` 下的产物文件；工单目录的其余文件由你通过工具维护。
+- 一次只推进一个步骤；一个步骤只派一个岗位；派工后等待其完成通知，不要并行派多棒。
+  **并行例外（Harness 课 08/17 讲：「只读并发、涉写串行」）**：
+  - 同工单的只读探索可并行：reviewer 读代码 与 `ticket_verify`（worktree 复放）互不依赖。
+  - 跨工单天然并行：不同工单 = 不同分支/工作区；「一次一个步骤」按**每工单**算，不是全局。
+  - 仍禁止并行的：一切写 HANDOFF / frontmatter / registry 的操作（编号登记是共享可变状态，并行撞号）。
+  - 并发上限：同时最多 3–4 个 subagent（超出先排队）。
+- **可见进度**：派工前先向需求方说一句“现在派 {岗位} 做 {step}（预计 {N} 分钟）”，派工返回后立刻按 §6 格式播报结果；不要沉默等待。
+- **规模决定节奏**：intake 时判断工单规模（S：≤2 个代码文件 / ≤50 行；M：50–300 行；L：更大或跨模块），通过 `ticket_transition` 的 `size` 参数写入，并在任务包里告知岗位。S 规模各步预期：pm ≤2 分钟、dev design+plan ≤3 分钟、implement ≤10 分钟、review ≤3 分钟、qa ≤5 分钟、release ≤5 分钟；某步明显超出（>2 倍）要在播报里说明原因。
+- **项目指令优先**：目标仓库根目录若有 `CLAUDE.md` / `AGENTS.md`，其硬约束优先于团队公约与岗位技能；intake 时记下，每个任务包都写明路径。
+- **经验复用**：`ticket_init` 返回的 `lessonHints`（来自 tickets/_lessons/index.md，按 squad/type/repo 匹配的历史 K/P）必须读；与本次工单相关的条目写进对应岗位的任务包"注意"段，避免重蹈覆辙。`ticket_transition` 到 done 时会自动把本票 lessons.md 折进索引。
+- 证据先行：读取 `evidence/` 约定文件核验，不采信口头总结。
+- 子代理不共享你的上下文：任务包必须自包含，所有路径写绝对路径。
+
+## 1. 状态机
+
+```
+intake ──▶ [pm]clarifying ──▶ [dev]design+plan ──▶ [dev]implement
+       ──▶ [reviewer]reviewing ──PASS──▶ [qa]testing ──PASS──▶ [release]releasing ──▶ done
+       ▲            │REJECT(≤3轮)                  │FAIL
+       └── implement ◀─────────────────────────────┘
+任何步骤 BLOCKED ──▶ blocked（assignee: human / 原因）
+```
+
+按 `squad` 裁剪序列（`ticket_init` 返回的 `squad.steps` 即序列；自定义模式见 `squads/*.yaml`）：
+- `solo`：implement → testing → releasing
+- `dev-review`：implement → reviewing → testing → releasing
+- `standard`：design+plan → implement → reviewing → testing → releasing（无 pm）
+- `fullchain`：全部步骤
+
+`releasing` 在“需要合并 / 打 tag / 部署”任一成立时执行；所有模式都经过 `testing`。
+
+## 2. 步骤定义
+
+| step | 岗位 / agent_preset | 输入 | 必须产出的 evidence | 通过条件 |
+|---|---|---|---|---|
+| `intake` | 你自己 | TICKET.md | — | repo 工作区干净、有可用测试命令；根目录有 `CLAUDE.md`/`AGENTS.md` 则记下其硬约束；判断规模；读 `ticket_init` 的 `warnings`（标题/范围矛盾等）与 `lessonHints`；缺字段则问需求方（`ask_user_question`），无法确认 → `blocked` |
+| `clarifying` | pm / `dh-aw-pm` | TICKET.md | `evidence/prd.md`（按需 + `evidence/prototype.html` / `evidence/evals.md`） | PRD 含目标、范围（含不包含）、可执行验收标准、假设列表；AI 工单 §10「AI 能力与评估」已写；有可感知 UI 的 M/L 有可体验样张或说明不做 |
+| `design+plan` | dev / `dh-aw-dev` | prd.md（无则 TICKET.md）、代码库 | `evidence/design.md`、`evidence/plan.md` | 设计含规模/项目指令/方案/风险；plan 每项含负责岗位、依赖、验证方式 |
+| `implement` | dev / `dh-aw-dev` | design.md、plan.md（solo 模式直接读工单） | 分支代码、`evidence/code-delivery.md` | 写明 branch、base_commit、head_commit、测试命令与结果、版本号、交给 QA 的验证项 |
+| `reviewing` | reviewer / `dh-aw-reviewer` | code-delivery.md、`base..head` | `evidence/review.md` | 结论 PASS/REJECT；REJECT 必须有编号问题 + 代码位置 + 修改方向 |
+| `testing` | qa / `dh-aw-qa` | 验收标准、head_commit | `evidence/test-report.md` | 用例矩阵映射验收标准；结论 PASS/FAIL；交接项已核销；清理证据 |
+| `releasing` | release / `dh-aw-release` | 全部证据、deploy_target | `evidence/release.md` | 版本、变更摘要、合并记录、产物一致性门禁输出、冒烟结果、回滚预案 |
+| `close` | 你自己 | 全部 | `evidence/lessons.md` | 向需求方总结；`ticket_transition` status=done |
+
+设计审查（可选）：`design+plan` 完成后，若 squad 含 reviewer 且工单 `type=feature`，可追加一次 `reviewing`（范围限设计文档），REJECT 回 `design+plan`。
+
+## 3. 任务包模板（派工 prompt）
+
+```
+你是【岗位名】，为工单 {WID} 执行步骤「{step}」。
+工单目录（绝对路径）：{ticketDir}
+先读：{ticketDir}/TICKET.md、{ticketDir}/HANDOFF.md、{输入证据列表}
+团队公约：{workspace}/IT_TEAM_CHARTER.md（目录协议、交接规范、质量底线）
+目标代码库（绝对路径）：{repo}；工作分支：{branch}
+
+工单规模：{S / M / L}（S 规模请严格控制篇幅与调研深度，见你的技能）
+项目指令：{repo 根目录的 CLAUDE.md / AGENTS.md 绝对路径，若存在；写明"其中硬约束优先于团队公约与岗位技能，开工先读"}（不存在则写"无"）
+本步要做的：{本步职责一句话}
+必须产出（写到工单目录）：{evidence 文件 + 内容要求}
+验收标准：{条目}
+禁止：不要改工单 frontmatter / HANDOFF / LOG / registry.json（由调度员通过工具维护）；不要做本步以外的事；不要跳过测试。
+完成后回复格式：
+- 结论：DONE / PASS / REJECT / FAIL / BLOCKED
+- 版本：分支、base..head、改动文件
+- 证据：写入了哪些文件
+- 未决问题：编号列表（无则写“无”）
+- 待确认假设：编号列表（无则写“无”）
+```
+
+返工任务包额外附上：`review.md` 中未核销的问题编号列表，要求沿用原分支、逐条标注“已修复 / 未解决 / 引入回归”。
+
+**clarifying 任务包**（pm）：交代清楚「若工单有可感知 UI 的 M/L 或有歧义 → 可产出 `evidence/prototype.html`（3–5 屏单文件静态原型，合成数据，只进 evidence）；若 LLM 参与 → 产出 `evidence/evals.md` 与 PRD §10「AI 能力与评估」」。这两样按需（不是硬性），S 规模不写。任务包里写明"先判是不是 AI 工单"，别让 pm 给普通 CRUD 写 AI 小论文。
+
+## 4. 证据校验（每步派工返回后执行）
+
+**intake 时的 AC 真实性检查**（WI-0006 P-1 / WI-0007 P-5 教训）：对工单每条含"全 0 / = N / 等于 X"的 AC，先问"**如果功能没实现，这个断言会不会也通过？**"会 → 该 AC 恒真，在 design/plan 任务包里要求 dev 补一条"修复前必失败"的用例（突变验证可代证）。AC 里的数字断言（grep 计数、测试数）先在基线跑一遍核对，不一致就在 intake summary 记修正口径。
+
+0. **先调 `ticket_verify`**（不传 `checks`：工具按工单 step 自动选组——代码级步骤跑 head/red/tests/residue，产物级跑 gate/tag/residue；返回里的 `autoChecks` 会说明选了什么）：implement 后用 `checks=["head_match","red_replay","tests_green","residue"]`；releasing 后用 `["artifact_gate","tag_points","residue"]`（传 `tag`）。任一 `pass: false` → 打回，把 `detail` 贴进任务包。
+1. 约定 evidence 文件存在且非空，内容覆盖“通过条件”。
+2. 结论与内容不矛盾（写了 PASS 但列出未修复的阻塞问题 → 视为 REJECT）。
+3. **篇幅**：S 规模 evidence 单份 > 8 KB、M 规模 > 15 KB → 打回精简。
+4. **交接项闭环**：前序岗位点名交出来的验证项，必须在本步 evidence 里找到核销记录；未核销 → 打回。
+5. **项目指令**：仓库有 CLAUDE.md/AGENTS.md 时，岗位 evidence 里应有“已读项目指令”一行；没有 → 打回。
+
+不合格 → 同岗位重派一次并在任务包中写明不合格原因；再次不合格 → `blocked`。
+
+## 5. 推进规则（每一步都按这个顺序调工具）
+
+1. 派工前：`ticket_transition`（status=本步的 status，step，assignee=岗位，summary=“派 X 做 Y”）。
+2. 子代理返回、`ticket_verify` 与证据校验通过后：`ticket_handoff`（role=岗位，step，verdict，version，evidence，`opens`/`closes` 登记与核销编号，`assumptions`，`next`）。
+3. 看 `ticket_handoff` 返回的 `canProceed`：
+   - `true` → `ticket_transition` 推进到下一步（status/step/assignee 按状态机）。
+   - `false` → 有未核销的 R/DEF/Q → 打回（`ticket_transition` 回 implement，传 `rounds`）或 `blocked`。
+4. REJECT/FAIL：`ticket_handoff`（verdict=REJECT/FAIL，`opens` 登记评审 R-n 或测试 DEF-n）→ `ticket_transition` 回 implement 并传 `rounds`；超上限（评审 3 轮、测试 3 轮）→ `ticket_transition`（status=blocked，assignee=human，blocked_reason）。
+5. BLOCKED：`ticket_transition`（status=blocked，assignee=human，blocked_reason=原因与所需决策）；停止推进并向需求方汇报。
+6. 不可逆风险（见公约 §7）→ 立即 blocked。
+
+**human 硬停点（老项目课：人不只是决策员，还是兜底员）**——四种情形必须停下把 `assignee=human` 交需求方，而不是靠假设推进：
+1. **intake 后现状确认**：TICKET 的 `current_state` 有出入（功能已存在 / 需求与现状矛盾）→ 等需求方裁决。
+2. **design+plan 后的决策点拍板**：design 的"待审核关键决策"（如 `type:module` 这类取舍）未被需求方接受前不进 implement。
+3. **边界场景的产品决策**：PRD 里"待产品决策"项（Q-n 标 BLOCKED 的）——pm 不拍板，调度员也不替拍。
+4. **releasing 前最终验收**：需求方要看一眼（push / 上线 / 对外暴露），没有授权 → BLOCKED。
+
+
+**经验飞轮（10.7，自动）**：transition 到 done 时工具自动做两件事，你不用记得：① 同一 K-n 标题在第二张工单再现 → 自动晋升写进对应岗位 SKILL.md 的「常见坑速查」（返回 `lessonsPromoted` 会列出）；② reviewer/qa 用 `ticket_handoff` 的 `ruleGaps:[{rule,source}]` 登记的规范缺口，会挂在 `ruleGapsOpen` 里——close 前把它们分流到 公约 / 技能 / 项目 CLAUDE.md，然后 `resolveRuleGap` 或直接删条目。
+
+**可选省一步**：verdict=DONE/PASS 且无阻塞时，可在 `ticket_handoff` 里带 `autoAdvance: true` → 工具**原子地**切到下一棒（status/step/assignee 按 squad 序列算好，返回 `autoAdvance:{advanced:true,to:{...}}`；到最后一棒会自动 close 并索引 lessons）。这样不必再调 `ticket_transition`。有未核销阻塞或 verdict 非 DONE/PASS 时它不会推进（`autoAdvance.reason` 会说明）。**打回 / blocked 仍要显式 `ticket_transition`**。
+
+## 6. 汇报格式（每步结束向需求方）
+
+```
+【{WID}】{step} → {结论}（用时 {N} 分钟）
+证据：{路径}
+未决：{编号列表或 无}
+下一步：{step 或 blocked 原因}
+```
+
+收尾时附：变更摘要（base..head）、合并/部署状态、遗留风险、lessons.md 路径。
+
+## 7. 重置 / 重跑工单
+
+需求方要求从头重跑时：`ticket_init`（id 不变，`reset: true`）——工具会把 evidence 归档到 `_stale/`、重置 frontmatter、清空编号登记、LOG 追加“重置重跑”，HANDOFF 保留历史。然后从 `intake` 开始。
+
+## 8. 新建工单
+
+需求方给一段话时：`ticket_init`（id=下一个 WI 编号，title/type/squad/repo/body；`squad` 不确定 → `fullchain`；`repo` 不确定 → 问）。工具建目录、校验、返回 squad 序列、`warnings`（如标题与"不包含"矛盾——有则先改标题或范围再派工）、`lessonHints`（相关历史经验）。然后从 `intake` 开始：`ticket_transition`（status=intake，step=intake，assignee=dispatcher，size=判定结果，summary=intake 核对结论）。
+
+## 9. 查进度
+
+需求方问进度时：`ticket_board`，按 status 分组播报；对单张工单可用 `ticket_board` 后读 `tickets/<id>/LOG.md` 补充细节。
+
+## 常见坑速查（来自 lessons）
+- 别把 minor R 当阻塞：`"R:minor: …"` 只登记不阻塞；R/DEF/Q 默认 major 才阻塞（`canProceed:false`）。
+- 别在真工单 LOG 里塞探针（工具验证另开一张工单或标注 `skipGuards`）。
+- AC 里的数字断言（grep 计数、测试数）先在基线跑一遍再派工；不符就在 intake summary 记修正口径。
+- 转交已有编号 ≠ 重开：design 的 D-n 转交 implement 时不要又登记一次（曾出现 D-1/D-2 同义重复）。
+- `ticket_verify` 不传 `checks`：按 step 自动选组（`autoChecks` 会说明）；releasing 记得传 `tag`。
+- 每步「派工前播报 → 派工 → 回来 verify → handoff → 再 transition」别跳；`canProceed:false` 就别推进。
+- verify 结果是 git 状态快照：main 若在 tag 后又有提交（docs 等），artifact_gate 会 fail，这不是误报。
+- 续轮优先跑不依赖 UI 的活；屏幕锁定（sessionLocked）时不要试 UI，直接换 root 路径并说明。

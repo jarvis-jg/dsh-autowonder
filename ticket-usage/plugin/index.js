@@ -98,7 +98,8 @@ export async function apply(ctx, config) {
     return Promise.resolve(snapshot)
   }
 
-  ctx.effect(() => ctx.webServer.registerRoute({
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'prefix',
     auth: 'required',
     path: ROUTE_PREFIX,
     handler: async (req, res, peer) => {

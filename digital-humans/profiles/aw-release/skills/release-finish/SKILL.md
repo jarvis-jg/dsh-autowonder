@@ -1,0 +1,100 @@
+---
+name: release-finish
+description: "分支收尾与发布：核对测试通过的 head_commit，合并/创建 MR 并核对实际状态，产物一致性门禁（diff 为空 + tree 哈希相同，不过不得打 tag），tag 打在 main 的 merge commit 且 ^{commit} == main（与 ticket_verify 口径一致），tag 跟随仓库版本清单，若 deploy_target 非空则先定回滚预案再部署、冒烟、失败回滚；输出 evidence/release.md。吸收 finishing-a-development-branch。凡收尾分支、打 tag、部署、回滚时调用。当 dispatcher 派工做 releasing 步骤时用。"
+---
+
+# 分支收尾与发布（Release Finish）
+
+> **进入条件**：工单 step=releasing、test-report PASS　|　**退出条件**：release.md 写完、tag 与 main 对齐、门禁输出有记录
+
+吸收 superpowers `finishing-a-development-branch` 的“收尾有清单、状态要核对”，加上部署/冒烟/回滚。目标：产出 `evidence/release.md`，最终状态为 `RELEASED` / `MERGED_ONLY` / `ROLLED_BACK` / `BLOCKED` 之一。
+
+## 1. 核对前提（任一不满足 → BLOCKED，不继续）
+
+- `evidence/test-report.md` 结论为 PASS，且其 `head_commit` 与 `git rev-parse <branch>` 一致。
+- `evidence/review.md` 结论为 PASS（若 squad 含 reviewer）。
+- 仓库工作区干净（`git status`），主分支可访问。
+
+## 2. 分支收尾
+
+1. 确定主分支名（`main` / `master`，按仓库）与合并方式（直接合并 / MR / PR，按仓库约定与权限）。
+2. 合并前：`git fetch`，若主分支有新提交，先把工单分支 rebase 或 merge 主分支，重跑测试（必须绿）。
+3. 合并（或创建 MR/PR 并记录链接）。**有冲突且无法自动解决 → BLOCKED**，不要硬解。
+4. 合并后核对：`git log main --oneline -5` 能看到工单提交；MR 状态为 merged。
+5. **产物一致性门禁（必检，不过不得打 tag）**：`git diff <head_commit> main --stat` 输出为空，且 `git rev-parse <head_commit>^{tree}` 与 `git rev-parse main^{tree}` 相同 ⇒ 发布产物 == 被测产物。把两条命令的输出写进 release.md。
+
+## 3. 版本与 tag
+
+- 版本号**必须与仓库版本清单一致**（`package.json#version` 等）：开发已在 implement 末尾升版本，直接读清单取版本号打 tag；若清单与已有 tag 规则冲突或未升版本 → BLOCKED 回报调度员（不要自己改清单，那会破坏产物一致性）。没有版本清单的仓库才按 breaking/feature/fix 推断。
+- 变更摘要：从 PRD/工单目标 + `git log base..head` 提炼 3–5 条。
+- 打 tag：`git tag -a vX.Y.Z -m "..."` 打在 **main 的 merge commit** 上（不是 branch head）。
+- **tag 核对口径（与 `ticket_verify.tag_points` 一致）**：`git rev-parse <tag>^{commit}` 必须等于 `git rev-parse main`。附注标签的 `git rev-parse <tag>` 裸值返回标签对象而非提交，不要用它比。核对自己用 `git tag --points-at main`。
+
+## 4. 部署（仅当 `TICKET.md` 的 `deploy_target` 非空）
+
+1. **回滚预案先行**：写清楚回滚到哪个 tag / 提交、用什么命令、预计耗时；预案不可执行 → 不部署，BLOCKED。
+2. 按仓库部署方式（脚本 / CI 触发 / 手工步骤）执行到 `deploy_target`。
+3. **冒烟检查**：至少 3 项（服务可达、核心接口返回预期、日志无新增错误）。
+4. 失败 → **立即回滚**，核对回滚后状态，最终状态 `ROLLED_BACK`。
+
+## 5. 写 `evidence/release.md`
+
+**篇幅纪律**：release.md 在 S 规模 ≤ 5 KB、M 规模 ≤ 10 KB。只写状态、版本、门禁输出、部署/冒烟结果、核销表；不复述前序 evidence、不贴完整 git log。
+
+```markdown
+# 发布记录 — {WID} {title}
+
+- 发布对象：head_commit {sha}（分支 {branch}）
+- 主分支：{main}；合并方式：{merge / MR #123}
+- 版本 / tag：vX.Y.Z（= 清单版本）
+- 部署目标：{deploy_target 或 “无（止于合并）”}
+- 最终状态：RELEASED / MERGED_ONLY / ROLLED_BACK / BLOCKED
+
+## 变更摘要
+- …
+
+## 合并记录
+（命令 / MR 链接 / 核对结果）
+
+## 产物一致性门禁
+- `git diff <head> main --stat` → （空）
+- tree 哈希：<head>^{tree} = … / main^{tree} = …（相同）
+
+## 部署与冒烟（仅部署时）
+| 步骤 | 时间 | 结果 | 证据 |
+|---|---|---|---|
+| 部署 | … | 成功 | … |
+| 冒烟-1 服务可达 | … | 通过 | curl 输出 |
+
+## 回滚
+- 预案：回滚到 {tag}，命令 …，预计 …
+- 是否触发：是 / 否；若触发：原因与回滚后核对结果
+
+## 交接项核销
+| 编号 | 来源 | 结果 |
+|---|---|---|
+
+## 工单分支处理
+（保留 / 删除；原因）
+
+## 遗留事项
+```
+
+## 6. 回复调度员
+
+最终状态、版本 / tag、证据、未决问题、已核销的交接项、是否需要人工接手。
+
+## 停止条件（立即 BLOCKED）
+
+- 需要删库 / 覆盖生产数据 / 删受保护分支 / 对外不可撤回的发布（含 push 到远端）。
+- 合并冲突无法自动解决。
+- 部署工具或权限缺失。
+
+## 常见坑速查（来自 lessons）
+- tag 必须 == `main^{commit}`（不是 tag 对象），`git tag --points-at main` 要包含它。
+- 产物一致性门禁（diff --stat 空 + `^{tree}` 相同）**先于**打 tag。
+- 只读操作也算痕迹：做过 `git ls-remote` 之类**主动申报**（写进 release.md）。
+- 不 push（origin 在 GitHub 也一样，除非需求方明确授权）；本地领先的提交数写进 release.md 作证据。
+- 依赖用 `npm ci`，别 `npm install`（会回写 lock）。
+- 被 git 跟踪的产物（dist/libs/release）要核对子树哈希无变化。
+- 回滚预案写在 release.md（一句就够，未触发也写）。

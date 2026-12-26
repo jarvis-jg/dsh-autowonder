@@ -1,0 +1,5 @@
+- insert:
+    - id: digital-humans
+      name: '@local/dsh-digital-humans'
+      config:
+        dataDir: !!js dshHomePath('digital-humans')

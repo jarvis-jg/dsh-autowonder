@@ -1,0 +1,11 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="dh_studio_grad" x1="7" y1="6" x2="29" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#45C4B0" />
+      <stop offset="100%" stop-color="#3B7DDD" />
+    </linearGradient>
+  </defs>
+  <circle cx="15.5" cy="13.5" r="5" fill="url(#dh_studio_grad)" />
+  <path d="M7 27.5C7 22.9 10.6 20 15.5 20C20.4 20 24 22.9 24 27.5C24 28.6 23.1 29.5 22 29.5H9C7.9 29.5 7 28.6 7 27.5Z" fill="url(#dh_studio_grad)" />
+  <path d="M25.5 6.5L26.55 9.45L29.5 10.5L26.55 11.55L25.5 14.5L24.45 11.55L21.5 10.5L24.45 9.45L25.5 6.5Z" fill="#45C4B0" />
+</svg>

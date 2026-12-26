@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Digital human studio",
+    "description": "Adds a Digital humans workspace page in the left sidebar to create, configure, clone, import, export, and launch reusable role-based digital humans, registering each enabled profile as an isolated Agent preset. Ships with a preconfigured Dental nurse supervisor digital human covering WeCom Excel smart shift scheduling for WPS, dental training PPT/SOP authoring with authoritative web research, and dental clinic Excel analytics. Profiles and per-persona skills persist under ~/.dsh/digital-humans/; web research requires network access, running sessions keep their initial preset revision until a new session starts, and disabling this plugin removes the sidebar page and dynamic presets."
+  }
+}
