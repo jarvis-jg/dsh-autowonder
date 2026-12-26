@@ -1,0 +1,117 @@
+/**
+ * WI-2026-0036 — GET /concurrency + global active-model-stream estimation.
+ *
+ * Two layers, mirroring the WI-2026-0024 rule-gaps test shape:
+ * 1. Pure functions exported from lib/routes.js: activeModelStreamsOf / concurrencyOf.
+ *    The estimation口径 (upper-bound approximation, over-report on purpose): in-flight
+ *    tickets ×1 (S and M/L share the same weight) + RESIDENT_MODEL_STREAMS 2 (值守+巡检
+ *    resident sessions). Three canonical cases: 0 / 3 / 6 in-flight tickets.
+ * 2. HTTP route wiring: GET /concurrency aggregates boards across registered workspaces
+ *    (skipping missing dirs and throwing boards) → { activeModelStreams, budget, withinBudget }.
+ * Run: node --test test/concurrency.test.js   (from autowonder-bundle/)
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm, mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+
+import {
+  handle, defaultDeps, activeModelStreamsOf, concurrencyOf,
+  CONCURRENCY_BUDGET, RESIDENT_MODEL_STREAMS,
+} from '../lib/routes.js'
+
+const q = (obj) => new URLSearchParams(obj)
+const ticket = (id, status, size) => ({ id, status, size })
+
+/* ── 1. estimation pure function (three canonical cases: 0 / 3 / 6 in-flight tickets) ── */
+
+test('activeModelStreamsOf: 0 in-flight → resident 2 only (mutation seam: dropping the resident 2 must go red)', () => {
+  const out = activeModelStreamsOf({ tickets: [] })
+  assert.equal(out, RESIDENT_MODEL_STREAMS, 'estimate carries the named constant')
+  assert.equal(out, 2, '0 tickets still reserve the 值守+巡检 resident streams — 0 would under-report')
+  assert.deepEqual(concurrencyOf({ tickets: [] }), { activeModelStreams: 2, budget: 5, withinBudget: true })
+})
+
+test('activeModelStreamsOf: 3 in-flight (S+M+L) → 3+2=5, exactly at budget and still withinBudget (≤ boundary)', () => {
+  const payload = { tickets: [ticket('A', 'implementing', 'S'), ticket('B', 'testing', 'M'), ticket('C', 'blocked', 'L')] }
+  assert.equal(activeModelStreamsOf(payload), 5)
+  const view = concurrencyOf(payload)
+  assert.equal(view.activeModelStreams, 5)
+  assert.equal(view.budget, CONCURRENCY_BUDGET)
+  assert.equal(view.budget, 5)
+  assert.equal(view.withinBudget, true, 'streams == budget (5/5) counts as within: SKILL says ≤5')
+})
+
+test('activeModelStreamsOf: 6 in-flight → 6+2=8 over budget; done/cancelled excluded; aggregate shape sums groups', () => {
+  const six = [1, 2, 3, 4, 5, 6].map((n) => ticket(`T${n}`, 'implementing', n % 2 ? 'S' : 'M'))
+  assert.equal(activeModelStreamsOf({ tickets: six }), 8)
+  assert.equal(concurrencyOf({ tickets: six }).withinBudget, false)
+  // completed / cancelled tickets occupy no stream
+  assert.equal(activeModelStreamsOf({ tickets: [...six, ticket('D1', 'done', 'S'), ticket('D2', 'cancelled', 'L')] }), 8)
+  // aggregate shape (what GET /concurrency builds): two workspaces with 2+4 in-flight
+  const groups = [
+    { workspace: '/w1', title: 'w1', tickets: six.slice(0, 2) },
+    { workspace: '/w2', title: 'w2', tickets: six.slice(2) },
+  ]
+  assert.equal(activeModelStreamsOf({ groups }), 8)
+  assert.deepEqual(concurrencyOf({ groups }), { activeModelStreams: 8, budget: 5, withinBudget: false })
+})
+
+test('activeModelStreamsOf: junk shapes → null (badge degrade seam); error-row tickets counted on purpose', () => {
+  for (const junk of [null, undefined, 42, 'x', {}, { groups: 'no' }, { tickets: 'no' }, { other: 1 }]) {
+    assert.equal(activeModelStreamsOf(junk), null, `junk ${JSON.stringify(junk)} → null`)
+    assert.equal(concurrencyOf(junk), null)
+  }
+  // malformed group entries tolerated: null group / tickets null → counted as empty
+  assert.equal(activeModelStreamsOf({ groups: [null, { tickets: null }, { tickets: [ticket('A', 'reviewing', 'M')] }] }), 3)
+  // board error rows carry no status — they stay in-flight on purpose (宁可高估不低报)
+  assert.equal(activeModelStreamsOf({ tickets: [{ id: 'X', error: 'boom' }, ticket('Y', 'done', 'S')] }), RESIDENT_MODEL_STREAMS + 1)
+})
+
+/* ── 2. HTTP route wiring ── */
+
+test('GET /concurrency: aggregates boards across workspaces, skips missing dirs and throwing boards; lossless shape', async () => {
+  const ws = await mkdtemp(join(tmpdir(), 'aw-conc-'))
+  const ws2 = await mkdtemp(join(tmpdir(), 'aw-conc-'))
+  await mkdir(join(ws, 'tickets'), { recursive: true })
+  try {
+    let boardCalls = 0
+    const deps = {
+      ...defaultDeps(null),
+      listWorkspaces: () => [
+        { path: ws, title: 'ws1' }, // real board → 3 in-flight + 2 finished
+        { path: join(ws, 'missing'), title: 'gone' }, // existsSync false → never touched
+        { path: ws2, title: 'ws2' }, // board throws → skipped, never fatal
+      ],
+      board: async (w) => {
+        if (w === ws2) throw new Error('unreadable workspace')
+        boardCalls += 1
+        return { workspace: w, tickets: [
+          ticket('A', 'implementing', 'S'), ticket('B', 'testing', 'M'), ticket('C', 'reviewing', 'L'),
+          ticket('D', 'done', 'S'), ticket('E', 'cancelled', 'M'),
+        ] }
+      },
+    }
+    const res = await handle({ method: 'GET', path: '/concurrency', query: q({}) }, deps)
+    assert.equal(res.code, 200)
+    assert.deepEqual(res.body, { activeModelStreams: 5, budget: 5, withinBudget: true }, '3 in-flight + resident 2, exactly at budget')
+    assert.equal(boardCalls, 1, 'missing dir never reaches board; throwing workspace skipped')
+    assert.equal(JSON.stringify(res.body).includes('undefined'), false, 'lossless JSON')
+
+    // real-store wiring: existing workspace with no tickets → resident-only estimate
+    const realDeps = { ...defaultDeps(null), listWorkspaces: () => [{ path: ws, title: 'ws1' }] }
+    const real = await handle({ method: 'GET', path: '/concurrency' }, realDeps)
+    assert.equal(real.code, 200)
+    assert.deepEqual(real.body, { activeModelStreams: 2, budget: 5, withinBudget: true })
+
+    // no usable workspace at all → resident-only estimate, never an error
+    const emptyDeps = { ...deps, listWorkspaces: () => [{ path: join(ws, 'missing'), title: 'gone' }] }
+    const empty = await handle({ method: 'GET', path: '/concurrency' }, emptyDeps)
+    assert.equal(empty.code, 200)
+    assert.deepEqual(empty.body, { activeModelStreams: 2, budget: 5, withinBudget: true })
+  } finally {
+    await rm(ws2, { recursive: true, force: true })
+    await rm(ws, { recursive: true, force: true })
+  }
+})
