@@ -128,7 +128,10 @@
 | ✅ 12.10 | 流程记录：QA 打回 DEF-1 major → 返工 → 复核（突变三发三抓出）→ 复测 PASS——流水线两轮闭环首例 | 82e6a35，11 commits |
 | ✅ 12.11 | 飞轮沉淀：6 条 K 入库（经验库 133→139）；2 条 ruleGaps 挂账（异构互验无 per-role 模型配置 / 配置上界应收敛 validateProject）待分流 | lessons.md |
 
-**遗留（全部 minor 不阻塞）**：R-1 preview-gate.json 轮次后缀；R-2 收窄 m3/m4（pid 复用窗口/并发 start 锁）；R-3 gate 探测 deadline 无上界；R-4 n2 前端端口静默纠正；n4 GUIDE 示例；DR-8 进程内写锁；D-1 看板真机渲染点检（移交用户接管 §7d）。
+**遗留（更新 12.26 晚）**：~~R-1/R-2/R-3/R-4/R-5~~ 已由 WI-2026-0015/0016 落实并在 0014 账本核销；剩 DR-1（Windows taskkill TODO）、DR-4（端口 TOCTOU，info）、DR-8（跨进程互斥，架构边界）；D-1 看板真机渲染点检待用户 merge 后 ⌘R。
+| ✅ 12.12 | 收尾 S 票 WI-2026-0015（R-1/R-3/m3/m4/n5/n7，83/83+5 突变，QA PASS）与 WI-2026-0016（n2/n4/n6，QA PASS 5/5）→ 均已 merge main | 5fe3a58 / 0042cb2 |
+| ✅ 12.13 | dogfooding 缺口：测试依赖 gitignored fixture → WI-2026-0017（fixture 自建，17 用例解除外部依赖） | 进行中 |
+| ✅ 12.14 | 经验库 139→146（0015/0016 各 4/3 条 K）；飞轮 promote 首现未触发（符合预期，再现才晋升） | lessons.md |
 
 ## 原则
 

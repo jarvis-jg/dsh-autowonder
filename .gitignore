@@ -13,3 +13,4 @@ wps-mcp-bundle/.venv/
 # 临时与系统文件
 *.log
 .DS_Store
+projects.json
