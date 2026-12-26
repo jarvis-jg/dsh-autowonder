@@ -52,6 +52,8 @@ window.__ModuleLoader__.load({
       'sort.usageDesc': '工单用量 ↓（多→少）', 'sort.usageAsc': '工单用量 ↑（少→多）',
       'sort.unavailable': '用量数据不可用，已按创建时间排序',
       'card.usage': '用量',
+      // WI-2026-0024: rule gaps — drawer section + header badge.
+      'detail.ruleGaps': '规范缺口', 'detail.noRuleGaps': '无未分流缺口', 'badge.ruleGaps': '未分流规范缺口',
       'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
       'msg.presetUnavailable': '无法发起会话：uiWorkspace 不可用', 'msg.saved': '已保存',
       'tab.projects': '项目',
@@ -94,6 +96,8 @@ window.__ModuleLoader__.load({
       'sort.usageDesc': 'Usage ↓ (most first)', 'sort.usageAsc': 'Usage ↑ (least first)',
       'sort.unavailable': 'Usage data unavailable — sorted by creation time',
       'card.usage': 'usage',
+      // WI-2026-0024: rule gaps — drawer section + header badge.
+      'detail.ruleGaps': 'Rule gaps', 'detail.noRuleGaps': 'No unrouted gaps', 'badge.ruleGaps': 'Unrouted rule gaps',
       'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
       'msg.presetUnavailable': 'Cannot start session: uiWorkspace unavailable', 'msg.saved': 'Saved',
       'tab.projects': 'Projects',
@@ -188,6 +192,7 @@ window.__ModuleLoader__.load({
 .aw-hint{font-size:11px;color:var(--text-3,#6b7280)}
 .aw-err{font-size:11px;color:#e5484d}
 .aw-warn{font-size:12px;color:#b7791f;background:rgba(183,121,31,.08);border:1px solid rgba(183,121,31,.3);border-radius:6px;padding:6px 10px}
+.aw-gapbadge{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid rgba(183,121,31,.4);background:rgba(183,121,31,.08);color:#b7791f;font-weight:600}
 `
 
     function fmtMinutes(m) { if (m == null) return '—'; if (m < 60) return `${m} min`; return `${Math.floor(m / 60)}h ${m % 60}m` }
@@ -244,6 +249,21 @@ window.__ModuleLoader__.load({
       if (abs >= 1e6) return trim1(v / 1e6) + 'M'
       if (abs >= 1e3) return trim1(v / 1e3) + 'k'
       return String(Math.round(v))
+    }
+
+    /* ───────── WI-2026-0024 — rule gaps (client copy) ─────────
+     * Canonical implementation: lib/routes.js openGapTotalOf — same loader constraint as the sort
+     * primitives above (no relative require), so the browser copy is inline. Counts open gaps
+     * from a /rule-gaps response (aggregate {groups:[…]} or single-workspace {gaps}); an unusable
+     * shape → null so the header badge degrades silently. test/rule-gaps.test.js drift-checks
+     * lib vs client on fixtures — keep the two in sync. */
+    function openGapTotalOf(payload) {
+      if (!payload || typeof payload !== 'object') return null
+      if (Array.isArray(payload.groups)) {
+        return payload.groups.reduce((n, g) => n + (g && Array.isArray(g.gaps) ? g.gaps.length : 0), 0)
+      }
+      if (Array.isArray(payload.gaps)) return payload.gaps.length
+      return null
     }
 
     /** n2 (WI-2026-0016): strict port input — blank = auto (0); otherwise an integer string 0–65535 only.
@@ -388,6 +408,16 @@ window.__ModuleLoader__.load({
         api(`/autowonder/preview?workspace=${encodeURIComponent(workspace)}&id=${encodeURIComponent(id)}`).then((x) => { if (live) setPv(x) }).catch(() => {})
         return () => { live = false }
       }, [workspace, id])
+      // WI-2026-0024: open rule gaps for this workspace (read-only, best-effort). A failed fetch
+      // keeps the '—' placeholder instead of falsely claiming "no unrouted gaps".
+      const [gaps, setGaps] = useState(null)
+      useEffect(() => {
+        let live = true
+        api(`/autowonder/rule-gaps?workspace=${encodeURIComponent(workspace)}&status=open`)
+          .then((d) => { if (live) setGaps(Array.isArray(d?.gaps) ? d.gaps : []) })
+          .catch(() => { if (live) setGaps(null) })
+        return () => { live = false }
+      }, [workspace])
       useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [onClose])
       useEffect(() => { document.querySelector('.aw-badge-head .aw-btn')?.focus() }, [])
 
@@ -432,6 +462,15 @@ window.__ModuleLoader__.load({
           sec(tr('detail.assumptions'), openAssumptions.length === 0 ? h('div', { className: 'aw-hint' }, tr('detail.noAssumptions'))
             : h('ul', { className: 'aw-list' }, openAssumptions.map((r) => h(AssumptionRow, { key: r.id, r, tr, busy, onDecide: decide })))),
           sec(tr('detail.evidence'), d.evidence.length === 0 ? h('div', { className: 'aw-hint' }, '—') : h('div', { className: 'aw-ev' }, d.evidence.map((f) => h('span', { key: f, title: `${d.dir}/evidence/${f}` }, f)))),
+          // WI-2026-0024: workspace-wide open rule gaps (ticket + rule + date), right after the
+          // evidence section; routing them is a dispatcher action (TICKET goal 3 — deliberately
+          // no resolve entry point on the board yet).
+          sec(tr('detail.ruleGaps'), gaps == null ? h('div', { className: 'aw-hint' }, '—')
+            : gaps.length === 0 ? h('div', { className: 'aw-hint' }, tr('detail.noRuleGaps'))
+            : h('ul', { className: 'aw-list' }, gaps.map((g) => h('li', { key: `${g.ticket || ''}|${g.rule || ''}`, className: 'gap' },
+              h('span', { className: 'id' }, g.ticket || '—'),
+              h('span', { style: { flex: 1, minWidth: 200 } }, g.rule || '—'),
+              h('span', { className: 'id' }, String(g.at || '').slice(0, 10)))))),
           fm.project && sec(tr('detail.preview'), pv == null ? h('div', { className: 'aw-hint' }, '—')
             : pv.running ? h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
                 h('span', { className: 'aw-pill running' }, h('i'), tr('detail.previewRunning').replace('{port}', String(pv.port ?? ''))),
@@ -694,19 +733,28 @@ window.__ModuleLoader__.load({
       const [toastMsg, setToastMsg] = useState(null)
       const toast = useCallback((m) => { setToastMsg(m); setTimeout(() => setToastMsg(null), 3200) }, [])
       const load = useCallback(() => api('/autowonder/board-all').then(setData).catch((e) => setErr(String(e.message || e))), [])
+      // WI-2026-0024: global unrouted-gap counter for the header badge. One aggregate fetch,
+      // fired alongside every board load (mount / SSE / polling fallback). Silent degrade: on
+      // failure or an unusable payload gapTotal becomes null and the badge simply does not
+      // render — this data never blocks the board.
+      const [gapTotal, setGapTotal] = useState(null)
+      const loadGaps = useCallback(() => api('/autowonder/rule-gaps?status=open')
+        .then((d) => setGapTotal(openGapTotalOf(d)))
+        .catch(() => setGapTotal(null)), [])
       // ROADMAP 10.4 — server-sent events replace polling; fall back to 5 s polling if SSE dies.
       useEffect(() => {
         load()
+        loadGaps()
         if (!auto) return
         let iv = null
         let es = null
         try {
           es = new EventSource('autowonder/events')
-          es.onmessage = () => load()
-          es.onerror = () => { if (!iv) iv = setInterval(load, 5000) }
-        } catch { iv = setInterval(load, 5000) }
+          es.onmessage = () => { load(); loadGaps() }
+          es.onerror = () => { if (!iv) iv = setInterval(() => { load(); loadGaps() }, 5000) }
+        } catch { iv = setInterval(() => { load(); loadGaps() }, 5000) }
         return () => { if (es) es.close(); if (iv) clearInterval(iv) }
-      }, [auto, load])
+      }, [auto, load, loadGaps])
       useEffect(() => { try { localStorage.setItem('aw.selected', JSON.stringify(selected)) } catch {} }, [selected])
       useEffect(() => { if (!toastMsg) return; const id = setTimeout(() => setToastMsg(null), 3200); return () => clearTimeout(id) }, [toastMsg])
 
@@ -730,6 +778,7 @@ window.__ModuleLoader__.load({
       const header = h('div', { className: 'aw-header' },
         h('div', null, h('h1', { className: 'aw-title' }, t('page.title')), h('p', { className: 'aw-sub' }, `${t('page.subtitle')} · ${t('page.active').replace('{a}', active).replace('{b}', all.length)}`)),
         h('div', { className: 'aw-actions' },
+          gapTotal > 0 && h('span', { className: 'aw-gapbadge', title: t('badge.ruleGaps') }, `${gapTotal} ${t('detail.ruleGaps')}`),
           h('div', { className: 'aw-tabs', role: 'tablist' },
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'tickets', className: 'aw-tab' + (tab === 'tickets' ? ' on' : ''), onClick: () => setTab('tickets') }, tr('tab.tickets')),
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'projects', className: 'aw-tab' + (tab === 'projects' ? ' on' : ''), onClick: () => setTab('projects') }, tr('tab.projects')),
@@ -774,7 +823,9 @@ window.__ModuleLoader__.load({
       },
       // Test surface for node --test (no React runtime needed): the inline copies of
       // lib/board-sort.js primitives, drift-checked by test/board-sort.test.js.
-      __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens },
+      // Test surface for node --test (no React runtime needed): inline copies of lib primitives,
+      // drift-checked by test/board-sort.test.js (0021) and test/rule-gaps.test.js (0024).
+      __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf },
     }
   },
 })
