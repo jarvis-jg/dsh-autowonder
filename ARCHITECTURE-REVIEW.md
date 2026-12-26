@@ -75,6 +75,16 @@ lib/verifier.js      内部自带 readTicketLite（与 store 的 readTicket 重�
 - `@local/aw-tools`：6 个工具 + webServer 路由，`inject:['aw-store']`；
 - `@local/aw-board`：看板 client；
 - `ticket-usage`：改 `inject:['aw-store']`（或保留文件契约作为松耦合参照）。
+**B 与 A 的关系：A 是 B 的第 0 期，不是二选一。**
+| A 子项 | 在 B 中的归宿 |
+|---|---|
+| ① verifier 去 project-store 直依赖（deps 注入） | ① 的 deps 参数就是 seam 的雏形——B 里直接升格为 `inject:['aw-store']`，工作 100% 保留 |
+| ② 删 readTicketLite 重复解析 | B 要求解析只存在于一处（store 服务内），② 是前置 |
+| ③ frontmatter 契约共享锁 | B 里升级为 ticket-usage 改 `inject:['aw-store']` 服务复用；③ 的格式锁定测试在过渡期保护 |
+| ④ 事件上 ctx.emit 总线 | B 的跨插件集成就是事件总线（ticket-usage 弃文件轮询改 ctx.on），④ 直接是 B 的一段 |
+
+跳过 A 直上 B = 把这四件事塞进拆包现场一起做，所有依赖同时动—— review 面积最大化，纯亏。先 A 后 B：到做 B 时只剩「搬文件 + 注册 Service + 改 inject 列表」的机械动作。
+
 repo 不动（仍 dsh-autowonder 一个仓），目录分层。收益：服务级替换（换存储=换 Provider 一行配置）、ticket-usage 不再抄格式、多机时 store 换 Provider。
 
 **C. 一插件一仓库（现在不做）**
