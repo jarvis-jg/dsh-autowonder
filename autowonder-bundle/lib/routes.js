@@ -10,6 +10,10 @@ import { existsSync } from 'node:fs'
 import {
   board, readTicket, initTicket, loadSquads, resolveWorkspace, resolveAssumption, readLessonsIndex, lossless,
 } from './ticket-store.js'
+import {
+  listProjects, saveProject, deleteProject, readProject,
+  prepareWorkspace, previewStart, previewStop, previewStatus, validateProject,
+} from './project-store.js'
 
 const BAD = (msg) => ({ code: 400, body: { error: msg } })
 
@@ -19,6 +23,9 @@ export function defaultDeps(ctx) {
     board, readTicket, initTicket, loadSquads, resolveWorkspace, resolveAssumption,
     squadsFor: (ws) => loadSquads(join(ws, 'squads')),
     readLessons: (ws) => readLessonsIndex(ws),
+    // WI-2026-0014 injection points (8): projects registry + workspace copy + preview lifecycle
+    listProjects, saveProject, deleteProject, readProject,
+    prepareWorkspace, previewStart, previewStop, previewStatus,
     defaultWorkspace: () => ctx?.get?.('workingDirectory')?.cwd || process.cwd(),
     listWorkspaces: () => {
       const list = ctx?.get?.('workspaceRegistry')?.list?.() || []
@@ -84,6 +91,56 @@ export async function handle(request, deps) {
     const id = query?.get('id')
     if (!workspace || !id) return BAD('workspace and id required')
     return r(200, await deps.readTicket(deps.resolveWorkspace(workspace), id))
+  }
+
+  /* ───────────────────────── WI-2026-0014: projects / preview / workspace ───────────────────────── */
+
+  if (method === 'GET' && sub === '/projects') {
+    const workspace = query?.get('workspace')
+    if (!workspace) return BAD('workspace required')
+    const wsx = deps.resolveWorkspace(workspace)
+    return r(200, { workspace: wsx, projects: await deps.listProjects(wsx) })
+  }
+
+  if (method === 'POST' && sub === '/projects') {
+    const b = body || {}
+    if (!b.workspace || !b.project) return BAD('workspace, project required')
+    const wsx = deps.resolveWorkspace(b.workspace)
+    const project = await validateProject(wsx, b.project) // save-time validation → store errors surface as 400
+    if (b.dryRun === true) return r(200, { ok: true, project, warnings: project.warnings }) // A-3: board 校验按钮
+    return r(200, await deps.saveProject(wsx, project))
+  }
+
+  if (method === 'DELETE' && sub === '/projects') {
+    const workspace = query?.get('workspace')
+    const id = query?.get('id')
+    if (!workspace || !id) return BAD('workspace and id required')
+    const wsx = deps.resolveWorkspace(workspace)
+    return r(200, await deps.deleteProject(wsx, id))
+  }
+
+  if (method === 'POST' && sub === '/preview') {
+    const b = body || {}
+    if (!b.workspace || !b.id || !b.action) return BAD('workspace, id, action required')
+    const wsx = deps.resolveWorkspace(b.workspace)
+    if (b.action === 'start') return r(200, await deps.previewStart(wsx, b.id, b.options || {}))
+    if (b.action === 'stop') return r(200, await deps.previewStop(wsx, b.id))
+    return BAD(`ERR_BAD_ACTION: action 不合法：${b.action}（可用：start / stop）`)
+  }
+
+  if (method === 'GET' && sub === '/preview') {
+    const workspace = query?.get('workspace')
+    const id = query?.get('id')
+    if (!workspace || !id) return BAD('workspace and id required')
+    const wsx = deps.resolveWorkspace(workspace)
+    return r(200, await deps.previewStatus(wsx, id))
+  }
+
+  if (method === 'POST' && sub === '/workspace') {
+    const b = body || {}
+    if (!b.workspace || !b.id) return BAD('workspace, id required')
+    const wsx = deps.resolveWorkspace(b.workspace)
+    return r(200, await deps.prepareWorkspace(wsx, b.id, { project: b.project, force: b.options?.force }))
   }
 
   return { code: 404, body: { error: 'not found' } }

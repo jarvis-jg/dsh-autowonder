@@ -9,7 +9,7 @@ import {
   initTicket, transition, handoff, board, loadSquads, resolveWorkspace, lossless,
 } from './lib/ticket-store.js'
 import { verify } from './lib/verifier.js'
-import { prepareWorkspace, previewStart, previewStop, previewStatus } from './lib/project-store.js'
+import { prepareWorkspace, previewStart, previewStop, previewStatus, readProject } from './lib/project-store.js'
 import { startSelfReload } from './lib/self-reload.js'
 import { defaultDeps, handleSafe } from './lib/routes.js'
 import { onTicketChanged, recordRuleGaps, listRuleGaps } from './lib/ticket-store.js'
@@ -126,6 +126,12 @@ export function apply(ctx, config) {
     output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
     async execute(args, exec) {
       const workspace = ws(ctx, args, exec)
+      // WI-2026-0014: creating with a project fills repo from the registry (ERR_UNKNOWN_PROJECT if dangling).
+      if (!args.repo && args.project) {
+        const project = await readProject(workspace, String(args.project))
+        if (!project) throw new Error(`ERR_UNKNOWN_PROJECT: 项目不存在：${args.project}（先在项目页注册）`)
+        args = { ...args, repo: project.repo }
+      }
       const squads = await squadsFor(workspace)
       return lj(initTicket)(workspace, squads, args)
     },
