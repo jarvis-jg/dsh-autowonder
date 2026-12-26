@@ -207,3 +207,18 @@ test('m3 start with a stale pid file does not reuse: a fresh instance spawns and
     await cleanup()
   }
 })
+
+test('m4 concurrent starts are serialized per ticket: exactly one spawns, the other reuses it', async () => {
+  const { ws, logFile, cleanup } = await world()
+  let winner
+  try {
+    const [a, b] = await Promise.all([previewStart(ws, ID), previewStart(ws, ID)])
+    winner = a.reused ? b : a // the instance that actually spawned
+    const reuser = a.reused ? a : b
+    assert.equal(reuser.reused, true, 'the second start reuses the instance the first one spawned')
+    assert.equal(reuser.pid, winner.pid, 'both callers point at the one real instance')
+    const seps = (await readFile(logFile, 'utf8')).match(/=== start /g) || []
+    assert.equal(seps.length, 1, `only one spawn separator in the server log, got ${seps.length}`)
+    assert.equal((await previewStatus(ws, ID)).running, true)
+  } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
+})

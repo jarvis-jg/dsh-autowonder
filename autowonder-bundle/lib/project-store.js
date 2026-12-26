@@ -416,7 +416,16 @@ export async function probeHealthUntil(health, url, cwd, readyTimeout) {
  * the whole process group (m2): a dead leader with surviving members (e.g. `a & b` start commands)
  * still counts as running instead of double-starting; previewStop fells such a group as usual.
  */
-export async function previewStart(ws, ticketId, { port: portOpt, readyTimeout: rtOpt, deps } = {}) {
+/**
+ * Start the ticket's preview server, serialized per ticket (m4, WI-2026-0015): concurrent starts
+ * queue on an in-process lock (the ticket-store withLock promise chain) so exactly one of them
+ * spawns — the loser observes the fresh pid file and reuses instead of double-starting.
+ */
+export async function previewStart(ws, ticketId, opts = {}) {
+  return withLock(`preview:${ws}:${ticketId}`, () => previewStartOnce(ws, ticketId, opts))
+}
+
+async function previewStartOnce(ws, ticketId, { port: portOpt, readyTimeout: rtOpt, deps } = {}) {
   const dir = ticketDir(ws, ticketId)
   const t = await readTicket(ws, ticketId)
   if (!t) throw new Error(`ERR_UNKNOWN_TICKET: 工单不存在：${ticketId}（先用 ticket_board 看可用工单）`)
