@@ -134,10 +134,14 @@ export function apply(ctx, config) {
       branch: { type: 'string', description: '工作分支；省略为 wi/<id>' },
       deploy_target: { type: 'string', description: '部署目标；空 = 不部署' },
       body: { type: 'string', description: 'TICKET.md 正文（Markdown）：背景 / 目标 / 范围 / 验收标准 / 约束' },
+      // WI-2026-0026（0025 R-1 收口）: store 层（initTicket）已支持 judgement / reset reason，
+      // 在此补 schema 声明，否则 additionalProperties:false 会在 DSH 工具调用层拒收这两参。
+      judgement: { type: 'string', description: '可选。需求特性判定表（markdown）：五行维度表+判定结论+置信+推翻约定——模板见调度员 SKILL「intake 必填判定表」段' },
       currentState: { type: 'string', description: '现状确认（intake 第零步）：exists | absent | partial（会写进 TICKET.md 的「## 现状确认」）' },
       outOfScope: { type: 'array', items: { type: 'string' }, description: '不做清单（out_of_scope），每条附一句理由；写成「## 不做清单」' },
       decisions: { type: 'array', items: { type: 'string' }, description: '待决策（decisions）清单，写成「## 待决策」' },
       reset: { type: 'boolean', description: 'true = 重置已存在的工单从头重跑' },
+      reason: { type: 'string', description: '可选。仅 reset:true 时用：重置归因（格式「错在①~⑤：<说明>」）' },
       note: { type: 'string', description: 'LOG 里记一行的话（可选）' },
     },
     output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
