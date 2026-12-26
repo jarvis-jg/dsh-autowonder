@@ -62,9 +62,11 @@
 对同一个代码仓库反复开票时，先用「项目」把仓库与预览命令登记一次，之后每张工单获得**独立工作副本**，互不踩踏：
 
 1. **注册项目**：看板「项目」页签 → 新建项目：仓库路径（本地绝对路径或远程 URL）、生产分支（默认 `main`）、预览四件套命令（install / build / test / start / health，空 = 跳过）。点「校验」只验证不落盘。`start` 从环境变量 `AW_PORT` / `PORT` 读端口（0 = 自动分配空闲端口）；`health` 填 `http://127.0.0.1:{port}/health` 这样的 URL 或任意 exit 0 即就绪的命令。
+   - **端口栏严格校验（n2）**：留空 = 自动（按 0 提交）；其余必须是 0–65535 的整数字符串——非法输入红字提示且「校验 / 创建」按钮禁用，前端不静默纠正（与后端 `ERR_BAD_PREVIEW_CONFIG` 的严格语义一致）。
+   - **四件套示例（Node 项目）**：`install` = `npm ci` · `build` = `npm run build` · `test` = `node --test` · `start` = `node server.js`。`test` 写裸 `node --test`（默认测试发现）；**不要在其后跟目录/路径参数**——node v24 会把该路径按文件入口解析而启动失败（qa-report n4 附注）。
 2. **开票选项目**：新建工单时从项目下拉选择，repo 自动带出（仍可手改）；frontmatter 记 `project`，分支默认 `aw/<id>`。
 3. **prepare**：对调度员说（或工具直调）`ticket_workspace`（action=prepare）→ 幂等 clone 到 `tickets/<id>/code/`，分支 `aw/<id>` 基于生产分支 HEAD，frontmatter 记 `project` / `base_commit` / `code_root`。重复 prepare 返回 `reused:true` 且不碰未提交改动；无效的 code/ 需 `force:true` 才重建（防误删）。本地 clone 遇源/目标不同卷（EXDEV，硬链接失败）时自动回退普通 clone 重试一次，结果带 `crossVolumeFallback:true` 并有日志。
-4. **实现与验证**：岗位改动一律发生在 `tickets/<id>/code/` 内（V15 纪律）。verify 在 `releasing` 步自动跑 `base_fresh`（基点落后生产分支 → warning）与 `preview_gate`（四件套逐项全绿才过）。**stop 前置条件 `!reused`**：verify 自己 start 的预览无论成败 finally 必停；实例已在运行（用户/看板先起的，`reused:true`）时 gate 独立探测健康（URL fetch 2xx / 命令 exit 0，deadline 为 `readyTimeout`，不依赖 start 返回的 `healthy` 字段）且**不 stop**——预览是用户资产。证据落 `evidence/preview-gate.json`（`stop` 字段记录该语义）与 `preview-*.log`。
+4. **实现与验证**：岗位改动一律发生在 `tickets/<id>/code/` 内（V15 纪律）。verify 在 `releasing` 步自动跑 `base_fresh`（基点落后生产分支 → warning）与 `preview_gate`（四件套逐项全绿才过）。**stop 前置条件 `!reused`**：verify 自己 start 的预览无论成败 finally 必停；实例已在运行（用户/看板先起的，`reused:true`）时 gate 独立探测健康（URL fetch 2xx / 命令 exit 0，不依赖 start 返回的 `healthy` 字段）且**不 stop**——预览是用户资产。**探测 deadline 语义（WI-2026-0014 方案 b 后）**：`readyTimeout` 缺省或 0 → gate 按缺省 30s 独立探测（不再理解为「0 = 跳过探测」）；显式 >0 → 以 `min(值, 180s)` 为上界钳制。证据落 `evidence/preview-gate.json`（`stop` 字段记录该语义）与 `preview-*.log`。
 5. **发布边界**：平台不自动 merge 生产分支、不打 tag；releasing 棒的语义 = 预览验证 + 交付报告（分支、base..head、预览 URL、日志指针），合并由你接管。
 
 无 `project` 字段的旧工单一切行为不变（回归测试锁定序列化逐字节一致）。

@@ -50,7 +50,7 @@ window.__ModuleLoader__.load({
       'proj.confirmDelete': '确定删除项目 {id} ？已引用它的工单会悬空（不影响工单文件本身）',
       'proj.id': '项目 ID', 'proj.name': '显示名', 'proj.repo': '仓库（本地绝对路径 / http(s):// / ssh:// / git@）', 'proj.branch': '生产分支',
       'proj.port': '预览端口（0=自动）', 'proj.install': 'install 命令', 'proj.build': 'build 命令', 'proj.test': 'test 命令', 'proj.start': 'start 命令', 'proj.health': 'health（URL 或命令）',
-      'proj.validate': '校验', 'proj.validated': '校验通过', 'proj.empty': '还没有项目。点「新建项目」注册仓库：路径、生产分支与预览四件套。', 'proj.remoteUnverified': '远程仓库：注册不校验，prepare 时验证',
+      'proj.portInvalid': '端口须为 0–65535 的整数，留空 = 自动', 'proj.validate': '校验', 'proj.validated': '校验通过', 'proj.empty': '还没有项目。点「新建项目」注册仓库：路径、生产分支与预览四件套。', 'proj.remoteUnverified': '远程仓库：注册不校验，prepare 时验证',
       'new.project': '项目', 'new.projectManual': '手动填仓库（不用项目）',
       'detail.project': '项目', 'detail.codeRoot': '工作副本', 'detail.preview': '预览',
       'detail.previewRunning': '运行中 :{port}', 'detail.previewStopped': '未运行', 'detail.previewUrl': '预览地址',
@@ -85,7 +85,7 @@ window.__ModuleLoader__.load({
       'proj.confirmDelete': 'Delete project {id}? Tickets referencing it will dangle (ticket files unaffected)',
       'proj.id': 'Project ID', 'proj.name': 'Name', 'proj.repo': 'Repo (absolute path / http(s):// / ssh:// / git@)', 'proj.branch': 'Production branch',
       'proj.port': 'Preview port (0 = auto)', 'proj.install': 'install command', 'proj.build': 'build command', 'proj.test': 'test command', 'proj.start': 'start command', 'proj.health': 'health (URL or command)',
-      'proj.validate': 'Validate', 'proj.validated': 'Validation passed', 'proj.empty': 'No projects yet. Use "New project" to register a repo: path, production branch and preview commands.', 'proj.remoteUnverified': 'Remote repo is validated at prepare time',
+      'proj.portInvalid': 'Port must be an integer 0–65535; blank = auto', 'proj.validate': 'Validate', 'proj.validated': 'Validation passed', 'proj.empty': 'No projects yet. Use "New project" to register a repo: path, production branch and preview commands.', 'proj.remoteUnverified': 'Remote repo is validated at prepare time',
       'new.project': 'Project', 'new.projectManual': 'Manual repo (no project)',
       'detail.project': 'Project', 'detail.codeRoot': 'Working copy', 'detail.preview': 'Preview',
       'detail.previewRunning': 'running :{port}', 'detail.previewStopped': 'not running', 'detail.previewUrl': 'Preview URL',
@@ -167,10 +167,22 @@ window.__ModuleLoader__.load({
 .aw-field{display:flex;flex-direction:column;gap:4px;font-size:12px}.aw-field label{color:var(--text-3,#6b7280)}
 .aw-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
 .aw-hint{font-size:11px;color:var(--text-3,#6b7280)}
+.aw-err{font-size:11px;color:#e5484d}
 .aw-warn{font-size:12px;color:#b7791f;background:rgba(183,121,31,.08);border:1px solid rgba(183,121,31,.3);border-radius:6px;padding:6px 10px}
 `
 
     function fmtMinutes(m) { if (m == null) return '—'; if (m < 60) return `${m} min`; return `${Math.floor(m / 60)}h ${m % 60}m` }
+
+    /** n2 (WI-2026-0016): strict port input — blank = auto (0); otherwise an integer string 0–65535 only.
+     *  No silent coercion (the old `Number(v) || 0` swallowed garbage as 0), mirroring the server's
+     *  strict ERR_BAD_PREVIEW_CONFIG semantics (A-7). */
+    function parsePortInput(v) {
+      const s = String(v ?? '').trim()
+      if (s === '') return { ok: true, port: 0 }
+      if (!/^\d+$/.test(s)) return { ok: false }
+      const n = Number(s)
+      return n >= 0 && n <= 65535 ? { ok: true, port: n } : { ok: false }
+    }
 
     /** Minimal Markdown → React for ticket bodies and ledgers: headings, bold, inline code, lists, tables, hr, links-as-text. */
     function renderMarkdown(src) {
@@ -485,10 +497,13 @@ window.__ModuleLoader__.load({
       useEffect(() => { setForm(null); load() }, [load])
       const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
       const emptyProject = () => ({ id: '', name: '', repo: '', prodBranch: 'main', preview: { port: 0, install: '', build: '', test: '', start: '', health: '' } })
+      // n2: form-state validation — an invalid port shows the red hint and disables both buttons; the submit guard keeps the request path clean (no silent coercion).
+      const portCheck = parsePortInput(form?.preview?.port)
       const submit = async (dryRun) => {
+        if (!portCheck.ok) return
         setBusy(true)
         try {
-          const project = { id: form.id?.trim(), name: form.name?.trim(), repo: form.repo?.trim(), prodBranch: form.prodBranch?.trim() || 'main', preview: { port: Number(form.preview?.port ?? 0) || 0, install: form.preview?.install || '', build: form.preview?.build || '', test: form.preview?.test || '', start: form.preview?.start || '', health: form.preview?.health || '' } }
+          const project = { id: form.id?.trim(), name: form.name?.trim(), repo: form.repo?.trim(), prodBranch: form.prodBranch?.trim() || 'main', preview: { port: portCheck.port, install: form.preview?.install || '', build: form.preview?.build || '', test: form.preview?.test || '', start: form.preview?.start || '', health: form.preview?.health || '' } }
           if (dryRun) {
             const r = await post('/autowonder/projects', { workspace, project, dryRun: true })
             toast(`${tr('proj.validated')}${(r.warnings || []).length ? ` · ${r.warnings.join('；')}` : ''}`)
@@ -528,7 +543,9 @@ window.__ModuleLoader__.load({
             field(tr('proj.branch'), h('input', { className: 'aw-input', value: form.prodBranch, onChange: set('prodBranch') }))),
           field(tr('proj.repo'), h('input', { className: 'aw-input', value: form.repo, onChange: set('repo'), placeholder: '/abs/path/to/repo' })),
           h('div', { className: 'aw-row' },
-            field(tr('proj.port'), h('input', { className: 'aw-input', value: form.preview.port, onChange: (e) => setForm((f) => ({ ...f, preview: { ...f.preview, port: e.target.value } })) })),
+            field(tr('proj.port'), h(React.Fragment, null,
+              h('input', { className: 'aw-input', value: form.preview.port, onChange: (e) => setForm((f) => ({ ...f, preview: { ...f.preview, port: e.target.value } })) }),
+              !portCheck.ok && h('div', { className: 'aw-err' }, tr('proj.portInvalid')))),
             field(tr('proj.install'), h('input', { className: 'aw-input', value: form.preview.install, onChange: (e) => setForm((f) => ({ ...f, preview: { ...f.preview, install: e.target.value } })) })),
             field(tr('proj.build'), h('input', { className: 'aw-input', value: form.preview.build, onChange: (e) => setForm((f) => ({ ...f, preview: { ...f.preview, build: e.target.value } })) })),
             field(tr('proj.test'), h('input', { className: 'aw-input', value: form.preview.test, onChange: (e) => setForm((f) => ({ ...f, preview: { ...f.preview, test: e.target.value } })) })),
@@ -537,8 +554,8 @@ window.__ModuleLoader__.load({
           h('div', { className: 'aw-hint' }, /^https?:\/\/|git@/.test(form.repo || '') ? tr('proj.remoteUnverified') : ''),
           h('div', { className: 'aw-row', style: { gridTemplateColumns: 'auto auto auto 1fr' } },
             h('button', { type: 'button', className: 'aw-btn', onClick: () => setForm(null) }, tr('detail.cancel')),
-            h('button', { type: 'button', className: 'aw-btn', disabled: busy, onClick: () => submit(true) }, tr('proj.validate')),
-            h('button', { type: 'button', className: 'aw-btn primary', disabled: busy || !form.id || !form.name || !form.repo, onClick: () => submit(false) }, tr('new.create')))))
+            h('button', { type: 'button', className: 'aw-btn', disabled: busy || !portCheck.ok, onClick: () => submit(true) }, tr('proj.validate')),
+            h('button', { type: 'button', className: 'aw-btn primary', disabled: busy || !portCheck.ok || !form.id || !form.name || !form.repo, onClick: () => submit(false) }, tr('new.create')))))
       } else {
         const projects = data.projects || []
         body = projects.length === 0 ? h('div', { className: 'aw-empty' }, tr('proj.empty'))
