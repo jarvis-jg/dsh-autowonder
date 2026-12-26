@@ -11,7 +11,7 @@ import { readFile, mkdir, rm, appendFile, open } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import net from 'node:net'
-import { withLock, atomicWrite, nowLocal, readTicket, serializeFrontmatter } from './ticket-store.js'
+import { withLock, atomicWrite, nowLocal, readTicket, serializeFrontmatter, FM_ORDER } from './ticket-store.js'
 
 /* ───────────────────────── shared helpers ───────────────────────── */
 
@@ -163,15 +163,6 @@ export async function deleteProject(ws, id) {
 
 /* ───────────────────────── per-ticket workspace copy ───────────────────────── */
 
-/**
- * Frontmatter order until ticket-store exports FM_ORDER (lead's C5): ticket-store's flat order
- * with `project`/`code_root` inserted right after `branch` (design §4.2). Old tickets without the
- * two keys serialize byte-for-byte unchanged (serializeFrontmatter skips absent keys).
- */
-const FM_WITH_PROJECT = ['id', 'title', 'type', 'squad', 'size', 'status', 'assignee', 'step', 'priority', 'repo', 'branch',
-  'project', 'code_root', 'base_commit', 'head_commit', 'review_round', 'test_round', 'deploy_target', 'blocked_reason',
-  'blocked_from', 'created', 'updated']
-
 const tail = (s, n = 400) => (String(s || '').length > n ? String(s).slice(-n) : String(s || ''))
 
 /** Compare repo URLs/paths modulo trailing slashes and a trailing .git. */
@@ -257,7 +248,7 @@ export async function prepareWorkspace(ws, ticketId, { project: projectArg, forc
       const cur = await readTicket(ws, ticketId)
       if (!cur) throw new Error(`ERR_UNKNOWN_TICKET: 工单不存在：${ticketId}`)
       const fm = { ...cur.fm, project: projectId, base_commit: base.stdout.trim(), branch, code_root: codeRoot }
-      await atomicWrite(join(dir, 'TICKET.md'), serializeFrontmatter(fm, FM_WITH_PROJECT, cur.body))
+      await atomicWrite(join(dir, 'TICKET.md'), serializeFrontmatter(fm, FM_ORDER, cur.body))
     })
   } catch (e) {
     if (createdHere) await rm(codeRoot, { recursive: true, force: true }).catch(() => {})
