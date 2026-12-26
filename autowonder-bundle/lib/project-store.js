@@ -11,6 +11,7 @@ import { readFile, mkdir, rm, appendFile, open } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import net from 'node:net'
+import { alive, groupAlive, spawnShellArgs, killTree, procStartTime } from './platform.js'
 import { withLock, atomicWrite, nowLocal, readTicket, serializeFrontmatter, FM_ORDER } from './ticket-store.js'
 
 /* ───────────────────────── shared helpers ───────────────────────── */
@@ -301,21 +302,13 @@ const pidFileOf = (ws, ticketId) => join(evidenceDir(ws, ticketId), 'preview.pid
 const logFileOf = (ws, ticketId) => join(evidenceDir(ws, ticketId), 'preview-server.log')
 const isUrlHealth = (h) => /^https?:\/\//.test(String(h || ''))
 
-const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
-const groupAlive = (pid) => { try { process.kill(-pid, 0); return true } catch { return false } }
-
 /**
- * m3 (WI-2026-0015): when did `pid` actually start? `ps -o lstart=` (POSIX-only, DR-1) answers in the
- * local wall clock ("Sat Dec 26 19:51:38 2026"); null when the pid is gone or ps is unavailable.
+ * m3 (WI-2026-0015): when did `pid` actually start? Delegates to lib/platform.js (WI-2026-0019 W3):
+ * posix `ps -o lstart=` (unchanged local wall clock "Sat Dec 26 19:51:38 2026"), win32 PowerShell
+ * Get-Process → ISO string, null whenever unavailable (the check must then ABSTAIN, see W3 note).
  * Injectable via deps.processStart so tests can force a mismatch without a real pid-recycle window.
  */
-function processStart(pid) {
-  return new Promise((res) => {
-    execFile('ps', ['-p', String(pid), '-o', 'lstart='], { timeout: 5000 }, (err, stdout) => {
-      res(err ? null : (String(stdout || '').trim() || null))
-    })
-  })
-}
+const processStart = (pid) => procStartTime(pid)
 
 const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 }
 const START_TIME_TOLERANCE_MS = 3000 // ps lstart has 1s granularity; the record is written at spawn
@@ -328,19 +321,33 @@ function parseLstart(s) {
   return new Date(Number(m[6]), month, Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])).getTime()
 }
 
+/** Parse the win32 PowerShell ISO start time (yyyy-MM-ddTHH:mm:ss±zz:zz) → epoch ms; else null. */
+function parseIsoStart(s) {
+  const t = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(String(s || '').trim()) ? Date.parse(String(s).trim()) : NaN
+  return Number.isFinite(t) ? t : null
+}
+
+/** lstart first (posix), ISO fallback (win32) — each platform's raw shape parses in one place. */
+const parseStart = (s) => parseLstart(s) ?? parseIsoStart(s)
+
+/** m3 abstention note (W3): shown only when the start-time check could not actually run. */
+const START_ABSTAIN_NOTE = 'PID 启动时间检测不可用（该平台无法获取进程启动时间），m3 按弃权处理——不可验证 ≠ 检测通过'
+
 /**
  * Does the live process behind `pid` match the pid file's recorded startedAt? A recycled pid
  * (machine reboot + stale preview.pid) must never be killed or reused as "our" preview. A mismatch
  * beyond the tolerance marks the pid stale; when either side is unverifiable (dead process, legacy
  * pid file without startedAt, ps unavailable) the check abstains and legacy behavior applies.
+ * Returns { match, verified }: `verified:false` marks an abstention — callers disclose it
+ * (检测不可用) and must never report it as a verified match (「不可验证」≠「检测通过」).
  */
 async function pidMatchesStart(pid, startedAt, psStart = processStart) {
   const raw = await psStart(pid)
-  if (!raw || !startedAt) return true
-  const real = parseLstart(raw)
+  if (!raw || !startedAt) return { match: true, verified: false }
+  const real = parseStart(raw)
   const recorded = Date.parse(startedAt)
-  if (real == null || !Number.isFinite(recorded)) return true
-  return Math.abs(real - recorded) <= START_TIME_TOLERANCE_MS
+  if (real == null || !Number.isFinite(recorded)) return { match: true, verified: false }
+  return { match: Math.abs(real - recorded) <= START_TIME_TOLERANCE_MS, verified: true }
 }
 
 async function readPidState(ws, ticketId) {
@@ -370,16 +377,17 @@ function pickFreePort() {
   })
 }
 
-function runSh(cmd, cwd, timeout = 10000) {
+function runSh(cmd, cwd, timeout = 10000, platform = process.platform) {
   return new Promise((res) => {
-    execFile('sh', ['-c', cmd], { cwd, timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const sh = spawnShellArgs(cmd, platform)
+    execFile(sh.file, sh.args, { cwd, timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
       res({ code: err ? (err.code ?? 1) : 0, stdout: String(stdout || ''), stderr: String(stderr || '') })
     })
   })
 }
 
 /** One health probe: URL form → 2xx; command form → exit 0. 3s per-probe timeout (§7.3). */
-async function probeHealth(health, url, cwd) {
+async function probeHealth(health, url, cwd, platform = process.platform) {
   if (isUrlHealth(health)) {
     const ac = new AbortController()
     const timer = setTimeout(() => ac.abort(), 3000)
@@ -388,16 +396,16 @@ async function probeHealth(health, url, cwd) {
       return res.ok
     } catch { return false } finally { clearTimeout(timer) }
   }
-  const r = await runSh(health, cwd, 10000)
+  const r = await runSh(health, cwd, 10000, platform)
   return r.code === 0
 }
 
 /** Poll health every 500 ms until ready, deadline, or early process death. */
-async function waitHealthy(health, url, cwd, pid, readyTimeout) {
+async function waitHealthy(health, url, cwd, pid, readyTimeout, platform = process.platform) {
   const deadline = Date.now() + readyTimeout
   while (Date.now() < deadline) {
     if (!alive(pid)) return { ok: false, dead: true }
-    if (await probeHealth(health, url, cwd)) return { ok: true }
+    if (await probeHealth(health, url, cwd, platform)) return { ok: true }
     await sleep(500)
   }
   return { ok: false }
@@ -408,10 +416,10 @@ async function waitHealthy(health, url, cwd, pid, readyTimeout) {
  * until it succeeds or the deadline passes. Unlike waitHealthy there is no pid dead-check — a reused
  * instance may have a dead leader while surviving group members still serve (m2).
  */
-export async function probeHealthUntil(health, url, cwd, readyTimeout) {
+export async function probeHealthUntil(health, url, cwd, readyTimeout, platform = process.platform) {
   const deadline = Date.now() + (Number(readyTimeout) > 0 ? Number(readyTimeout) : 30000)
   for (;;) {
-    if (await probeHealth(health, url, cwd)) return { ok: true }
+    if (await probeHealth(health, url, cwd, platform)) return { ok: true }
     if (Date.now() >= deadline) return { ok: false }
     await sleep(500)
   }
@@ -420,7 +428,9 @@ export async function probeHealthUntil(health, url, cwd, readyTimeout) {
 /**
  * Start the ticket's preview server (project.preview.start):
  *  - picks a port (explicit → ERR_PORT_IN_USE if occupied; 0 → OS-assigned), injects AW_PORT+PORT (A-4)
- *  - spawns `sh -c <start>` detached so the process becomes a group leader → kill(-pid) fells the tree
+ *  - spawns the platform shell (lib/platform.js W1: posix `sh -c <start>` / win32 `cmd /c <start>`)
+ *    detached so the process becomes a group leader → killTree fells the tree (posix kill(-pid),
+ *    win32 taskkill /T /F)
  *  - appends a `=== start` separator + server output to evidence/preview-server.log (V16)
  *  - writes evidence/preview.pid and polls the health check (URL or command form)
  * An alive pid file short-circuits to `reused:true` (never a second instance, V7). The check covers
@@ -438,6 +448,7 @@ export async function previewStart(ws, ticketId, opts = {}) {
 
 async function previewStartOnce(ws, ticketId, { port: portOpt, readyTimeout: rtOpt, deps } = {}) {
   const dir = ticketDir(ws, ticketId)
+  const platform = deps?.platform ?? process.platform // W1: win32 branches driven by tests via deps.platform
   const t = await readTicket(ws, ticketId)
   if (!t) throw new Error(`ERR_UNKNOWN_TICKET: 工单不存在：${ticketId}（先用 ticket_board 看可用工单）`)
   const projectId = t.fm.project
@@ -453,9 +464,11 @@ async function previewStartOnce(ws, ticketId, { port: portOpt, readyTimeout: rtO
   // Reuse: pid file present and process alive → current state, zero new processes.
   const prev = await readPidState(ws, ticketId)
   if (prev && !prev.corrupt && Number.isInteger(Number(prev.pid)) && (alive(Number(prev.pid)) || groupAlive(Number(prev.pid)))) {
-    if (await pidMatchesStart(Number(prev.pid), prev.startedAt, deps?.processStart)) {
+    const chk = await pidMatchesStart(Number(prev.pid), prev.startedAt, deps?.processStart ?? ((p) => procStartTime(p, { platform })))
+    if (chk.match) {
       const st = { id: ticketId, project: projectId, running: true, reused: true, pid: Number(prev.pid), port: Number(prev.port), startedAt: prev.startedAt, log: 'evidence/preview-server.log' }
       if (isUrlHealth(preview.health)) st.url = String(preview.health).replace(/\{port\}/g, String(st.port))
+      if (!chk.verified) st.detail = START_ABSTAIN_NOTE // W3: reuse proceeds, but the abstention is disclosed
       return st
     }
     // m3: the recorded pid no longer describes our process (recycled by the OS) — never reuse it.
@@ -484,11 +497,14 @@ async function previewStartOnce(ws, ticketId, { port: portOpt, readyTimeout: rtO
   const fh = await open(logPath, 'a')
   let child
   try {
-    // Windows (not implemented/tested this round, DR-1 TODO): spawn with windowsHide:true and kill
-    // via execFile('taskkill', ['/PID', String(pid), '/T', '/F']).
-    child = spawn('sh', ['-c', startCmd], {
+    // W1 (WI-2026-0019): the shell comes from lib/platform.js — posix `sh -c` (unchanged), win32
+    // `cmd /c` (detached still puts the child in its own process group; windowsHide keeps a console
+    // window from flashing). The command itself should be written cross-platform (GUIDE §10).
+    const shell = spawnShellArgs(startCmd, platform)
+    child = (deps?.spawn ?? spawn)(shell.file, shell.args, {
       cwd,
       detached: true, // ★ new process group on POSIX: child.pid is the group leader
+      ...(platform === 'win32' ? { windowsHide: true } : {}), // posix options stay byte-identical
       stdio: ['ignore', fh.fd, fh.fd],
       env: { ...process.env, AW_PORT: String(port), PORT: String(port) },
     })
@@ -507,7 +523,7 @@ async function previewStartOnce(ws, ticketId, { port: portOpt, readyTimeout: rtO
   if (!health) { state.detail = state.detail ? `${state.detail}；未配置 health，未探测健康` : '未配置 health，未探测健康'; return state }
   if (!readyTimeout) { state.detail = state.detail ? `${state.detail}；readyTimeout=0，未探测健康` : 'readyTimeout=0，未探测健康'; return state }
 
-  const r = await waitHealthy(health, state.url, cwd, pid, readyTimeout)
+  const r = await waitHealthy(health, state.url, cwd, pid, readyTimeout, platform)
   if (r.ok) state.healthy = true
   else {
     state.healthy = false
@@ -523,9 +539,13 @@ async function previewStartOnce(ws, ticketId, { port: portOpt, readyTimeout: rtO
  * Kill the preview process tree. POSIX: detached spawn made the pid a group leader, so negative-pid
  * signals hit sh + node + every grandchild. SIGTERM → up to 2 s grace → SIGKILL. Idempotent:
  * no pid file → { stopped:false, reason:'no pid file' }, corrupt file → kept as evidence.
+ * W2 (WI-2026-0019): the kill itself goes through lib/platform.js killTree — posix sequence moved
+ * there verbatim (byte-identical), win32 `taskkill /PID x /T /F` (no signals on Windows, so no
+ * grace period — /T /F is a force tree-kill). `killed` reports 'group' | 'single' | 'taskkill'.
  */
 export async function previewStop(ws, ticketId, { deps } = {}) {
   const dir = ticketDir(ws, ticketId)
+  const platform = deps?.platform ?? process.platform
   const prev = await readPidState(ws, ticketId)
   if (!prev) return { id: ticketId, stopped: false, reason: 'no pid file' }
   if (prev.corrupt || !Number.isInteger(Number(prev.pid))) return { id: ticketId, stopped: false, reason: 'pid file corrupt' }
@@ -535,29 +555,18 @@ export async function previewStop(ws, ticketId, { deps } = {}) {
     await rm(pidFileOf(ws, ticketId), { force: true }).catch(() => {})
     return { id: ticketId, stopped: true, pid, killed: 'already-dead' }
   }
-  if (!(await pidMatchesStart(pid, prev.startedAt, deps?.processStart))) {
+  const chk = await pidMatchesStart(pid, prev.startedAt, deps?.processStart ?? ((p) => procStartTime(p, { platform })))
+  if (!chk.match) {
     // m3: the pid file survived a reboot/pid recycle — killing would hit an unrelated process.
     await rm(pidFileOf(ws, ticketId), { force: true }).catch(() => {})
     return { id: ticketId, stopped: false, pid, reason: 'stale-pid',
       detail: `进程存活但启动时间与 pid 文件记录（${prev.startedAt}）不符——pid 疑似被系统复用，拒绝误杀无关进程，已清 pid 文件（如需清理请人工核对 pid=${pid}）` }
   }
-  let viaSingle = false
-  try { process.kill(-pid, 'SIGTERM') } catch (e) {
-    if (!(e && e.code === 'ESRCH')) {
-      try { process.kill(pid, 'SIGTERM'); viaSingle = true } catch { /* died in between */ }
-    }
-  }
-  const deadline = Date.now() + 2000
-  while (Date.now() < deadline) {
-    if (!alive(pid) && !groupAlive(pid)) break
-    await sleep(100)
-  }
-  if (alive(pid) || groupAlive(pid)) {
-    try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
-    await sleep(200)
-  }
+  const kt = await (deps?.killTree ?? killTree)(pid, { platform })
   await rm(pidFileOf(ws, ticketId), { force: true }).catch(() => {})
-  return { id: ticketId, stopped: true, pid, killed: viaSingle ? 'single' : 'group' }
+  const out = { id: ticketId, stopped: true, pid, killed: kt.via }
+  if (!chk.verified) out.detail = `${START_ABSTAIN_NOTE}；已按 pid 文件记录继续执行停止` // W3: disclosed abstention
+  return out
 }
 
 /** Read-only preview status. Dead process → running:false + stale:true, pid file kept as evidence. */
