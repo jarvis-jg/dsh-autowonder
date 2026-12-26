@@ -24,12 +24,18 @@
 |---|---|
 | mode 字段 | `it`（缺省值——工单 frontmatter 不写 mode 即本模式） |
 | 调度人格 | `dh-aw-dispatcher` |
-| 角色池 | `aw-*` 六岗（dispatcher / pm / dev / reviewer / qa / release）+ 池子全员（并列 preset 均可裁量点名） |
+| 角色池 | `aw-*` 六岗（dispatcher / pm / dev / reviewer / qa / release）+ 前后端双角色（frontend-dev / backend-dev，WI-2026-0039 落地）+ 池子全员（并列 preset 均可裁量点名） |
 | 流水线库 | squads 全部 7 条：standard / fullchain / solo / quickfix / dev-review / greenfield / decision |
 | 产物载体 | ticket（TICKET / HANDOFF / LOG / evidence）+ ADR（decisions/） |
 | 入口 | 看板或会话直呼调度员 |
 
 质量关键路径走预编排小队（状态机 + 审计 + 经验飞轮兜底）；探索 / 轻量 / 一次性任务走池子自由点名（调度员裁量）。
+
+**开发角色三态（2026-12-27 判据①触发，WI-2026-0039 落地）**：
+
+1. **aw-dev 全栈**：服务 S 票与单栈项目——原子变更、上下文连贯，仍是缺省选择；
+2. **frontend-dev + backend-dev 双角色**：服务前后端分离项目的 M/L 票——契约先行（design+plan 产 API 契约文件）、backend/frontend 两票并行、integrate 票端到端联调收口（拆票规则见调度员技能「前后端分离项目拆票规则」段）；
+3. **选用规则 = 拆分判据①**：部署单元前后端分离且需求可按仓库切开 → 双角色；否则全栈。判据②③④（QA 打回信号 / 单票需并行 / dev 上下文超载）任一触发同样切双角色。
 
 ### 模式② 护士主管模式（规划 · mode=`nurse`）
 
@@ -109,9 +115,11 @@
 
 ## 角色决策记录（2026-12-27 需求方质询后定）
 
-**aw-dev = 全栈角色，不拆分**（当前阶段）：单栈代码库（autowonder-bundle 无前后端构建割裂）、今晚 8+ 票 QA 零前端弱信号、上下文连贯性价值。
+**aw-dev = 全栈角色**（保留，继续服务 S 票 / 单栈项目）：单栈代码库（autowonder-bundle 无前后端构建割裂）、今晚 8+ 票 QA 零前端弱信号、上下文连贯性价值。
 
 **拆分触发判据**（任一触发 → 拆 frontend-dev/backend-dev，roleBindings 一行改配置）：
 ①代码库前后端分离成两个部署单元 ②前端交付物反复 QA 打回（视觉/交互质量信号） ③单票需前后端并行开发 ④dev 单票上下文超载。
 
 **已拆出的视觉职责**：prototype 步骤 + ui-designer（0038）——dev 保留"按原型实现"，视觉专业归 ui-designer。
+
+**状态更新（2026-12-27 晚，WI-2026-0039）**：判据①客观触发（需求方生产架构 = 前后端分离两个项目）→ frontend-dev / backend-dev 已落地；选用走模式①「开发角色三态」，拆票走调度员技能「前后端分离项目拆票规则」段。
