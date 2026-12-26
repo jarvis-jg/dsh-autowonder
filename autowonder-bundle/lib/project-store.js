@@ -245,6 +245,7 @@ export async function prepareWorkspace(ws, ticketId, { project: projectArg, forc
   // Steps 4b–5 — fresh clone + branch. Any failure cleans up the directory we just created.
   const createdHere = true
   let exdevFallback = false
+  let exdevReason = ''
   const cleanup = async (stderr) => {
     await rm(codeRoot, { recursive: true, force: true }).catch(() => {})
     throw errPrepare(`${stderr}`)
@@ -255,10 +256,20 @@ export async function prepareWorkspace(ws, ticketId, { project: projectArg, forc
   if (clone.code !== 0 && !isRemoteRepo(repo) && /EXDEV|Invalid cross-device link/i.test(clone.stderr)) {
     // DEF-2: --local hardlinks cannot cross filesystems; fall back to a plain clone (slower, always works).
     exdevFallback = true
+    exdevReason = tail(clone.stderr)
     console.warn(`[prepareWorkspace] 本地 clone 跨设备失败（EXDEV），回退为普通 clone 重试：${repo} → ${codeRoot}`)
     clone = await gr(ws, ['clone', repo, codeRoot], 180000)
   }
-  if (clone.code !== 0) await cleanup(tail(clone.stderr))
+  if (clone.code !== 0) {
+    if (exdevFallback) {
+      // n5 (WI-2026-0015): a failed --local attempt may leave a non-empty half-directory, so the
+      // retry can die with "already exists and is not an empty directory" — report the cross-volume
+      // fallback and the ORIGINAL reason, never the misleading directory symptom.
+      await rm(codeRoot, { recursive: true, force: true }).catch(() => {})
+      throw new Error(`ERR_PREPARE_FAILED: 跨卷 clone 回退也失败：原始原因 ${exdevReason}；回退重试 stderr 尾部：${tail(clone.stderr)}（可安全重试）\n`)
+    }
+    await cleanup(tail(clone.stderr))
+  }
   const base = await gr(codeRoot, ['rev-parse', `origin/${prodBranch}^{commit}`], 30000)
   if (base.code !== 0) await cleanup(`取基点 origin/${prodBranch} 失败：${tail(base.stderr)}`)
   const co = await gr(codeRoot, ['checkout', '-B', branch, base.stdout.trim()], 30000)

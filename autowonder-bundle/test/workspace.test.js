@@ -154,3 +154,27 @@ test('prepare: --local clone EXDEV → plain-clone retry succeeds and is logged 
     } finally { console.warn = origWarn }
   } finally { await cleanup() }
 })
+
+test('n5 EXDEV fallback that still fails reports the real cause (跨卷 clone 回退也失败), never the misleading non-empty-directory symptom', async () => {
+  const { ws, cleanup } = await world()
+  try {
+    // the n5 corner: the failed --local attempt leaves a non-empty half-directory, so the plain
+    // clone retry dies with "already exists and is not an empty directory" — the report must still
+    // lead with the cross-volume fallback and the ORIGINAL EXDEV reason
+    const bothFail = async (cwd, args) => {
+      if (args[0] === 'clone' && args.includes('--local')) {
+        return { code: 128, stdout: '', stderr: 'fatal: unable to create hardlink index.js: Invalid cross-device link' }
+      }
+      return { code: 128, stdout: '', stderr: "fatal: destination path 'code' already exists and is not an empty directory." }
+    }
+    await assert.rejects(
+      () => prepareWorkspace(ws, ID, { project: 'demo', deps: { gitRun: bothFail } }),
+      (e) => {
+        assert.match(e.message, /ERR_PREPARE_FAILED/)
+        assert.match(e.message, /跨卷 clone 回退也失败/, 'message names the fallback failure as the real cause')
+        assert.match(e.message, /Invalid cross-device link/, 'the original EXDEV reason is preserved verbatim')
+        return true
+      })
+    assert.equal(existsSync(join(ws, 'tickets', ID, 'code')), false, 'cleanup still removes the half-way copy (V4)')
+  } finally { await cleanup() }
+})
