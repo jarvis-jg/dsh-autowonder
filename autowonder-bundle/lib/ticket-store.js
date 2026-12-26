@@ -780,13 +780,44 @@ export function titleScopeWarnings(title, body) {
 
 /* ───────────────────────── lessons index ───────────────────────── */
 
-/** Parse "- **K-n title**：body" / "- **P-n title**：body" bullets from a lessons.md. */
+/** Parse a per-lesson tags attribute line — `<!-- tags: dev, qa -->` → ['dev','qa']; no attr → null. */
+const parseTagsAttr = (line) => {
+  const m = String(line || '').match(/^\s*<!--\s*tags:\s*(.*?)\s*-->\s*$/)
+  if (!m) return null
+  return [...new Set(m[1].split(/[,，;；\s]+/).map((t) => t.trim().toLowerCase()).filter(Boolean))]
+}
+
+/** Tags for a title's 「（role）」 markers — single 「（dev）」 and 「+」 compounds 「（dev + qa）」;
+ *  non-role tokens (「跨岗位」「高」「owner」…) are dropped. WI-2026-0035. */
+export function tagsFromTitle(title) {
+  const known = Object.keys(SKILL_FOR_ROLE)
+  const out = []
+  for (const g of String(title || '').matchAll(/（([^）]*)）/g)) {
+    for (const tok of g[1].split('+').map((t) => t.trim().toLowerCase())) {
+      if (known.includes(tok) && !out.includes(tok)) out.push(tok)
+    }
+  }
+  return out
+}
+
+/** Canonical tags attribute line under a lesson bullet (WI-2026-0035; empty list → `<!-- tags: -->`). */
+const tagsAttrLine = (tags) => `  <!-- tags:${tags.length ? ` ${tags.join(', ')}` : ''} -->`
+
+/**
+ * Parse "- **K-n title**：body" / "- **P-n title**：body" bullets from a lessons.md. An optional
+ * `  <!-- tags: … -->` attribute line right below a bullet is parsed into `tags`; without one, tags
+ * are derived from the title's 「（role）」 marker. The title is kept verbatim (WI-2026-0035).
+ */
 export function extractLessons(text) {
   const out = []
-  const re = /^\s*-\s*\*\*((?:K|P)-\d+)\s*([^*]*?)\*\*\s*[：:]\s*(.*)$/gm
+  // NOTE: `^\s*` can swallow blank lines before the bullet, so the tags attribute is captured as a
+  // named group — do NOT locate it by splitting m[0] on newlines.
+  const re = /^\s*-\s*\*\*((?:K|P)-\d+)\s*([^*]*?)\*\*\s*[：:]\s*(.*)(?:\n(?<attr>[ \t]*<!--\s*tags:.*?-->))?[ \t]*$/gm
   let m
   while ((m = re.exec(String(text || '')))) {
-    out.push({ id: m[1].toUpperCase(), title: m[2].trim().slice(0, 120), body: m[3].replace(/\s+/g, ' ').trim().slice(0, 400) })
+    const explicit = m.groups?.attr ? parseTagsAttr(m.groups.attr) : null
+    const title = m[2].trim().slice(0, 120)
+    out.push({ id: m[1].toUpperCase(), title, body: m[3].replace(/\s+/g, ' ').trim().slice(0, 400), tags: explicit !== null ? explicit : tagsFromTitle(title) })
   }
   return out
 }
@@ -806,13 +837,52 @@ export async function indexLessons(ws, id) {
   const begin = `<!-- ${id}:begin -->`, end = `<!-- ${id}:end -->`
   const stripped = cur.replace(new RegExp(`\\n*${escapeRe(begin)}[\\s\\S]*?${escapeRe(end)}\\n*`, 'g'), '\n')
   const block = [begin, `## ${id} — ${t.fm.title || ''}`, '', `squad=${t.fm.squad} size=${t.fm.size || '?'} repo=${t.fm.repo || '?'}`, '',
-    ...items.map((it) => `- **${it.id} ${it.title}**：${it.body}`), '', end, ''].join('\n')
+    // WI-2026-0035: every indexed lesson carries a tags attribute (explicit → derived from title marker).
+    // The attribute lives on its own line under the bullet — never inline, or it pollutes the body.
+    ...items.map((it) => {
+      const tags = Array.isArray(it.tags) && it.tags.length ? it.tags : tagsFromTitle(it.title)
+      return `- **${it.id} ${it.title}**：${it.body}\n` + tagsAttrLine(tags)
+    }), '', end, ''].join('\n')
   await atomicWrite(file, stripped.replace(/\s+$/, '') + '\n\n' + block)
   return { indexed: items.length, file }
 }
 
-/** Lessons from past tickets whose block header (squad / repo) or text mentions any of the keywords. */
 const RESOLVED_FILE = (ws) => join(ticketsDir(ws), '_lessons', 'resolved.json')
+
+/**
+ * WI-2026-0035 — one-time migration (idempotent): give every lesson bullet in _lessons/index.md a
+ * canonical `<!-- tags: … -->` attribute derived from its title's 「（role）」 marker (an existing
+ * attribute line is normalized). Before the first write the file is backed up to
+ * index.md.bak-YYYYMMDD so the migration is reversible; a second run changes nothing and writes
+ * no second backup.
+ */
+export async function migrateLessonTags(ws) {
+  const file = LESSONS_FILE(ws)
+  if (!existsSync(file)) return { total: 0, tagged: 0, empty: 0, changed: 0, backup: null }
+  const text = await readFile(file, 'utf8')
+  const lines = text.split('\n')
+  const TAGS_LINE = /^\s*<!--\s*tags:.*-->\s*$/
+  let total = 0, tagged = 0, empty = 0
+  const out = []
+  for (let i = 0; i < lines.length;) {
+    const b = lines[i].match(/^\s*-\s*\*\*((?:K|P)-\d+)\s*([^*]*?)\*\*\s*[：:]/)
+    if (!b) { out.push(lines[i]); i += 1; continue }
+    const bulletAt = i
+    total += 1
+    let existing = null
+    if (bulletAt + 1 < lines.length && TAGS_LINE.test(lines[bulletAt + 1])) { existing = parseTagsAttr(lines[bulletAt + 1]); i = bulletAt + 2 }
+    else { i = bulletAt + 1 }
+    const tags = existing !== null ? existing : tagsFromTitle(b[2].trim().slice(0, 120))
+    if (tags.length) tagged += 1; else empty += 1
+    out.push(lines[bulletAt], tagsAttrLine(tags))
+  }
+  const next = out.join('\n')
+  if (next === text) return { total, tagged, empty, changed: 0, backup: null }
+  const backupPath = join(file, '..', `index.md.bak-${nowLocal().slice(0, 10).replace(/-/g, '')}`)
+  await copyFile(file, backupPath)
+  await atomicWrite(file, next)
+  return { total, tagged, empty, changed: 1, backup: backupPath }
+}
 
 /**
  * Lessons marked resolved: `{ "P-5@WI-2026-0003": { "by": "lead", "note": "...", "at": "..." } }`.
@@ -848,9 +918,10 @@ export async function relevantLessons(ws, { squad, type, repo, roles }, limit = 
     { k: String(squad || '').toLowerCase(), w: 2, scope: 'all' },
     { k: String(type || '').toLowerCase(), w: 3, scope: 'title' },
     { k: repo ? basename(repo).toLowerCase() : '', w: 1, scope: 'all' },
-    // lessons carry a role marker in the title — e.g. "（dispatcher）…", "（dev）…" — weight against squad.roles.
-    ...(Array.isArray(roles) ? roles : []).map((r) => ({ k: `（${String(r).toLowerCase()}）`, w: 2, scope: 'title' })),
   ].filter((x) => x.k)
+  // WI-2026-0035: role weighting reads structured tags (fallback: the legacy title marker keeps
+  // unmigrated entries matching) instead of scanning the title for 「（role）」 substrings.
+  const queryRoles = (Array.isArray(roles) ? roles : []).map((r) => String(r).toLowerCase())
   const isResolved = (it, from) => resolved[`${it.id}@${from}`] !== undefined || resolved[it.id] !== undefined
   const seenTitle = new Map()
   const parts = text.split(/<!-- (WI-[^:]+):begin -->/).slice(1)
@@ -863,6 +934,7 @@ export async function relevantLessons(ws, { squad, type, repo, roles }, limit = 
       const hayAll = `${header} ${it.title} ${it.body}`.toLowerCase()
       const hayTitle = it.title.toLowerCase()
       const score = kws.reduce((s, { k, w, scope }) => s + ((scope === 'title' ? hayTitle : hayAll).includes(k) ? w : 0), 0)
+        + (lessonRolesOf(it).some((r) => queryRoles.includes(r)) ? 2 : 0)
       if (score === 0) continue
       // Later blocks are newer tickets; same title → keep the newer.
       seenTitle.set(it.title.toLowerCase(), { ...it, from, score })
@@ -882,6 +954,16 @@ const ROLE_OF_TITLE = /（([a-z]+)）/i
 const digitalHumansDir = () => (process.env.HOME ? join(process.env.HOME, '.dsh', 'digital-humans') : null)
 const SKILL_FOR_ROLE = { dispatcher: 'aw-dispatcher', pm: 'aw-pm', dev: 'aw-dev', reviewer: 'aw-reviewer', qa: 'aw-qa', release: 'aw-release' }
 const normTitle = (t) => String(t).toLowerCase().replace(/（[^）]*）/g, '').replace(/\s+/g, ' ').trim()
+
+/** Roles a lesson counts for: structured tags when present, else the legacy title marker
+ *  (WI-2026-0035 — the fallback replicates the old ROLE_OF_TITLE semantics so unmigrated entries
+ *  keep matching during the gradual rollout). */
+const lessonRolesOf = (it) => {
+  const tags = Array.isArray(it?.tags) ? it.tags.map((r) => String(r).toLowerCase()).filter(Boolean) : []
+  if (tags.length) return [...new Set(tags)]
+  const m = String(it?.title || '').match(ROLE_OF_TITLE)
+  return m ? [m[1].toLowerCase()] : []
+}
 
 export async function promoteRecurringLessons(ws, currentId) {
   const DIGITAL_HUMANS_DIR = digitalHumansDir()
@@ -909,8 +991,7 @@ export async function promoteRecurringLessons(ws, currentId) {
   }
   const promoted = []
   for (const { key, from, it } of recurrences) {
-    const roleMatch = it.title.match(ROLE_OF_TITLE)
-    const roles = roleMatch ? [roleMatch[1].toLowerCase()] : []
+    const roles = lessonRolesOf(it) // structured tags; legacy title marker as fallback (WI-2026-0035)
     const skillDirs = roles.length ? roles : Object.keys(SKILL_FOR_ROLE)
     for (const role of skillDirs) {
       const dh = SKILL_FOR_ROLE[role]
@@ -932,7 +1013,9 @@ export async function promoteRecurringLessons(ws, currentId) {
           skill = skill.replace(/---\s*$/, `$&\n\n## 常见坑速查（来自 lessons）\n${line}\n`)
         }
         await (await import('node:fs/promises')).writeFile(fp, skill, 'utf8')
-        promoted.push({ lesson: `${it.id}@${from}`, skill: `${dh}/${f.replace('.SKILL.md', '')}` })
+        // WI-2026-0035 fix: this used an undefined `f` — every real promotion crashed at this push
+        // (the file was already written, but the promoted list was lost via transition's catch).
+        promoted.push({ lesson: `${it.id}@${from}`, skill: `${dh}/${sub.replace('.SKILL.md', '')}` })
       }
     }
   }
