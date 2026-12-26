@@ -1,0 +1,6 @@
+- insert:
+    - id: ticket-usage
+      name: '@local/dsh-ticket-usage'
+      config:
+        workspacePath: /Volumes/samsung-9100-pro/developer/ai/dsh-workspace
+        stateDir: !!js dshHomePath('ticket-usage')

@@ -107,6 +107,29 @@
 | ✅ 11.3 | close 路径联动：done 时 indexLessons → promoteRecurringLessons → `ruleGapsOpen` 计数随 transition/handoff 返回 | |
 | ⬜ 11.4 | ruleGaps 的看板 UI（罗列未分流缺口）——后端已就绪，纯前端 | |
 | ⬜ 11.5 | lesson 结构化标签（frontmatter tags）替代 title 岗位标记——更稳但需迁移 133 条 | |
+
+## Phase 12 — 项目化工作空间（用户需求立项 2026-12-26）
+
+用户原始想法 + 16 条漏洞审视（V1–V16）+ 方案：`PROJECT-WORKSPACE-DESIGN.md`。承载工单 **WI-2026-0014**（standard / L）。
+基建：dsh-workspace 完成 git init，基线 commit `580abb0`（.gitignore 排除 tickets/、playground/、outputs/、digital-humans/、node_modules、wps-mcp-bundle/.venv）。
+
+| # | 项 | 状态 |
+|---|---|---|
+| ✅ 12.0 | 设计审视：16 条漏洞（并行共享 checkout、凭据、幂等、端口冲突、硬编码 main、越权自动化边界…）+ 方案文档 | PROJECT-WORKSPACE-DESIGN.md |
+| ✅ 12.1 | 基建：dsh-workspace git init + .gitignore + 基线 commit | 580abb0 |
+| ✅ 12.2 | 项目注册表 projects.json（repo/prodBranch/预览四件套）CRUD + 校验 | WI-0014（a96fcf0） |
+| ✅ 12.3 | 每工单独立 clone：prepare 幂等 → `tickets/<id>/code/`，分支 `aw/<id>` 基于生产分支 HEAD；EXDEV 跨卷自动降级普通 clone | WI-0014（40a46c7 + 82e6a35） |
+| ✅ 12.4 | 预览环境生命周期：start/stop/status（detached 进程组 + kill(-pid) 杀树、PID/日志落 evidence/、AW_PORT+PORT 双注入、health URL/命令双形态、stop 幂等、组探活防双起） | WI-0014（3f8bf4c + 82e6a35） |
+| ✅ 12.5 | verify 扩展：preview_gate（四件套全绿；复用实例独立探测、health 与 start 返回解耦）+ base_fresh；prodBranch 替代硬编码 main；stop 前置条件 `!reused`（复用预览=用户资产不杀） | WI-0014（f166658 + 82e6a35；QA 抓出 DEF-1 major 后返工） |
+| ✅ 12.6 | releasing 新语义：预览验证 + 交付报告（evidence/release-report.md 含接管命令）；artifact_gate/tag_points 显式 skip——平台不自动 merge 生产分支、不打 tag（V10 用户接管边界） | WI-0014 done |
+| ✅ 12.7 | 看板「项目」页签（增删改查+校验按钮）+ 新建工单项目下拉自动带出 repo/prodBranch + 卡片/详情 project/分支/预览字段 | WI-0014（ce9fd91） |
+| ✅ 12.8 | 工具 ticket_workspace（prepare/start/stop/status）+ HTTP 路由（/projects /preview /workspace 六分支 + 8 注入点） | WI-0014（e39d7e2 + f2ad3d0） |
+| ✅ 12.9 | E2E：fixture 仓库 → 注册项目 → 开票 → prepare → preview_gate 全绿 → 零残留；字面顺序（start→verify）复测 29/29 | WI-0014（d4172bc + qa-report-r2） |
+| ✅ 12.10 | 流程记录：QA 打回 DEF-1 major → 返工 → 复核（突变三发三抓出）→ 复测 PASS——流水线两轮闭环首例 | 82e6a35，11 commits |
+| ✅ 12.11 | 飞轮沉淀：6 条 K 入库（经验库 133→139）；2 条 ruleGaps 挂账（异构互验无 per-role 模型配置 / 配置上界应收敛 validateProject）待分流 | lessons.md |
+
+**遗留（全部 minor 不阻塞）**：R-1 preview-gate.json 轮次后缀；R-2 收窄 m3/m4（pid 复用窗口/并发 start 锁）；R-3 gate 探测 deadline 无上界；R-4 n2 前端端口静默纠正；n4 GUIDE 示例；DR-8 进程内写锁；D-1 看板真机渲染点检（移交用户接管 §7d）。
+
 ## 原则
 
 - **owner 直接操作仅限 docs**（README / 公约 / ROADMAP），且**不打 tag**——tag 只能由 release 岗经工单流程打。Phase 4.5 曾误打 v0.6.1，已删。
