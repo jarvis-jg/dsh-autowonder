@@ -114,3 +114,22 @@ repo 不动（仍 dsh-autowonder 一个仓），目录分层。收益：服务�
 - 未来若把插件发布到公开市场给第三方装 → 届时按市场条目拆仓（版本线独立），那是治理事件，不是架构事件。
 
 **一句话原则：先把 seam 切对（B 方案），仓库形态到时候只是搬目录的事——seam 错了，拆多少个仓都救不回来。**
+
+
+## 七、多机与 Windows（用户需求 2026-12-26：Mac + Windows 两台机器安装并迭代）
+
+**安装机制实测**：四个插件以 symlink 挂在 `~/.dsh/profiles/desktop/node_modules/@local/` → 指向仓库目录（linked 安装，非拷贝）。所以 **git clone 本仓库 ≈ 安装**：`git pull` 即升级，self-reload 自动生效。
+
+**方案判定：B（monorepo），不做 C。** 两台机器的分发 = 各自 clone 仓库 + 建 symlink；一插件一仓会让 N 台机器 × M 个插件的 clone/版本对账翻倍，纯亏。数字人档案快照（`digital-humans/profiles/`）正好充当第二台机器的安装物。
+
+**关键路径（P0 不是 B，是 Windows 兼容）**——审计出的 POSIX 假设：
+| # | 位置 | Windows 问题 | 修法 |
+|---|---|---|---|
+| W1 | previewStart `spawn('sh',['-c',cmd])` | 无 sh | 平台抽象：win32 → `cmd /c` 或要求预览命令本身跨平台（node 脚本） |
+| W2 | 杀进程组 `process.kill(-pid)` | POSIX-only | DR-1 收口：win32 → `taskkill /PID x /T /F` |
+| W3 | m3 `ps -p x -o lstart=` | 无 ps | win32 → PowerShell `Get-Process` 或降级跳过+warn（stale-pid 检测失败关闭语义要保住） |
+| W4 | verifier `run('sh',...)` 跑测试 / residue 的 `pgrep` | 无 sh/pgrep | 同 W1 平台抽象；pgrep → `tasklist` 降级 |
+| W5 | 文档/示例的 `/tmp`、Unix 命令 | 误导 | GUIDE 加 Windows 专节 |
+
+**执行顺序**：A（半天，铺 deps seam）→ **Windows 兼容票**（M；W1–W4 集中在 project-store/verifier——正好复用 A 的注入缝；验收需要你在 Windows 机器实测）→ B（拆包搬文件）→ 部署文档（GUIDE §安装：clone→symlink→数字人档案恢复→projects.json 每机配置→SSH key）。
+**跨机协作模式**：两台机器各自 clone 仓库做 workspace，各自跑各自工单（tickets/ 天然 gitignored 不跨机），分支 push 到 GitHub 对账——现有 aw/ 工作流直接复用，无需新增同步机制。
