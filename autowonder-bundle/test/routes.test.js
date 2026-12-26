@@ -136,3 +136,90 @@ test('GET /lessons: parses index into tickets + items; filters by q and kind', a
     assert.equal(JSON.stringify(all.body).includes('undefined'), false)
   } finally { await cleanup() }
 })
+
+/* ───────────────────────── WI-2026-0014: projects / preview / workspace ───────────────────────── */
+
+test('GET/POST(含 dryRun)/DELETE /projects: CRUD + validation (WI-0014)', async () => {
+  const { ws, deps, cleanup } = await world()
+  try {
+    assert.equal((await handle({ method: 'GET', path: '/projects' }, deps)).code, 400, 'workspace required')
+    const empty = await handle({ method: 'GET', path: '/projects', query: q({ workspace: ws }) }, deps)
+    assert.equal(empty.code, 200)
+    assert.deepEqual(empty.body.projects, [])
+    assert.equal(empty.body.workspace, ws, 'workspace echoed back resolved')
+
+    // dryRun: validate-only, nothing persisted
+    const dry = await handle({ method: 'POST', path: '/projects', body: { workspace: ws, project: { id: 'demo', name: 'Demo', repo: 'https://example.com/x/y.git', prodBranch: 'main' }, dryRun: true } }, deps)
+    assert.equal(dry.code, 200)
+    assert.equal(dry.body.ok, true)
+    assert.ok(dry.body.warnings.length >= 1, 'remote repo carries a prepare-time warning')
+    assert.deepEqual((await handle({ method: 'GET', path: '/projects', query: q({ workspace: ws }) }, deps)).body.projects, [], 'dryRun does not persist')
+
+    const bad = await handleSafe({ method: 'POST', path: '/projects', body: { workspace: ws, project: { id: 'demo' } } }, deps)
+    assert.equal(bad.code, 400)
+    assert.match(bad.body.error, /ERR_MISSING_FIELD/)
+
+    const saved = await handle({ method: 'POST', path: '/projects', body: { workspace: ws, project: { id: 'demo', name: 'Demo', repo: 'https://example.com/x/y.git', prodBranch: 'main' } } }, deps)
+    assert.equal(saved.code, 200)
+    assert.equal(saved.body.action, 'created')
+    assert.equal(saved.body.total, 1)
+    const listed = await handle({ method: 'GET', path: '/projects', query: q({ workspace: ws }) }, deps)
+    assert.equal(listed.body.projects[0].id, 'demo')
+    const del = await handle({ method: 'DELETE', path: '/projects', query: q({ workspace: ws, id: 'demo' }) }, deps)
+    assert.equal(del.code, 200)
+    assert.equal(del.body.action, 'deleted')
+    assert.equal(del.body.total, 0)
+    const gone = await handleSafe({ method: 'DELETE', path: '/projects', query: q({ workspace: ws, id: 'demo' }) }, deps)
+    assert.equal(gone.code, 400)
+    assert.match(gone.body.error, /ERR_UNKNOWN_PROJECT/)
+    assert.equal(JSON.stringify(saved.body).includes('undefined'), false, 'responses stay lossless')
+  } finally { await cleanup() }
+})
+
+test('POST /preview start|stop + GET /preview status: injected store, lossless passthrough', async () => {
+  const { ws, cleanup } = await world()
+  try {
+    const calls = []
+    const deps = {
+      ...defaultDeps(null),
+      previewStart: async (w, id, o) => { calls.push(['start', w, id, o]); return { id, running: true, pid: 4242, port: 3000 } },
+      previewStop: async (w, id) => { calls.push(['stop', w, id]); return { id, stopped: true, pid: 4242, killed: 'group' } },
+      previewStatus: async (w, id) => { calls.push(['status', w, id]); return { id, running: false } },
+    }
+    const start = await handle({ method: 'POST', path: '/preview', body: { workspace: ws, id: 'WI-2099-0001', action: 'start', options: { port: 0 } } }, deps)
+    assert.equal(start.code, 200)
+    assert.equal(start.body.pid, 4242)
+    assert.deepEqual(calls[0], ['start', ws, 'WI-2099-0001', { port: 0 }], 'options forwarded')
+    const stop = await handle({ method: 'POST', path: '/preview', body: { workspace: ws, id: 'WI-2099-0001', action: 'stop' } }, deps)
+    assert.equal(stop.body.stopped, true)
+    const status = await handle({ method: 'GET', path: '/preview', query: q({ workspace: ws, id: 'WI-2099-0001' }) }, deps)
+    assert.equal(status.body.running, false)
+    assert.equal(JSON.stringify(start.body).includes('undefined'), false)
+    assert.equal((await handle({ method: 'POST', path: '/preview', body: { workspace: ws, id: 'x' } }, deps)).code, 400, 'id+action required')
+  } finally { await cleanup() }
+})
+
+test('POST /workspace: prepares via the injected store; project/force forwarded; no real clone', async () => {
+  const { ws, cleanup } = await world()
+  try {
+    const calls = []
+    const deps = { ...defaultDeps(null), prepareWorkspace: async (w, id, o) => { calls.push([w, id, o]); return { id, reused: false, branch: `aw/${id}` } } }
+    const r = await handle({ method: 'POST', path: '/workspace', body: { workspace: ws, id: 'WI-2099-0001', project: 'demo', options: { force: true } } }, deps)
+    assert.equal(r.code, 200)
+    assert.equal(r.body.branch, 'aw/WI-2099-0001')
+    assert.deepEqual(calls[0], [ws, 'WI-2099-0001', { project: 'demo', force: true }])
+    assert.equal(existsSync(join(ws, 'tickets', 'WI-2099-0001', 'code')), false, 'fake store → no real clone happened')
+    assert.equal((await handle({ method: 'POST', path: '/workspace', body: { workspace: ws } }, deps)).code, 400, 'id required')
+  } finally { await cleanup() }
+})
+
+test('POST /preview with an unknown action → 400 ERR_BAD_ACTION', async () => {
+  const { ws, deps, cleanup } = await world()
+  try {
+    const bad = await handleSafe({ method: 'POST', path: '/preview', body: { workspace: ws, id: 'WI-2099-0001', action: 'reboot' } }, deps)
+    assert.equal(bad.code, 400)
+    assert.match(bad.body.error, /ERR_BAD_ACTION/)
+    assert.equal((await handle({ method: 'GET', path: '/preview' }, deps)).code, 400, 'workspace+id required')
+    assert.equal((await handle({ method: 'DELETE', path: '/preview' }, deps)).code, 404)
+  } finally { await cleanup() }
+})

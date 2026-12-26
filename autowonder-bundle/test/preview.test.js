@@ -1,0 +1,169 @@
+/**
+ * Unit tests for the preview lifecycle (WI-2026-0014 C3): start (port + PID + log + health poll),
+ * stop (process-tree kill, idempotent), status. POSIX-only process semantics (macOS, DR-1).
+ * Run: node --test test/preview.test.js   (from autowonder-bundle/)
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { existsSync } from 'node:fs'
+import net from 'node:net'
+
+import { makeRepo } from '../test-support/git-fixture.js'
+import { validateProject, saveProject, prepareWorkspace, previewStart, previewStop, previewStatus } from '../lib/project-store.js'
+import { initTicket, loadSquads } from '../lib/ticket-store.js'
+
+const ID = 'WI-2099-0001'
+
+/** HTTP server occupying a random free port, used to force ERR_PORT_IN_USE. */
+function occupyPort() {
+  return new Promise((res) => {
+    const s = net.createServer()
+    s.listen(0, '127.0.0.1', () => res({ s, port: s.address().port }))
+  })
+}
+
+const ESRCH = (e) => e && e.code === 'ESRCH'
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+
+/** Temp workspace + serverFixture repo + project (start=node server.js, health=URL) + ticket prepared. */
+async function world({ preview } = {}) {
+  const ws = await mkdtemp(join(tmpdir(), 'aw-pv-'))
+  const { root, mainSha } = await makeRepo(ws, { serverFixture: true })
+  await initTicket(ws, await loadSquads(join(ws, 'squads')), { id: ID, title: 't', squad: 'standard', repo: root, body: 'b' })
+  await saveProject(ws, await validateProject(ws, {
+    id: 'demo', name: 'Demo', repo: root, prodBranch: 'main',
+    preview: preview || { start: 'node server.js', health: 'http://127.0.0.1:{port}/health' },
+  }))
+  const r = await prepareWorkspace(ws, ID, { project: 'demo' })
+  return {
+    ws, root, mainSha, code: r.codeRoot,
+    pidFile: join(ws, 'tickets', ID, 'evidence', 'preview.pid'),
+    logFile: join(ws, 'tickets', ID, 'evidence', 'preview-server.log'),
+    cleanup: () => rm(ws, { recursive: true, force: true }),
+  }
+}
+
+test('start→healthy→reuse→status→stop: PID/log evidence on disk, process tree dead after stop', async () => {
+  const { ws, pidFile, logFile, cleanup } = await world()
+  try {
+    const st = await previewStart(ws, ID)
+    assert.equal(st.running, true)
+    assert.equal(st.healthy, true, 'fixture server answers /health via AW_PORT injection')
+    assert.ok(Number.isInteger(st.pid) && st.pid > 0)
+    assert.ok(st.port > 0)
+    assert.equal(st.url, `http://127.0.0.1:${st.port}/health`, '{port} placeholder replaced')
+    assert.equal(st.log, 'evidence/preview-server.log')
+    assert.ok(existsSync(pidFile), 'PID persisted to evidence/preview.pid')
+    assert.ok(existsSync(logFile), 'server output persisted to evidence/preview-server.log')
+    assert.match(await readFile(logFile, 'utf8'), /=== start /, 'start separator line written')
+
+    const again = await previewStart(ws, ID)
+    assert.equal(again.reused, true, 'alive pid → reuse, never a second instance')
+    assert.equal(again.pid, st.pid)
+
+    const su = await previewStatus(ws, ID)
+    assert.equal(su.running, true)
+    assert.equal(su.pid, st.pid)
+    assert.equal(su.port, st.port)
+    assert.ok(su.uptimeSec >= 0)
+
+    const sp = await previewStop(ws, ID)
+    assert.equal(sp.stopped, true)
+    assert.equal(sp.pid, st.pid)
+    assert.equal(existsSync(pidFile), false, 'pid file removed after stop')
+    assert.throws(() => process.kill(st.pid, 0), ESRCH, 'no residue: process gone')
+    assert.equal((await previewStatus(ws, ID)).running, false)
+  } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
+})
+
+test('start with an occupied explicit port → ERR_PORT_IN_USE', async () => {
+  const { ws, cleanup } = await world()
+  const { s, port } = await occupyPort()
+  try {
+    await assert.rejects(() => previewStart(ws, ID, { port }), /ERR_PORT_IN_USE/)
+  } finally { s.close(); await cleanup() }
+})
+
+test('start without an explicit port auto-allocates a free one (≠ 0)', async () => {
+  const { ws, cleanup } = await world()
+  try {
+    const st = await previewStart(ws, ID)
+    assert.ok(st.port > 0, 'OS-assisted port allocation')
+    assert.equal(st.healthy, true)
+  } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
+})
+
+test('start for a project without a start command → ERR_PREVIEW_NO_START', async () => {
+  const { ws, root, cleanup } = await world()
+  try {
+    const id2 = 'WI-2099-0002'
+    await initTicket(ws, await loadSquads(join(ws, 'squads')), { id: id2, title: 't2', squad: 'standard', repo: root, body: 'b' })
+    await saveProject(ws, await validateProject(ws, { id: 'nosp', name: 'NoSp', repo: root, prodBranch: 'main', preview: {} }))
+    await prepareWorkspace(ws, id2, { project: 'nosp' })
+    await assert.rejects(() => previewStart(ws, id2), /ERR_PREVIEW_NO_START/)
+  } finally { await cleanup() }
+})
+
+test('stop without a pid file is idempotent (stopped:false); a dead process surfaces as stale status', async () => {
+  const { ws, pidFile, cleanup } = await world()
+  try {
+    const first = await previewStop(ws, ID)
+    assert.equal(first.stopped, false)
+    assert.equal(first.reason, 'no pid file')
+
+    const st = await previewStart(ws, ID)
+    process.kill(st.pid, 'SIGTERM') // crash without going through stop
+    await new Promise((r) => setTimeout(r, 150))
+    const su = await previewStatus(ws, ID)
+    assert.equal(su.running, false)
+    assert.equal(su.stale, true, 'ESRCH → stale flag, pid file kept as evidence')
+    assert.ok(existsSync(pidFile))
+
+    const sp = await previewStop(ws, ID)
+    assert.equal(sp.stopped, true)
+    assert.equal(sp.killed, 'already-dead')
+  } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
+})
+
+test('health in command form (exit 0) → healthy, no url field', async () => {
+  const { ws, cleanup } = await world({ preview: { start: 'node server.js', health: 'exit 0' } })
+  try {
+    const st = await previewStart(ws, ID)
+    assert.equal(st.healthy, true)
+    assert.equal(st.url, undefined, 'command-form health does not fabricate a URL')
+  } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
+})
+
+test('health timing out keeps the process for debugging and reports healthy:false', async () => {
+  const { ws, cleanup } = await world({ preview: { start: 'node server.js', health: 'exit 1', readyTimeout: 1200 } })
+  try {
+    const st = await previewStart(ws, ID)
+    assert.equal(st.healthy, false)
+    assert.match(st.detail, /健康检查超时/)
+    assert.doesNotThrow(() => process.kill(st.pid, 0), 'process kept for troubleshooting (§7.3)')
+  } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
+})
+
+test('reuse judgment uses the process GROUP (m2): dead leader + living member → reuse, never a second instance', async () => {
+  const { ws, cleanup } = await world({ preview: { start: 'sleep 30 &', health: 'exit 0' } })
+  try {
+    const first = await previewStart(ws, ID)
+    const pid = first.pid
+    // `sleep 30 &` backgrounds the sleeper and sh exits: the leader dies while the group lives on
+    const deadline = Date.now() + 3000
+    while (Date.now() < deadline && alive(pid)) await sleep(50)
+    assert.throws(() => process.kill(pid, 0), ESRCH, 'group leader (sh) exited on its own')
+    assert.doesNotThrow(() => process.kill(-pid, 0), 'the backgrounded sleeper keeps the group alive')
+    const again = await previewStart(ws, ID)
+    assert.equal(again.reused, true, 'a living group counts as running (m2: no double start)')
+    assert.equal(again.pid, pid, 'pid file untouched — no second instance spawned')
+    assert.equal(again.running, true)
+    const sp = await previewStop(ws, ID)
+    assert.equal(sp.stopped, true, 'stop fells the surviving group member too')
+    assert.throws(() => process.kill(-pid, 0), ESRCH, 'group gone after stop')
+  } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
+})

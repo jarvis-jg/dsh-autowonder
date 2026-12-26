@@ -132,6 +132,7 @@
 
 ## 原则
 
+
 - **owner 直接操作仅限 docs**（README / 公约 / ROADMAP），且**不打 tag**——tag 只能由 release 岗经工单流程打。Phase 4.5 曾误打 v0.6.1，已删。
 
 - 每个 Phase 的项完成 → 在此表标 ✅ → 对应 lessons 自动入库
