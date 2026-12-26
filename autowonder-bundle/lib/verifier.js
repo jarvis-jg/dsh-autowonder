@@ -4,10 +4,11 @@
  * All git/process work runs with a bounded timeout and cleans up its own worktree.
  */
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm, readFile, access } from 'node:fs/promises'
+import { mkdtemp, rm, readFile, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
+import { readProject, previewStart, previewStop } from './project-store.js'
 
 const TIMEOUT = 180_000
 
@@ -30,38 +31,50 @@ function fieldFromMarkdown(text, name) {
 /**
  * Which checks belong to a pipeline step.
  *  - design+plan / implement / reviewing / testing → code-level: head_match, red_replay, tests_green, residue
- *  - releasing / close → artifact-level: artifact_gate, tag_points (when a tag is named), residue
+ *  - releasing / close (no project) → artifact-level: artifact_gate, tag_points (when a tag is named), residue
+ *  - releasing / close (project, WI-2026-0014) → preview loop: base_fresh, preview_gate, residue
+ *    (+tag_points when a tag is named); artifact_gate only joins via args.merge (explicit merge request)
  *  - intake / blocked / unknown → everything except tag_points (nothing to gate on yet)
- * `red_replay` only when a RED sha is present is decided inside verify (it skips itself); here it is
- * always included for code steps because the evidence is read later.
+ * Without a project the output is byte-identical to the pre-WI-0014 behavior (regression snapshot).
  */
-export function pickChecks(step, { hasTag } = {}) {
+export function pickChecks(step, { hasTag, hasProject } = {}) {
   const CODE = ['head_match', 'red_replay', 'tests_green', 'residue']
   const ARTIFACT = ['artifact_gate', ...(hasTag ? ['tag_points'] : []), 'residue']
+  const PREVIEW = ['base_fresh', 'preview_gate', 'residue', ...(hasTag ? ['tag_points'] : [])]
   const s = String(step || '')
-  if (['design+plan', 'implement', 'reviewing', 'testing', 'planning', 'implementing'].includes(s)) return { checks: CODE, reason: `step=${s} → 代码级检查` }
-  if (['releasing', 'close', 'done'].includes(s)) return { checks: ARTIFACT, reason: `step=${s} → 产物级检查${hasTag ? '（含 tag）' : ''}` }
-  return { checks: ['head_match', 'red_replay', 'tests_green', 'artifact_gate', 'residue'], reason: `step=${s || 'unknown'} → 全部适用检查` }
+  const codeStep = ['design+plan', 'implement', 'reviewing', 'testing', 'planning', 'implementing'].includes(s)
+  const releaseStep = ['releasing', 'close', 'done'].includes(s)
+  if (!hasProject) {
+    if (codeStep) return { checks: CODE, reason: `step=${s} → 代码级检查` }
+    if (releaseStep) return { checks: ARTIFACT, reason: `step=${s} → 产物级检查${hasTag ? '（含 tag）' : ''}` }
+    return { checks: ['head_match', 'red_replay', 'tests_green', 'artifact_gate', 'residue'], reason: `step=${s || 'unknown'} → 全部适用检查` }
+  }
+  if (codeStep) return { checks: CODE, reason: `step=${s} → 代码级检查` }
+  return { checks: PREVIEW, reason: `step=${s || 'unknown'} → 预览闭环检查（artifact_gate/tag_points 仅显式要求合并时加入，见 args.merge）` }
 }
 
 function tsOf() { return new Date().toISOString().replace(/[:+]/g, '-') }
 
-export async function verify(ws, args) {
+export async function verify(ws, args, deps = {}) {
   const dir = join(ws, 'tickets', args.id)
   const ev = (f) => join(dir, 'evidence', f)
   const read = async (f) => (existsSync(ev(f)) ? readFile(ev(f), 'utf8') : '')
   const t = await readTicketLite(dir)
-  const repo = t?.fm.repo
+  // WI-2026-0014 (V13): a ticket with a prepared code/ copy runs every git/test step inside it.
+  const codeRoot = join(ws, 'tickets', args.id, 'code')
+  const repo = existsSync(codeRoot) ? codeRoot : t?.fm.repo
   const branch = args.branch_override || t?.fm.branch || `wi/${args.id}`
-  const main = args.main || 'main'
+  const project = t?.fm.project ? await (deps.readProject ?? readProject)(ws, t.fm.project) : null
+  const prod = project?.prodBranch || args.main || 'main' // V5: project prodBranch wins; args.main stays the old fallback
   const testCmd = args.test_cmd || 'npm test'
   // Checks to run: explicit `checks`, or auto-selected by the ticket's current step (ROADMAP 6.2)
   // so the dispatcher need not remember which group belongs to which step.
   const step = args.step_override || t?.fm.step
   const hasTag = !!args.tag
-  const auto = pickChecks(step, { hasRed: !!args.has_red, hasTag })
+  const auto = pickChecks(step, { hasRed: !!args.has_red, hasTag, hasProject: !!project })
   const explicit = Array.isArray(args.checks) && args.checks.length > 0
   const wanted = new Set(explicit ? args.checks : auto.checks)
+  if (args.merge === true) wanted.add('artifact_gate') // 显式要求合并时 artifact_gate 加入（设计 §8）
   const on = (c) => wanted.has(c)
   const results = []
 
@@ -109,19 +122,79 @@ export async function verify(ws, args) {
     results.push({ check: 'tests_green', pass: r.code === 0, detail: `${testCmd} → exit ${r.code}；${head(pickSummary(r.stdout + r.stderr), 160)}` })
   }
 
+  if (on('base_fresh')) {
+    const base = t?.fm.base_commit
+    if (!base) results.push({ check: 'base_fresh', pass: true, skipped: true, detail: 'frontmatter 无 base_commit' })
+    else {
+      const r = await git('merge-base', '--is-ancestor', base, prod)
+      if (r.code === 0) results.push({ check: 'base_fresh', pass: true, detail: `${base.slice(0, 12)} 仍是 ${prod} 祖先（fresh）` })
+      else if (r.code === 1 && !r.stderr.trim()) results.push({ check: 'base_fresh', pass: true, warningOnly: true, detail: `${base.slice(0, 12)} 落后/偏离 ${prod}——需 rebase 后重验（交付报告必须写明）` })
+      else results.push({ check: 'base_fresh', pass: false, detail: `merge-base 失败：${head(r.stderr)}` })
+    }
+  }
+
+  let gateUrl
+  if (on('preview_gate')) {
+    if (!project?.preview) {
+      results.push({ check: 'preview_gate', pass: true, skipped: true, detail: '无项目/未配置预览四件套' })
+    } else {
+      // Execution order (V8): install → build → test → start → health. verify finally stops the
+      // preview whatever the outcome (DR-3): unattended verification must not leak processes.
+      const pv = project.preview
+      const steps = []
+      const logs = []
+      for (const name of ['install', 'build', 'test']) {
+        const cmd = String(pv[name] || '')
+        if (!cmd) { steps.push({ name, skipped: true, pass: true, detail: '未配置，跳过' }); continue }
+        const r = await run('sh', ['-c', cmd], repo)
+        steps.push({ name, cmd, exit: r.code, pass: r.code === 0, detail: head(r.stdout + r.stderr, 200) })
+        try {
+          await writeFile(ev(`preview-${name}.log`), `${r.stdout}\n--stderr--\n${r.stderr}`.slice(-800), 'utf8')
+          logs.push(`evidence/preview-${name}.log`)
+        } catch { /* evidence spill is best-effort */ }
+      }
+      let started = null
+      try {
+        const startCmd = String(pv.start || '')
+        const health = String(pv.health || '')
+        if (!startCmd) {
+          steps.push({ name: 'start', skipped: true, pass: true, detail: /^https?:\/\//.test(health) ? '无 start 命令，health 将对 URL 直连失败' : '未配置，跳过' })
+        } else {
+          started = await (deps.previewStart ?? previewStart)(ws, args.id, {})
+          steps.push({ name: 'start', pass: !!started.pid && started.running !== false, pid: started.pid, port: started.port, detail: started.detail })
+          if (!health) steps.push({ name: 'health', skipped: true, pass: true, detail: '未配置 health，跳过' })
+          else {
+            const url = /^https?:\/\//.test(health) ? health.replace(/\{port\}/g, String(started.port)) : undefined
+            if (url) gateUrl = url
+            steps.push({ name: 'health', pass: started.healthy === true, ...(url ? { url } : {}), detail: started.healthy === true ? `health OK${url ? ' ' + url : ''}` : (started.detail || 'health 未通过') })
+          }
+        }
+      } catch (err) {
+        steps.push({ name: 'start', pass: false, detail: head(String((err && err.message) || err), 200) })
+      } finally {
+        if (started) await (deps.previewStop ?? previewStop)(ws, args.id).catch(() => {})
+      }
+      const gatePass = steps.every((s) => s.pass)
+      try {
+        await writeFile(ev('preview-gate.json'), `${JSON.stringify({ at: new Date().toISOString(), project: project.id, steps, url: gateUrl, logs }, null, 2)}\n`, 'utf8')
+      } catch { /* best-effort */ }
+      results.push({ check: 'preview_gate', pass: gatePass, detail: steps.map((s) => `${s.name}:${s.skipped ? 'skip' : s.pass ? '✓' : '✗'}`).join(' ') })
+    }
+  }
+
   if (on('artifact_gate')) {
-    const d = await git('diff', deliveryHead || 'HEAD', main, '--stat')
+    const d = await git('diff', deliveryHead || 'HEAD', prod, '--stat')
     const ta = await git('rev-parse', `${deliveryHead || 'HEAD'}^{tree}`)
-    const tb = await git('rev-parse', `${main}^{tree}`)
+    const tb = await git('rev-parse', `${prod}^{tree}`)
     const sameTree = sha(ta.stdout) && sha(ta.stdout) === sha(tb.stdout)
     results.push({ check: 'artifact_gate', pass: d.code === 0 && d.stdout.trim() === '' && !!sameTree, detail: `diff --stat ${d.stdout.trim() ? '非空' : '空'}；tree ${sameTree ? '相同' : '不同'}（${head(ta.stdout.trim(), 12)} vs ${head(tb.stdout.trim(), 12)}）` })
   }
 
   if (on('tag_points') && args.tag) {
     const tc = await git('rev-parse', `${args.tag}^{commit}`)
-    // A release tag points at the merge commit on main, not at the branch head.
-    const mainSha = sha((await git('rev-parse', `${main}^{commit}`)).stdout)
-    results.push({ check: 'tag_points', pass: !!mainSha && sha(tc.stdout) === mainSha, detail: `${args.tag}^{commit}=${sha(tc.stdout)?.slice(0, 12) || tc.stderr.trim()} · ${main}=${mainSha?.slice(0, 12)}` })
+    // A release tag points at the merge commit on the production branch, not at the branch head.
+    const prodSha = sha((await git('rev-parse', `${prod}^{commit}`)).stdout)
+    results.push({ check: 'tag_points', pass: !!prodSha && sha(tc.stdout) === prodSha, detail: `${args.tag}^{commit}=${sha(tc.stdout)?.slice(0, 12) || tc.stderr.trim()} · ${prod}=${prodSha?.slice(0, 12)}` })
   }
 
   if (on('no_deps')) {
@@ -148,13 +221,14 @@ export async function verify(ws, args) {
 
   const pass = results.every((r) => r.pass || r.warningOnly)
   const out = { id: args.id, pass, results, failed: results.filter((r) => !r.pass && !r.warningOnly).map((r) => r.check), ...(explicit ? {} : { autoChecks: { step, checks: auto.checks, reason: auto.reason } }) }
+  if (gateUrl) out.previewUrl = gateUrl
   // ROADMAP 10.6 evidence spill: full log to disk, return summary + locator (course 12: 大块内容只进线索不进全文).
   try {
     if (delivery || results.length) {
       const spill = join(dir, 'evidence', `verify-${(deliveryHead || tsOf()).slice(0, 12)}.log`)
-      await (await import('node:fs/promises')).writeFile(
+      await writeFile(
         spill,
-        JSON.stringify({ id: args.id, at: new Date().toISOString(), head: deliveryHead, branch, main, tag: args.tag, step, autoChecks: auto.checks, pass, results }, null, 2) + '\n',
+        JSON.stringify({ id: args.id, at: new Date().toISOString(), head: deliveryHead, branch, prodBranch: prod, tag: args.tag, step, autoChecks: auto.checks, pass, results }, null, 2) + '\n',
         'utf8')
       out.evidenceLog = `evidence/verify-${(deliveryHead || tsOf()).slice(0, 12)}.log`
     }
