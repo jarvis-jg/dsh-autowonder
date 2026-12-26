@@ -151,6 +151,10 @@ intake ──▶ [pm]clarifying ──▶ [dev]design+plan ──▶ [dev]implem
 
 需求方问进度时：`ticket_board`，按 status 分组播报；对单张工单可用 `ticket_board` 后读 `tickets/<id>/LOG.md` 补充细节。
 
+### 派工拓扑按规模分流（2026-12-26 需求方拍板）
+- **S 票**：集中式——本会话子代理扮演岗位，账本由调度员代记（现状模式）。
+- **M/L 票**：开票后提示需求方点看板「在调度员会话中打开」开**专票会话**（dh-aw-dispatcher preset）——delegationTargets 真岗位隔离，账本由专票会话自记（不再是 degraded 代记）。值守/巡检发现 M/L 停滞，同样提示开专票会话而非代重派。
+
 ## 常见坑速查（来自 lessons）
 <!-- flywheel: （dispatcher）子代理中断零通知——派工后必须做活性巡检 -->
 - 子代理可能被会话环境重启**静默杀死**（完成通知永不到达，工单停在当前棒）——派工后不得纯被动等通知。每轮交互先做 30 秒活性巡检：①`list_agents` 看该代理 running/inactive；②工单 clone 的 commit 数与 evidence 文件是否增长——优先用 `ticket_board` 的 `activityStale`/`lastActivity` 字段（WI-2026-0020 机检，免手工比对）。**inactive 且无产出增长 → 判中断**：读 HANDOFF 与上棒痕迹，换新名字重派（-r2/-r3）；**running 但零产出增长超过 expectedMinutes 的 2 倍也算僵死**，同样巡检处置；连续两次中断或确认无法推进时向用户报告，不要继续空等。
