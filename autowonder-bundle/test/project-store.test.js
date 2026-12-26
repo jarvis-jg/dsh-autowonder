@@ -131,6 +131,84 @@ test('R-3 validateProject clamps preview.readyTimeout to the 180s verify upper b
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 
+/* ───────── WI-2026-0034: validateProject 校验收口（剩余配置项） ───────── */
+
+test('WI-2026-0034 validateProject rejects preview.port above the TCP upper bound 65535 (the bound itself stays legal)', async () => {
+  const ws = await tmpWs()
+  try {
+    const { root } = await makeRepo(ws)
+    assert.equal((await validateProject(ws, { id: 'a', name: 'n', repo: root, prodBranch: 'main', preview: { port: 65535 } })).preview.port, 65535)
+    await assert.rejects(
+      () => validateProject(ws, { id: 'b', name: 'n', repo: root, prodBranch: 'main', preview: { port: 65536 } }),
+      (e) => {
+        assert.match(e.message, /ERR_BAD_PREVIEW_CONFIG/)
+        assert.match(e.message, /65535/, 'message states the numeric upper bound')
+        return true
+      })
+    await assert.rejects(() => validateProject(ws, { id: 'c', name: 'n', repo: root, prodBranch: 'main', preview: { port: 999999 } }), /ERR_BAD_PREVIEW_CONFIG/)
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('WI-2026-0034 validateProject rejects non-string preview command fields (no silent String() coercion)', async () => {
+  const ws = await tmpWs()
+  try {
+    const { root } = await makeRepo(ws)
+    await assert.rejects(() => validateProject(ws, { id: 'a', name: 'n', repo: root, prodBranch: 'main', preview: { start: 123 } }), /ERR_BAD_PREVIEW_CONFIG/)
+    await assert.rejects(() => validateProject(ws, { id: 'b', name: 'n', repo: root, prodBranch: 'main', preview: { health: { url: 'http://x' } } }), (e) => {
+      assert.match(e.message, /ERR_BAD_PREVIEW_CONFIG/)
+      assert.match(e.message, /health/, 'names the offending field')
+      return true
+    })
+    await assert.rejects(() => validateProject(ws, { id: 'c', name: 'n', repo: root, prodBranch: 'main', preview: { install: true } }), /ERR_BAD_PREVIEW_CONFIG/)
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('WI-2026-0034 validateProject rejects a non-object preview (string/array used to be silently swallowed as {})', async () => {
+  const ws = await tmpWs()
+  try {
+    const { root } = await makeRepo(ws)
+    await assert.rejects(() => validateProject(ws, { id: 'a', name: 'n', repo: root, prodBranch: 'main', preview: 'node server.js' }), (e) => {
+      assert.match(e.message, /ERR_BAD_PREVIEW_CONFIG/)
+      assert.match(e.message, /对象/, 'message says preview must be an object')
+      return true
+    })
+    await assert.rejects(() => validateProject(ws, { id: 'b', name: 'n', repo: root, prodBranch: 'main', preview: ['node'] }), /ERR_BAD_PREVIEW_CONFIG/)
+    // null keeps the legacy "absent" semantics: defaults apply, no throw
+    const p = await validateProject(ws, { id: 'c', name: 'n', repo: root, prodBranch: 'main', preview: null })
+    assert.equal(p.preview.port, 0)
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('WI-2026-0034 validateProject rejects malformed prodBranch with ERR_BAD_PROD_BRANCH (git ref rules; remote repos rely on it)', async () => {
+  const ws = await tmpWs()
+  try {
+    // remote-URL form: registration does NO existence check (V3), so the format check is the only line
+    const remote = 'https://example.com/x/y.git'
+    for (const bad of ['a b', '../evil', 'feat..x', 'feat//y', '-oProxyCommand=x', 'feat^x', 'feat~1', 'feat:a', 'feat?x', 'feat*x', 'feat[x]', 'feat\\x', '.hidden', 'feat.lock', 'feat/', '@']) {
+      await assert.rejects(() => validateProject(ws, { id: 'demo', name: 'n', repo: remote, prodBranch: bad }), /ERR_BAD_PROD_BRANCH/, bad)
+    }
+    for (const ok of ['main', 'release/1.2', 'feat_x', 'v1.0.0-rc.1', 'renovate/node-20.x']) {
+      const p = await validateProject(ws, { id: 'ok', name: 'n', repo: remote, prodBranch: ok })
+      assert.equal(p.prodBranch, ok, ok)
+    }
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('WI-2026-0034 validateProject warns (non-blocking) on unknown keys: top level and preview typos', async () => {
+  const ws = await tmpWs()
+  try {
+    const { root } = await makeRepo(ws)
+    const p = await validateProject(ws, { id: 'demo', name: 'n', repo: root, prodBranch: 'main', extraTop: 'x', preview: { prot: 3000, start: 'node server.js' } })
+    assert.ok(p.warnings.some((w) => w.includes('extraTop') && w.includes('未知')), 'top-level unknown key warned')
+    assert.ok(p.warnings.some((w) => w.includes('prot') && w.includes('preview')), 'preview unknown key (typo for port) warned')
+    assert.equal(p.preview.port, 0, 'typo key did NOT set the port — non-blocking warning only')
+    assert.ok(!('extraTop' in p), 'unknown top-level key not carried into the project')
+    // clean input → zero spurious warnings
+    const clean = await validateProject(ws, { id: 'clean', name: 'n', repo: root, prodBranch: 'main' })
+    assert.deepEqual(clean.warnings, [])
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
 test('saveProject upserts by id: created → updated, total counts, createdAt preserved, warnings not persisted', async () => {
   const ws = await tmpWs()
   try {
