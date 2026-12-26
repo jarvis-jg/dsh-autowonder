@@ -141,7 +141,7 @@
 | ✅ 13.0 | 触发：WI-0017 首派被环境重启静默杀死、调度员傻等（用户点名才发现）——唤醒源缺口 | 经验已吸收 |
 | ✅ 13.1 | 纪律层：aw-dispatcher SKILL 活性巡检（marker 幂等）+ 快照同步 | f4c917b |
 | ⬜ 13.2 | 机检层：ticket_board 加 lastActivity/activityStale（产出停滞判据） | WI-2026-0020（intake，等 0018） |
-| ⬜ 13.3 | 通用巡检：new_once 专用巡检会话 + 定时（双层：会话内巡检管 tree 重派 / 全局巡检管跨工作区文件检测）；默认报告模式，自动续派 opt-in（防双派：claim 文件 + 2× 阈值） | 设计定稿，待用户授权建定时任务 |
+| ✅ 13.3 | 通用巡检：new_once 专用巡检会话 + 每 15 分钟定时（schedule-73aaf189），默认报告模式、连续两轮停滞才判中断、不自行派工（自动续派 opt-in 另议） | 2026-12-26T22:00 起生效 |
 | ⬜ 13.4 | Windows 兼容（W1–W6 + GUIDE Windows 专节，DR-1 收口） | WI-2026-0019（intake，等 0018/0020） |
 | ⬜ 13.5 | 部署文档：第二台机器 clone→junction→档案恢复→每机 projects.json→SSH key | 0019 后 |
 
