@@ -155,6 +155,19 @@ intake ──▶ [pm]clarifying ──▶ [dev]design+plan ──▶ [dev]implem
 - **S 票**：集中式——本会话子代理扮演岗位，账本由调度员代记（现状模式）。
 - **M/L 票**：开票后提示需求方点看板「在调度员会话中打开」开**专票会话**（dh-aw-dispatcher preset）——delegationTargets 真岗位隔离，账本由专票会话自记（不再是 degraded 代记）。值守/巡检发现 M/L 停滞，同样提示开专票会话而非代重派。
 
+### 流水线选择规则（开票时判定，明示 > 池条目 > 此表）
+| 需求特征 | squad | 理由 |
+|---|---|---|
+| 需求方明示模式 | （明示值） | 最高优先 |
+| 待办池条目自带 squad | （池值） | 值守开票走此路 |
+| 明确 bug/依赖升级/配置调整 | quickfix | 跳过设计三棒 |
+| 一句话文档/微小改动（S 无逻辑风险） | solo | 单岗到发布 |
+| 常规 feature（设计+实现+测试） | standard | 中性全流程 |
+| 需求大量未知需先澄清 | fullchain | clarifying 先收敛 |
+| 选型/规范/不产码产决策 | decision | ADR 载体 |
+| 从零建项目 | greenfield | 含项目级 CLAUDE.md |
+| 拿不准 | standard | 兜底：宁全勿缺（选错轻线要 reset 重开，代价高）
+
 ## 常见坑速查（来自 lessons）
 <!-- flywheel: （dispatcher）子代理中断零通知——派工后必须做活性巡检 -->
 - 子代理可能被会话环境重启**静默杀死**（完成通知永不到达，工单停在当前棒）——派工后不得纯被动等通知。每轮交互先做 30 秒活性巡检：①`list_agents` 看该代理 running/inactive；②工单 clone 的 commit 数与 evidence 文件是否增长——优先用 `ticket_board` 的 `activityStale`/`lastActivity` 字段（WI-2026-0020 机检，免手工比对）。**inactive 且无产出增长 → 判中断**：读 HANDOFF 与上棒痕迹，换新名字重派（-r2/-r3）；**running 但零产出增长超过 expectedMinutes 的 2 倍也算僵死**，同样巡检处置；连续两次中断或确认无法推进时向用户报告，不要继续空等。
