@@ -25,7 +25,8 @@ const ticketDir = (ws, id) => {
 const REMOTE_RE = /^(https?|ssh|file):\/\//i
 const isRemoteRepo = (repo) => REMOTE_RE.test(repo) || repo.startsWith('git@')
 
-function gitRun(cwd, args, timeout = 30000) {
+/** Exported so tests can inject a mock via prepareWorkspace(…, { deps: { gitRun } }) (DEF-2). */
+export function gitRun(cwd, args, timeout = 30000) {
   return new Promise((res) => {
     execFile('git', args, { cwd, timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
       res({ code: err ? (err.code ?? 1) : 0, stdout: String(stdout || ''), stderr: String(stderr || '') })
@@ -177,11 +178,14 @@ const errPrepare = (msg) => new Error(`ERR_PREPARE_FAILED: ${msg}（可安全重
 /**
  * Idempotently materialize a ticket's working copy at tickets/<id>/code/:
  *  - fresh: clone (local `--local`, URL as-is) → branch `aw/<id>` at origin/<prodBranch> → frontmatter
+ *    (a local `--local` clone that dies with EXDEV / "Invalid cross-device link" — source and target on
+ *    different volumes — retries once as a plain clone; DEF-2)
  *  - existing valid code/ → reused:true with zero writes (dev's uncommitted work is preserved, A-2)
  *  - existing invalid code/ → ERR_CODE_ROOT_MISMATCH unless force:true (then rebuild)
  * Half-way clone/branch failures clean up the newly created code/ (V4).
  */
-export async function prepareWorkspace(ws, ticketId, { project: projectArg, force } = {}) {
+export async function prepareWorkspace(ws, ticketId, { project: projectArg, force, deps } = {}) {
+  const gr = deps?.gitRun ?? gitRun
   const dir = ticketDir(ws, ticketId)
   const t = await readTicket(ws, ticketId)
   if (!t) throw new Error(`ERR_UNKNOWN_TICKET: 工单不存在：${ticketId}（先用 ticket_board 看可用工单）`)
@@ -229,17 +233,24 @@ export async function prepareWorkspace(ws, ticketId, { project: projectArg, forc
 
   // Steps 4b–5 — fresh clone + branch. Any failure cleans up the directory we just created.
   const createdHere = true
+  let exdevFallback = false
   const cleanup = async (stderr) => {
     await rm(codeRoot, { recursive: true, force: true }).catch(() => {})
     throw errPrepare(`${stderr}`)
   }
-  const clone = isRemoteRepo(repo)
-    ? await gitRun(ws, ['clone', repo, codeRoot], 180000)
-    : await gitRun(ws, ['clone', '--local', repo, codeRoot], 180000)
+  let clone = isRemoteRepo(repo)
+    ? await gr(ws, ['clone', repo, codeRoot], 180000)
+    : await gr(ws, ['clone', '--local', repo, codeRoot], 180000)
+  if (clone.code !== 0 && !isRemoteRepo(repo) && /EXDEV|Invalid cross-device link/i.test(clone.stderr)) {
+    // DEF-2: --local hardlinks cannot cross filesystems; fall back to a plain clone (slower, always works).
+    exdevFallback = true
+    console.warn(`[prepareWorkspace] 本地 clone 跨设备失败（EXDEV），回退为普通 clone 重试：${repo} → ${codeRoot}`)
+    clone = await gr(ws, ['clone', repo, codeRoot], 180000)
+  }
   if (clone.code !== 0) await cleanup(tail(clone.stderr))
-  const base = await gitRun(codeRoot, ['rev-parse', `origin/${prodBranch}^{commit}`], 30000)
+  const base = await gr(codeRoot, ['rev-parse', `origin/${prodBranch}^{commit}`], 30000)
   if (base.code !== 0) await cleanup(`取基点 origin/${prodBranch} 失败：${tail(base.stderr)}`)
-  const co = await gitRun(codeRoot, ['checkout', '-B', branch, base.stdout.trim()], 30000)
+  const co = await gr(codeRoot, ['checkout', '-B', branch, base.stdout.trim()], 30000)
   if (co.code !== 0) await cleanup(`建分支 ${branch} 失败：${tail(co.stderr)}`)
 
   // Step 6 — frontmatter bookkeeping (project id only; preview config stays in projects.json).
@@ -255,7 +266,10 @@ export async function prepareWorkspace(ws, ticketId, { project: projectArg, forc
     throw e
   }
 
-  return { id: ticketId, project: projectId, repo, codeRoot, branch, baseCommit: base.stdout.trim(), reused: false }
+  return {
+    id: ticketId, project: projectId, repo, codeRoot, branch, baseCommit: base.stdout.trim(), reused: false,
+    ...(exdevFallback ? { crossVolumeFallback: true, detail: '本地 clone 因跨设备硬链接失败（EXDEV），已回退为普通 clone 重试成功' } : {}),
+  }
 }
 
 /* ───────────────────────── preview lifecycle ───────────────────────── */
@@ -329,12 +343,28 @@ async function waitHealthy(health, url, cwd, pid, readyTimeout) {
 }
 
 /**
+ * Health probe for external callers (verifier preview_gate, DEF-1): poll `probeHealth` every 500 ms
+ * until it succeeds or the deadline passes. Unlike waitHealthy there is no pid dead-check — a reused
+ * instance may have a dead leader while surviving group members still serve (m2).
+ */
+export async function probeHealthUntil(health, url, cwd, readyTimeout) {
+  const deadline = Date.now() + (Number(readyTimeout) > 0 ? Number(readyTimeout) : 30000)
+  for (;;) {
+    if (await probeHealth(health, url, cwd)) return { ok: true }
+    if (Date.now() >= deadline) return { ok: false }
+    await sleep(500)
+  }
+}
+
+/**
  * Start the ticket's preview server (project.preview.start):
  *  - picks a port (explicit → ERR_PORT_IN_USE if occupied; 0 → OS-assigned), injects AW_PORT+PORT (A-4)
  *  - spawns `sh -c <start>` detached so the process becomes a group leader → kill(-pid) fells the tree
  *  - appends a `=== start` separator + server output to evidence/preview-server.log (V16)
  *  - writes evidence/preview.pid and polls the health check (URL or command form)
- * An alive pid file short-circuits to `reused:true` (never a second instance, V7).
+ * An alive pid file short-circuits to `reused:true` (never a second instance, V7). The check covers
+ * the whole process group (m2): a dead leader with surviving members (e.g. `a & b` start commands)
+ * still counts as running instead of double-starting; previewStop fells such a group as usual.
  */
 export async function previewStart(ws, ticketId, { port: portOpt, readyTimeout: rtOpt } = {}) {
   const dir = ticketDir(ws, ticketId)
@@ -350,7 +380,7 @@ export async function previewStart(ws, ticketId, { port: portOpt, readyTimeout: 
 
   // Reuse: pid file present and process alive → current state, zero new processes.
   const prev = await readPidState(ws, ticketId)
-  if (prev && !prev.corrupt && Number.isInteger(Number(prev.pid)) && alive(Number(prev.pid))) {
+  if (prev && !prev.corrupt && Number.isInteger(Number(prev.pid)) && (alive(Number(prev.pid)) || groupAlive(Number(prev.pid)))) {
     const st = { id: ticketId, project: projectId, running: true, reused: true, pid: Number(prev.pid), port: Number(prev.port), startedAt: prev.startedAt, log: 'evidence/preview-server.log' }
     if (isUrlHealth(preview.health)) st.url = String(preview.health).replace(/\{port\}/g, String(st.port))
     return st

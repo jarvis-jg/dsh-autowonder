@@ -12,7 +12,7 @@ import { existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 
 import { makeRepo } from '../test-support/git-fixture.js'
-import { validateProject, saveProject, prepareWorkspace } from '../lib/project-store.js'
+import { validateProject, saveProject, prepareWorkspace, gitRun } from '../lib/project-store.js'
 import { initTicket, loadSquads, readTicket } from '../lib/ticket-store.js'
 
 const G = (args, cwd) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' })
@@ -115,5 +115,42 @@ test('prepare with a file:// repo (URL form): registration warning, clone still 
     assert.equal(existsSync(code), true)
     assert.equal(G(['rev-parse', '--abbrev-ref', 'HEAD'], code).trim(), `aw/${ID}`)
     assert.equal(r.baseCommit, G(['rev-parse', 'main'], root).trim())
+  } finally { await cleanup() }
+})
+
+test('prepare: --local clone EXDEV → plain-clone retry succeeds and is logged (DEF-2); non-EXDEV failures do NOT retry', async () => {
+  const { ws, root, code, cleanup } = await world()
+  try {
+    const calls = []
+    const warns = []
+    const origWarn = console.warn
+    console.warn = (m) => warns.push(String(m))
+    try {
+      // hardlink clone across filesystems fails with EXDEV; the retry runs a plain clone for real
+      const exdev = async (cwd, args, timeout) => {
+        calls.push(args)
+        if (args[0] === 'clone' && args.includes('--local')) {
+          return { code: 128, stdout: '', stderr: 'fatal: unable to create hardlink index.js: Invalid cross-device link' }
+        }
+        return gitRun(cwd, args, timeout)
+      }
+      const r = await prepareWorkspace(ws, ID, { project: 'demo', deps: { gitRun: exdev } })
+      assert.equal(r.reused, false)
+      assert.equal(r.crossVolumeFallback, true, 'fallback recorded on the result')
+      assert.match(r.detail, /跨设备|EXDEV/)
+      const clones = calls.filter((a) => a[0] === 'clone')
+      assert.equal(clones.length, 2, 'one --local attempt + one plain retry')
+      assert.ok(clones[0].includes('--local'))
+      assert.ok(!clones[1].includes('--local'), 'retry drops --local')
+      assert.ok(warns.some((w) => /EXDEV|跨设备/.test(w)), 'fallback logged')
+      assert.equal(G(['rev-parse', '--abbrev-ref', 'HEAD'], code).trim(), `aw/${ID}`, 'retry produced a working copy')
+
+      // a generic clone failure must not retry — clean ERR_PREPARE_FAILED after a single attempt
+      const calls2 = []
+      const fails = async (cwd, args) => { calls2.push(args); return { code: 128, stdout: '', stderr: 'fatal: repository not found' } }
+      await initTicket(ws, await loadSquads(join(ws, 'squads')), { id: 'WI-2099-0002', title: 't2', squad: 'standard', repo: root, body: 'b' })
+      await assert.rejects(() => prepareWorkspace(ws, 'WI-2099-0002', { project: 'demo', deps: { gitRun: fails } }), /ERR_PREPARE_FAILED/)
+      assert.equal(calls2.filter((a) => a[0] === 'clone').length, 1, 'no retry for non-EXDEV errors')
+    } finally { console.warn = origWarn }
   } finally { await cleanup() }
 })

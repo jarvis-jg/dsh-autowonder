@@ -8,7 +8,7 @@ import { mkdtemp, rm, readFile, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
-import { readProject, previewStart, previewStop } from './project-store.js'
+import { readProject, previewStart, previewStop, probeHealthUntil } from './project-store.js'
 
 const TIMEOUT = 180_000
 
@@ -154,6 +154,7 @@ export async function verify(ws, args, deps = {}) {
         } catch { /* evidence spill is best-effort */ }
       }
       let started = null
+      let stopNote = '未 start，无可停进程'
       try {
         const startCmd = String(pv.start || '')
         const health = String(pv.health || '')
@@ -161,24 +162,47 @@ export async function verify(ws, args, deps = {}) {
           steps.push({ name: 'start', skipped: true, pass: true, detail: /^https?:\/\//.test(health) ? '无 start 命令，health 将对 URL 直连失败' : '未配置，跳过' })
         } else {
           started = await (deps.previewStart ?? previewStart)(ws, args.id, {})
-          steps.push({ name: 'start', pass: !!started.pid && started.running !== false, pid: started.pid, port: started.port, detail: started.detail })
+          steps.push({ name: 'start', pass: !!started.pid && started.running !== false, pid: started.pid, port: started.port, reused: !!started.reused, detail: started.reused ? `复用运行中实例（pid=${started.pid}，用户/看板先起）` : started.detail })
           if (!health) steps.push({ name: 'health', skipped: true, pass: true, detail: '未配置 health，跳过' })
           else {
             const url = /^https?:\/\//.test(health) ? health.replace(/\{port\}/g, String(started.port)) : undefined
             if (url) gateUrl = url
-            steps.push({ name: 'health', pass: started.healthy === true, ...(url ? { url } : {}), detail: started.healthy === true ? `health OK${url ? ' ' + url : ''}` : (started.detail || 'health 未通过') })
+            // DEF-1 (QA E2E-6a): `healthy` only exists after a fresh start's own poll. A reused
+            // instance (user/dashboard started it) or readyTimeout=0 leaves it undefined — probe
+            // the running server independently (URL fetch 2xx / command exit 0, deadline
+            // readyTimeout) instead of faking a red.
+            let healthy = started.healthy === true
+            let healthDetail
+            if (started.healthy === undefined) {
+              const probed = await probeHealthUntil(health, url, repo, pv.readyTimeout)
+              healthy = probed.ok
+              healthDetail = healthy
+                ? `health OK（${started.reused ? '复用运行中实例，独立探测' : '独立探测'}）${url ? ' ' + url : ''}`
+                : `独立探测未通过（deadline ${Number(pv.readyTimeout) > 0 ? Number(pv.readyTimeout) : 30000}ms）${url ? '：' + url : ''}${started.detail ? '；' + started.detail : ''}`
+            } else {
+              healthDetail = healthy ? `health OK${url ? ' ' + url : ''}` : (started.detail || 'health 未通过')
+            }
+            steps.push({ name: 'health', pass: healthy, ...(url ? { url } : {}), ...(started.reused ? { reused: true } : {}), detail: healthDetail })
           }
         }
       } catch (err) {
         steps.push({ name: 'start', pass: false, detail: head(String((err && err.message) || err), 200) })
       } finally {
-        if (started) await (deps.previewStop ?? previewStop)(ws, args.id).catch(() => {})
+        // Stop only what verify itself started (stop precondition: !reused, DEF-1). A reused
+        // instance was started by the user/dashboard — it is their asset and must survive the gate,
+        // green or red; a verify-owned server is always collected (DR-3, mutation-locked).
+        if (started) {
+          if (started.reused) stopNote = `复用运行中实例（pid=${started.pid}），未 stop——stop 前置条件：!reused，预览是用户资产`
+          else { await (deps.previewStop ?? previewStop)(ws, args.id).catch(() => {}); stopNote = `verify 自起（pid=${started.pid}），finally 已 stop` }
+        }
       }
       const gatePass = steps.every((s) => s.pass)
+      const stop = { ran: !!started && !started.reused, reused: !!(started && started.reused), detail: stopNote }
       try {
-        await writeFile(ev('preview-gate.json'), `${JSON.stringify({ at: new Date().toISOString(), project: project.id, steps, url: gateUrl, logs }, null, 2)}\n`, 'utf8')
+        await writeFile(ev('preview-gate.json'), `${JSON.stringify({ at: new Date().toISOString(), project: project.id, steps, url: gateUrl, logs, stop }, null, 2)}\n`, 'utf8')
       } catch { /* best-effort */ }
-      results.push({ check: 'preview_gate', pass: gatePass, detail: steps.map((s) => `${s.name}:${s.skipped ? 'skip' : s.pass ? '✓' : '✗'}`).join(' ') })
+      const stopTag = started ? (started.reused ? 'skip(复用用户资产，未 stop)' : '✓(自起自停)') : 'skip(未 start)'
+      results.push({ check: 'preview_gate', pass: gatePass, detail: steps.map((s) => `${s.name}:${s.skipped ? 'skip' : s.pass ? '✓' : '✗'}`).join(' ') + ` · stop:${stopTag}` })
     }
   }
 

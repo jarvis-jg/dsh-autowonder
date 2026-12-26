@@ -26,6 +26,8 @@ function occupyPort() {
 }
 
 const ESRCH = (e) => e && e.code === 'ESRCH'
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 
 /** Temp workspace + serverFixture repo + project (start=node server.js, health=URL) + ticket prepared. */
 async function world({ preview } = {}) {
@@ -143,5 +145,25 @@ test('health timing out keeps the process for debugging and reports healthy:fals
     assert.equal(st.healthy, false)
     assert.match(st.detail, /健康检查超时/)
     assert.doesNotThrow(() => process.kill(st.pid, 0), 'process kept for troubleshooting (§7.3)')
+  } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
+})
+
+test('reuse judgment uses the process GROUP (m2): dead leader + living member → reuse, never a second instance', async () => {
+  const { ws, cleanup } = await world({ preview: { start: 'sleep 30 &', health: 'exit 0' } })
+  try {
+    const first = await previewStart(ws, ID)
+    const pid = first.pid
+    // `sleep 30 &` backgrounds the sleeper and sh exits: the leader dies while the group lives on
+    const deadline = Date.now() + 3000
+    while (Date.now() < deadline && alive(pid)) await sleep(50)
+    assert.throws(() => process.kill(pid, 0), ESRCH, 'group leader (sh) exited on its own')
+    assert.doesNotThrow(() => process.kill(-pid, 0), 'the backgrounded sleeper keeps the group alive')
+    const again = await previewStart(ws, ID)
+    assert.equal(again.reused, true, 'a living group counts as running (m2: no double start)')
+    assert.equal(again.pid, pid, 'pid file untouched — no second instance spawned')
+    assert.equal(again.running, true)
+    const sp = await previewStop(ws, ID)
+    assert.equal(sp.stopped, true, 'stop fells the surviving group member too')
+    assert.throws(() => process.kill(-pid, 0), ESRCH, 'group gone after stop')
   } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
 })

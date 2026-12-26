@@ -13,7 +13,7 @@ import { existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 
 import { makeRepo } from '../test-support/git-fixture.js'
-import { validateProject, saveProject } from '../lib/project-store.js'
+import { validateProject, saveProject, previewStart, previewStop, previewStatus } from '../lib/project-store.js'
 import { verify, pickChecks } from '../lib/verifier.js'
 import { initTicket, loadSquads, parseFrontmatter, serializeFrontmatter, FM_ORDER } from '../lib/ticket-store.js'
 
@@ -139,6 +139,59 @@ test('preview_gate with a failing build: gate fails, evidence written, server st
     const pid = gate.steps.find((s) => s.name === 'start').pid
     assert.throws(() => process.kill(pid, 0), ESRCH, 'failed run also stops the server (finally)')
   } finally { await cleanup() }
+})
+
+test('DEF-1 reused preview (user started it first): gate probes health independently → green, user process NOT stopped', async () => {
+  const { ws, id, cleanup } = await world()
+  const pidFile = join(ws, 'tickets', id, 'evidence', 'preview.pid')
+  try {
+    const user = await previewStart(ws, id) // dashboard/board started the preview before verify
+    assert.equal(user.healthy, true)
+    const v = await verify(ws, { id, checks: ['preview_gate'] })
+    assert.equal(v.pass, true, JSON.stringify(v.results, null, 1))
+    const gate = JSON.parse(await readFile(join(ws, 'tickets', id, 'evidence', 'preview-gate.json'), 'utf8'))
+    const start = gate.steps.find((s) => s.name === 'start')
+    const health = gate.steps.find((s) => s.name === 'health')
+    assert.equal(start.reused, true, 'gate records the reuse of the running instance')
+    assert.equal(health.pass, true, `health probed independently: ${health.detail}`)
+    assert.equal(health.reused, true)
+    assert.match(health.detail, /独立探测/)
+    assert.equal(gate.stop.ran, false, 'stop precondition !reused: user asset is not collected')
+    assert.equal(gate.stop.reused, true)
+    assert.match(gate.stop.detail, /!reused/)
+    assert.match(v.results[0].detail, /stop:skip/, 'verify result detail carries the stop semantics')
+    assert.doesNotThrow(() => process.kill(user.pid, 0), 'user preview survives the gate (E2E-6a)')
+    assert.equal((await previewStatus(ws, id)).running, true, 'running instance + pid file intact')
+    assert.ok(existsSync(pidFile))
+  } finally { await previewStop(ws, id).catch(() => {}); await cleanup() }
+})
+
+test('DEF-1 reused preview with command-form health: independent probe (exit 0) → green', async () => {
+  const { ws, cleanup } = await world({ preview: { install: 'true', build: 'true', test: 'node --test', start: 'node server.js', health: 'exit 0' } })
+  try {
+    const user = await previewStart(ws, 'WI-2099-0001')
+    const v = await verify(ws, { id: 'WI-2099-0001', checks: ['preview_gate'] })
+    assert.equal(v.pass, true, JSON.stringify(v.results, null, 1))
+    const gate = JSON.parse(await readFile(join(ws, 'tickets', 'WI-2099-0001', 'evidence', 'preview-gate.json'), 'utf8'))
+    assert.equal(gate.steps.find((s) => s.name === 'health').pass, true, 'command-form probe exit 0')
+    assert.doesNotThrow(() => process.kill(user.pid, 0), 'reused instance survives')
+  } finally { await previewStop(ws, 'WI-2099-0001').catch(() => {}); await cleanup() }
+})
+
+test('DEF-1 reused but unhealthy (exit 1): independent probe red → gate red, and STILL no stop of the user instance', async () => {
+  const { ws, cleanup } = await world({ preview: { install: 'true', build: 'true', test: 'node --test', start: 'node server.js', health: 'exit 1', readyTimeout: 1200 } })
+  try {
+    const user = await previewStart(ws, 'WI-2099-0001') // healthy:false, process kept (§7.3)
+    const v = await verify(ws, { id: 'WI-2099-0001', checks: ['preview_gate'] })
+    assert.equal(v.pass, false)
+    assert.deepEqual(v.failed, ['preview_gate'])
+    const gate = JSON.parse(await readFile(join(ws, 'tickets', 'WI-2099-0001', 'evidence', 'preview-gate.json'), 'utf8'))
+    const health = gate.steps.find((s) => s.name === 'health')
+    assert.equal(health.pass, false, `probe honored the readyTimeout deadline: ${health.detail}`)
+    assert.equal(health.reused, true)
+    assert.equal(gate.stop.ran, false, 'a red gate still does not kill a reused user instance')
+    assert.doesNotThrow(() => process.kill(user.pid, 0), 'user preview survives the red gate')
+  } finally { await previewStop(ws, 'WI-2099-0001').catch(() => {}); await cleanup() }
 })
 
 test('verify deps injection: readProject override → gate skips; args.merge pulls artifact_gate in', async () => {
