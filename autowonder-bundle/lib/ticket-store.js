@@ -442,6 +442,13 @@ const coerce = (v) => (/^\d+$/.test(v) ? Number(v) : v === 'true' ? true : v ===
 
 /* ───────────────────────── init / reset ───────────────────────── */
 
+/**
+ * WI-2026-0025 — 「## 需求特性判定」节：调用方按 A 模板给的 markdown 原样落盘（五行表
+ * ①产物/②确定性/③变更面/④风险/⑤时效 + 判定结论 + 置信由模板保证），工具只负责加节标题；
+ * 位置由调用点保证在「## 现状确认」之前——判定审计先于现状（intake 纪律的机器侧）。
+ */
+const judgementSection = (md) => `## 需求特性判定\n\n${String(md).trim()}\n`
+
 export async function initTicket(ws, squads, args) {
   // Auto-number when id is omitted (board form leaves it blank): WI-<year>-NNNN.
   if (!args.id && !args.reset) args = { ...args, id: nextTicketId(ws, args.likeId) }
@@ -465,6 +472,7 @@ export async function initTicket(ws, squads, args) {
     }
     const ts = nowLocal()
     let fm, body
+    const warnings = []
     if (exists) {
       const t = await readTicket(ws, id)
       fm = { ...t.fm }
@@ -482,7 +490,10 @@ export async function initTicket(ws, squads, args) {
       Object.assign(fm, { status: 'intake', step: 'intake', assignee: 'dispatcher', updated: ts })
       for (const k of ['base_commit', 'head_commit', 'review_round', 'test_round', 'blocked_reason', 'blocked_from']) delete fm[k]
       await writeRegistry(dir, [])
-      await appendLog(dir, `| ${ts} | dispatcher | 重置重跑 | evidence 已归档到 _stale/，frontmatter 回到 intake |`)
+      // WI-2026-0025 — reason（错在①~⑤：<说明>）随重置行入 LOG，判断错误可按维度归因；
+      // 无 reason 时重置行与既有格式逐字一致（行为不变）。表格安全：竖线转义、截断 300 字。
+      const reason = args.reason ? String(args.reason).replace(/\|/g, '\\|').slice(0, 300) : ''
+      await appendLog(dir, `| ${ts} | dispatcher | 重置重跑 | ${reason ? `错在①~⑤：${reason}；` : ''}evidence 已归档到 _stale/，frontmatter 回到 intake |`)
     } else {
       fm = {
         id, title: args.title, type: args.type || 'feature', squad: args.squad,
@@ -496,6 +507,13 @@ export async function initTicket(ws, squads, args) {
       body = (args.body || '').trim() || `# ${args.title}\n\n（正文待补：背景 / 目标 / 范围 / 验收标准 / 约束）\n`
       // Optional structured intake fields (course lesson: 现状确认第零步 + 不做清单).
       const extra = []
+      // WI-2026-0025 — judgement（A 模板 markdown）→「## 需求特性判定」节，unshift 到 extras
+      // 首位，故先于「## 现状确认」落盘；不传 → 无该节（向后兼容）。body 已手写该节则不重复写
+      // （与现状确认/不做清单同款防重手法）；非字符串拒写并给出 warning，不让 "[object Object]" 进票。
+      const judgement = typeof args.judgement === 'string' ? args.judgement.trim() : ''
+      if (args.judgement != null && !judgement) warnings.push('judgement 参数应为 markdown 字符串，已忽略')
+      if (judgement && !/## 需求特性判定/.test(body)) extra.unshift(judgementSection(judgement))
+      else if (judgement) warnings.push('body 已含「## 需求特性判定」节，judgement 参数未重复写入')
       if (args.currentState) extra.push(`## 现状确认\n- current_state: ${args.currentState}\n`)
       if (Array.isArray(args.outOfScope) && args.outOfScope.length) extra.push(`## 不做清单（out_of_scope）\n${args.outOfScope.map((x) => `- ${x}`).join('\n')}\n`)
       if (Array.isArray(args.decisions) && args.decisions.length) extra.push(`## 待决策（decisions）\n${args.decisions.map((x) => `- ${x}`).join('\n')}\n`)
@@ -509,7 +527,6 @@ export async function initTicket(ws, squads, args) {
     if (args.note) await appendLog(dir, `| ${ts} | dispatcher | 备注 | ${args.note.replace(/\|/g, '\\|')} |`)
     notifyTicketChanged({ kind: 'init', id, status: fm.status, step: fm.step })
     const squad = squads[fm.squad]
-    const warnings = []
     if (fm.type && !TYPES.includes(fm.type)) warnings.push(`type "${fm.type}" 非标准（${TYPES.join('/')}）`)
     if (fm.size && !SIZES.includes(fm.size)) warnings.push(`size "${fm.size}" 非标准（S/M/L）`)
     warnings.push(...titleScopeWarnings(fm.title, body))
