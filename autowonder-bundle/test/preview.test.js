@@ -167,3 +167,43 @@ test('reuse judgment uses the process GROUP (m2): dead leader + living member �
     assert.throws(() => process.kill(-pid, 0), ESRCH, 'group gone after stop')
   } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
 })
+
+test('m3 stop with a start-time mismatch treats the pid as stale: never killed, pid file cleared, stopped:false', async () => {
+  const { ws, pidFile, cleanup } = await world()
+  let first
+  try {
+    first = await previewStart(ws, ID)
+    // the m3 window made real: pid file survived (machine reboot / pid recycled) and no longer
+    // describes the live process — the real `ps lstart` comparison must refuse to kill it
+    const forged = { ...JSON.parse(await readFile(pidFile, 'utf8')), startedAt: '2001-01-01T00:00:00+08:00' }
+    await writeFile(pidFile, `${JSON.stringify(forged, null, 2)}\n`)
+    const sp = await previewStop(ws, ID)
+    assert.equal(sp.stopped, false, 'mismatched lstart → stale pid, never killed')
+    assert.match(`${sp.reason || ''} ${sp.detail || ''}`, /陈旧|stale/)
+    assert.doesNotThrow(() => process.kill(first.pid, 0), 'the (possibly unrelated) live process is untouched')
+    assert.equal(existsSync(pidFile), false, 'stale pid file cleared as part of the refusal')
+  } finally {
+    if (first) { try { process.kill(-first.pid, 'SIGKILL') } catch { /* already gone */ } }
+    await cleanup()
+  }
+})
+
+test('m3 start with a stale pid file does not reuse: a fresh instance spawns and reclaims the pid file', async () => {
+  const { ws, pidFile, cleanup } = await world()
+  let first
+  try {
+    first = await previewStart(ws, ID)
+    const forged = { ...JSON.parse(await readFile(pidFile, 'utf8')), startedAt: '2001-01-01T00:00:00+08:00' }
+    await writeFile(pidFile, `${JSON.stringify(forged, null, 2)}\n`)
+    const second = await previewStart(ws, ID)
+    assert.notEqual(second.pid, first.pid, 'stale pid → reuse refused, a fresh instance spawned')
+    assert.notEqual(second.reused, true, 'refusal is explicit, not a silent reuse')
+    assert.match(second.detail || '', /陈旧|stale/, 'detail explains the stale-pid refusal')
+    assert.equal(JSON.parse(await readFile(pidFile, 'utf8')).pid, second.pid, 'pid file now tracks the fresh instance')
+    assert.doesNotThrow(() => process.kill(first.pid, 0), 'the unrelated first process is never touched by the fresh start')
+  } finally {
+    await previewStop(ws, ID).catch(() => {}) // collect the fresh (second) instance
+    if (first) { try { process.kill(-first.pid, 'SIGKILL') } catch { /* already gone */ } }
+    await cleanup()
+  }
+})
