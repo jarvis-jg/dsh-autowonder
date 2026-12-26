@@ -107,7 +107,27 @@
 | ✅ 11.3 | close 路径联动：done 时 indexLessons → promoteRecurringLessons → `ruleGapsOpen` 计数随 transition/handoff 返回 | |
 | ⬜ 11.4 | ruleGaps 的看板 UI（罗列未分流缺口）——后端已就绪，纯前端 | |
 | ⬜ 11.5 | lesson 结构化标签（frontmatter tags）替代 title 岗位标记——更稳但需迁移 133 条 | |
+
+## Phase 12 — 项目化工作空间（用户需求立项 2026-12-26）
+
+用户原始想法 + 16 条漏洞审视（V1–V16）+ 方案：`PROJECT-WORKSPACE-DESIGN.md`。承载工单 **WI-2026-0014**（standard / L）。
+基建：dsh-workspace 完成 git init，基线 commit `580abb0`（.gitignore 排除 tickets/、playground/、outputs/、digital-humans/、node_modules、wps-mcp-bundle/.venv）。
+
+| # | 项 | 状态 |
+|---|---|---|
+| ✅ 12.0 | 设计审视：16 条漏洞（并行共享 checkout、凭据、幂等、端口冲突、硬编码 main、越权自动化边界…）+ 方案文档 | PROJECT-WORKSPACE-DESIGN.md |
+| ✅ 12.1 | 基建：dsh-workspace git init + .gitignore + 基线 commit | 580abb0 |
+| ✅ 12.2 | 项目注册表 projects.json（repo/prodBranch/预览四件套）CRUD + 校验 | WI-0014：validateProject 校验 repo/分支/端口；dryRun 供看板「校验」；远程 URL 放行留 prepare 验证 |
+| ✅ 12.3 | 每工单独立 clone：prepare 幂等 → `tickets/<id>/code/`，分支 `aw/<id>` 基于生产分支 HEAD | WI-0014：reused:true 复用不重建；force:true 才重建无效 code/；半途失败自动清理 |
+| ✅ 12.4 | 预览环境生命周期：start/stop/status（PID+日志+健康轮询+进程树清理） | WI-0014：detached 进程组 + kill(-pid) 杀树；AW_PORT+PORT 双注入；PID/日志落 evidence/；stop 幂等 |
+| ✅ 12.5 | verify 扩展：preview_gate（四件套全绿）+ base_fresh；prodBranch 替代硬编码 main | WI-0014：无 project 旧票行为逐字不变（pickChecks 回归快照锁定）；verify 第三参 deps 可注入 |
+| ✅ 12.6 | releasing 新语义：预览验证 + 交付报告；平台不自动 merge 生产分支、不打 tag（V10 用户接管边界） | WI-0014：preview_gate 进 releasing 组；artifact_gate 仅 args.merge 显式要求时加入 |
+| ✅ 12.7 | 看板「项目」页签 + 新建工单选项目 + 卡片/详情显示 project/分支/预览 | WI-0014：双语 DICT；node --check 通过 |
+| ✅ 12.8 | 工具 ticket_workspace（prepare/start/stop/status）+ HTTP 路由（projects/preview/workspace） | WI-0014：deps 8 注入点；owner-only 沿用 |
+| ✅ 12.9 | E2E：fixture 仓库 → 注册项目 → 开票 → prepare → preview_gate 全绿 → 交付报告 | WI-0014：test/workspace-e2e.test.js（preview 进程零残留断言） |
+
 ## 原则
+
 
 - **owner 直接操作仅限 docs**（README / 公约 / ROADMAP），且**不打 tag**——tag 只能由 release 岗经工单流程打。Phase 4.5 曾误打 v0.6.1，已删。
 

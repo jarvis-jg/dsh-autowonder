@@ -57,6 +57,18 @@
 | `deploy_target` | **留空 = 不部署**，止于合并到主分支 + 打 tag |
 | `branch` | 默认 `wi/<id>`，一工单一分支 |
 
+### 项目化工作空间（WI-2026-0014）
+
+对同一个代码仓库反复开票时，先用「项目」把仓库与预览命令登记一次，之后每张工单获得**独立工作副本**，互不踩踏：
+
+1. **注册项目**：看板「项目」页签 → 新建项目：仓库路径（本地绝对路径或远程 URL）、生产分支（默认 `main`）、预览四件套命令（install / build / test / start / health，空 = 跳过）。点「校验」只验证不落盘。`start` 从环境变量 `AW_PORT` / `PORT` 读端口（0 = 自动分配空闲端口）；`health` 填 `http://127.0.0.1:{port}/health` 这样的 URL 或任意 exit 0 即就绪的命令。
+2. **开票选项目**：新建工单时从项目下拉选择，repo 自动带出（仍可手改）；frontmatter 记 `project`，分支默认 `aw/<id>`。
+3. **prepare**：对调度员说（或工具直调）`ticket_workspace`（action=prepare）→ 幂等 clone 到 `tickets/<id>/code/`，分支 `aw/<id>` 基于生产分支 HEAD，frontmatter 记 `project` / `base_commit` / `code_root`。重复 prepare 返回 `reused:true` 且不碰未提交改动；无效的 code/ 需 `force:true` 才重建（防误删）。
+4. **实现与验证**：岗位改动一律发生在 `tickets/<id>/code/` 内（V15 纪律）。verify 在 `releasing` 步自动跑 `base_fresh`（基点落后生产分支 → warning）与 `preview_gate`（四件套逐项全绿才过，start/health 真实起停预览 server，无论成败 finally 必停进程）。证据落 `evidence/preview-gate.json` 与 `preview-*.log`。
+5. **发布边界**：平台不自动 merge 生产分支、不打 tag；releasing 棒的语义 = 预览验证 + 交付报告（分支、base..head、预览 URL、日志指针），合并由你接管。
+
+无 `project` 字段的旧工单一切行为不变（回归测试锁定序列化逐字节一致）。
+
 ### 工单目录谁写什么
 
 | 文件 | 谁写 | 通过什么 |
@@ -105,6 +117,7 @@ intake → [pm] clarifying → [dev] design+plan → [dev] implement
 | 新增岗位 | 新建 `aw-<role>`（关闭委派）→ 加入调度员「可派工的团队成员」→ 在小队文件登记 |
 | 换模型 | 派工时 `subagent` 支持 `provider/model/reasoning_effort` |
 | 多仓库 | 每张工单的 `repo` 独立，无需改配置 |
+| 多工单并行同一仓库 | 注册项目后开票选项目，每票独立 `tickets/<id>/code/` 工作副本 + `aw/<id>` 分支 |
 
 ## 6. 已知限制
 
