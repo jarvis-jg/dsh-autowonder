@@ -9,6 +9,7 @@ import {
   initTicket, transition, handoff, board, loadSquads, resolveWorkspace, lossless,
 } from './lib/ticket-store.js'
 import { verify } from './lib/verifier.js'
+import { prepareWorkspace, previewStart, previewStop, previewStatus } from './lib/project-store.js'
 import { startSelfReload } from './lib/self-reload.js'
 import { defaultDeps, handleSafe } from './lib/routes.js'
 import { onTicketChanged, recordRuleGaps, listRuleGaps } from './lib/ticket-store.js'
@@ -214,6 +215,32 @@ export function apply(ctx, config) {
       return lj(verify)(ws(ctx, args, exec), args)
     },
   }), 'autowonder: ticket_verify')
+
+  ctx.tools.register(defineTool({
+    name: 'ticket_workspace',
+    description: '工单工作副本与预览环境：prepare（幂等 clone 到 tickets/<id>/code/，分支 aw/<id>，基点=生产分支 HEAD，frontmatter 记 project/base_commit）；start（起预览 server：端口分配+PID+日志+健康轮询）；stop（杀进程树）；status（查运行状态）。prepare 重复调用复用不重建（reused:true）。',
+    parameters: {
+      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录' },
+      id: { type: 'string', required: true, description: '工单 ID' },
+      action: { type: 'string', required: true, description: 'prepare | start | stop | status' },
+      options: { type: 'object', description: '{ port?, readyTimeout?, project?, force? }：start 传端口与健康超时；prepare 可传 project 覆盖与 force:true 重建无效 code/' },
+    },
+    output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
+    isConcurrencySafe: () => false,
+    async execute(args, exec) {
+      const workspace = ws(ctx, args, exec)
+      const o = args.options || {}
+      const dispatch = {
+        prepare: () => prepareWorkspace(workspace, args.id, { project: o.project, force: o.force }),
+        start: () => previewStart(workspace, args.id, { port: o.port, readyTimeout: o.readyTimeout }),
+        stop: () => previewStop(workspace, args.id),
+        status: () => previewStatus(workspace, args.id),
+      }
+      const fn = dispatch[String(args.action || '').trim().toLowerCase()]
+      if (!fn) throw new Error(`ERR_BAD_ACTION: action 不合法：${args.action}（可用：prepare / start / stop / status）`)
+      return lj(fn)()
+    },
+  }), 'autowonder: ticket_workspace')
 
   // HTTP for the Web board: thin adapter over the pure route handlers in lib/routes.js.
   const deps = defaultDeps(ctx)
