@@ -8,7 +8,7 @@ import { mkdtemp, rm, readFile, writeFile, access, readdir, stat } from 'node:fs
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
-import { readProject, previewStart, previewStop, probeHealthUntil } from './project-store.js'
+import { readProject, previewStart, previewStop, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX } from './project-store.js'
 
 const TIMEOUT = 180_000
 /** R-1 (WI-2026-0015): keep this many timestamped preview-gate round files, prune older ones. */
@@ -201,11 +201,14 @@ export async function verify(ws, args, deps = {}) {
             let healthy = started.healthy === true
             let healthDetail
             if (started.healthy === undefined) {
-              const probed = await probeHealthUntil(health, url, repo, pv.readyTimeout)
+              // R-3 (WI-2026-0015): probe deadline is clamped to the verify upper bound — a
+              // pathological readyTimeout can no longer legally hold verify hostage.
+              const gateDeadline = Math.min(Number(pv.readyTimeout) > 0 ? Number(pv.readyTimeout) : 30000, PREVIEW_READY_TIMEOUT_MAX)
+              const probed = await (deps.probeHealthUntil ?? probeHealthUntil)(health, url, repo, gateDeadline)
               healthy = probed.ok
               healthDetail = healthy
                 ? `health OK（${started.reused ? '复用运行中实例，独立探测' : '独立探测'}）${url ? ' ' + url : ''}`
-                : `独立探测未通过（deadline ${Number(pv.readyTimeout) > 0 ? Number(pv.readyTimeout) : 30000}ms）${url ? '：' + url : ''}${started.detail ? '；' + started.detail : ''}`
+                : `独立探测未通过（deadline ${gateDeadline}ms，钳制上界 ${PREVIEW_READY_TIMEOUT_MAX}ms）${url ? '：' + url : ''}${started.detail ? '；' + started.detail : ''}`
             } else {
               healthDetail = healthy ? `health OK${url ? ' ' + url : ''}` : (started.detail || 'health 未通过')
             }

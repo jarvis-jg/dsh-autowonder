@@ -222,6 +222,23 @@ test('DEF-1 reused but unhealthy (exit 1): independent probe red → gate red, a
   } finally { await previewStop(ws, 'WI-2099-0001').catch(() => {}); await cleanup() }
 })
 
+test('R-3 gate probe deadline is clamped to the 180s verify upper bound (a pathological readyTimeout cannot hold verify hostage)', async () => {
+  const { ws, root, id, cleanup } = await world()
+  try {
+    // legacy config predating the R-3 registry bound: saved unvalidated, exactly how it would
+    // have landed before validateProject grew its upper bound (defense in depth, gate-side line)
+    await saveProject(ws, { id: 'demo', name: 'Demo', repo: root, prodBranch: 'main', preview: { ...FULL_PREVIEW, readyTimeout: 3_600_000 }, createdAt: '2026-01-01T00:00:00+08:00' })
+    const user = await previewStart(ws, id, { readyTimeout: 0 }) // reused instance, healthy stays undefined
+    const seen = []
+    const v = await verify(ws, { id, checks: ['preview_gate'] }, {
+      probeHealthUntil: async (health, url, cwd, deadline) => { seen.push(deadline); return { ok: true } },
+    })
+    assert.equal(v.pass, true, JSON.stringify(v.results, null, 1))
+    assert.equal(seen.length, 1, 'the gate probed exactly once through the injected seam')
+    assert.ok(seen[0] > 0 && seen[0] <= 180_000, `deadline clamped to ≤180000ms, got ${seen[0]}`)
+  } finally { await previewStop(ws, id).catch(() => {}); await cleanup() }
+})
+
 test('verify deps injection: readProject override → gate skips; args.merge pulls artifact_gate in', async () => {
   const { ws, id, cleanup } = await world()
   try {

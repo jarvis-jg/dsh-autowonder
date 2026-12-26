@@ -59,6 +59,12 @@ export async function branchExists(p, branch) {
 export const PROJECT_ID_RE = /^[a-z][a-z0-9-]{0,31}$/
 const projectsFile = (ws) => join(ws, 'projects.json')
 const PREVIEW_KEYS = ['install', 'build', 'test', 'start', 'health']
+/**
+ * R-3 (WI-2026-0015): upper bound for preview.readyTimeout. verify's own git/test timeout is 180s and
+ * does not cover the preview gate probe, so an unbounded readyTimeout would let verify be legally
+ * held hostage by a pathological config — the gate probe deadline is clamped to the same bound.
+ */
+export const PREVIEW_READY_TIMEOUT_MAX = 180_000
 
 async function readProjectsRaw(ws) {
   const f = projectsFile(ws)
@@ -119,6 +125,11 @@ export async function validateProject(ws, input) {
   const preview = {
     port: num(rawPreview.port, 'port') ?? 0,
     readyTimeout: num(rawPreview.readyTimeout, 'readyTimeout') ?? 30000,
+  }
+  if (preview.readyTimeout > PREVIEW_READY_TIMEOUT_MAX) {
+    throw new Error(`ERR_BAD_PREVIEW_CONFIG: preview.readyTimeout 超上界：${preview.readyTimeout}ms > ${PREVIEW_READY_TIMEOUT_MAX}ms（180s）。`
+      + `上界理由：verify 总超时 TIMEOUT=180s 不覆盖 preview_gate 健康探测，更大的值会让 gate 探测合法拖住 verify；`
+      + `gate 侧已同步把探测 deadline 钳制到该上界（收到 ${preview.readyTimeout}）`)
   }
   for (const k of PREVIEW_KEYS) {
     const v = rawPreview[k] == null ? '' : String(rawPreview[k])
