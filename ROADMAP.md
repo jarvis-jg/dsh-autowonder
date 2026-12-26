@@ -143,7 +143,8 @@ P-n 新增——`ticket_board` 行加 `lastActivity`（工单 clone 最近 commi
 | ✅ 13.0 | 触发：WI-0017 首派被环境重启静默杀死、调度员傻等（用户点名才发现）——唤醒源缺口 | 经验已吸收 |
 | ✅ 13.1 | 纪律层：aw-dispatcher SKILL 活性巡检（marker 幂等）+ 快照同步 | f4c917b |
 | ✅ 13.2 | 机检层：ticket_board 加 lastActivity/activityStale（产出停滞判据） | WI-2026-0020（049ce3a） |
-| ✅ 13.3 | 通用巡检：new_once 专用巡检会话 + 每 15 分钟定时（schedule-73aaf189），默认报告模式、连续两轮停滞才判中断、不自行派工（自动续派 opt-in 另议） | 2026-12-26T22:00 起生效 |
+| ✅ 13.3 | 通用巡检：独立会话每 15 分钟（报告模式，schedule-73aaf189） | 双眼冗余 |
+| ✅ 13.7 | **档位 1 值守开启（需求方授权）**：调度员会话值守循环 schedule-0abb1ee4（每 45 分钟：停滞处置 S 票自动重派/无在途从 _backlog 自动开 1 张/熔断护栏）+ Windows 验收提醒 schedule-869b7d03（12-29） | 23:45 起 |
 | ✅ 13.4 | Windows 兼容（W1–W6 + GUIDE Windows 专节，DR-1 收口）；真机验收移交用户 | WI-2026-0019（06886ff） |
 | ✅ 13.5 | 部署文档：GUIDE §10（0019 交付）+ 环境清单（node≥18/git≥2.28/Python 仅 WPS MCP 需要） | 06886ff |
 | ✅ 13.6 | **决策载体 spike（WI-0022）**：decision squad 零代码全流程走通，ADR-0001 归档+rule-gap 分流+技能纪律落地；多载体路线=postmortem→case file，下载体试点先补 squad stepHints | 0022 |
