@@ -270,6 +270,10 @@ export async function board(ws) {
         priority: t.fm.priority || '', repo: t.fm.repo || '',
         project: t.fm.project || '', branch: t.fm.branch || '', // WI-2026-0014; '' on old tickets, client hides empty
         minutes: Number.isFinite(created) && Number.isFinite(updated) ? Math.round((updated - created) / 60000) : null,
+        // WI-2026-0021 V-a — creation instant (Date.parse ms) for the board sort selector;
+        // null when `created` is missing/unparseable (client sinks those tickets last).
+        // isFinite form over `Date.parse(...) || null` so a hypothetical 0 stays 0, not null.
+        createdAt: Number.isFinite(created) ? created : null,
         openItems: t.openItems.length, blockingOpen: t.blockingOpen.length,
         evidence: t.evidence.length,
       }

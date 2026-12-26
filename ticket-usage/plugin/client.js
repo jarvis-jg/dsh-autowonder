@@ -153,6 +153,35 @@ window.__ModuleLoader__.load({
       return ''
     }
 
+    /* ───────── WI-2026-0021 V-f — ticket-list sort primitives (client copy) ─────────
+     * The DSH web module loader has no relative `require`, so client.js cannot import
+     * lib/sort.js (the node-tested single source of truth). Below are its inline copies,
+     * exposed as `__pure` on the plugin definition; test/sort.test.js drift-checks lib vs
+     * client on a fixed fixture — keep the two in sync. */
+    const SORT_KEYS = ['total', 'input', 'output', 'runs', 'id']
+    const DEFAULT_SORT_KEY = 'input'
+    function usageTotal(t) {
+      return (Number(t && t.inputTokens) || 0) + (Number(t && t.outputTokens) || 0)
+    }
+    function normalizeSortKey(v, fallback = DEFAULT_SORT_KEY) {
+      return SORT_KEYS.includes(v) ? v : fallback
+    }
+    function compareTicketUsage(a, b, sortKey) {
+      if (sortKey === 'id') return String(a && a.id).localeCompare(String(b && b.id))
+      if (sortKey === 'output') return (Number(b && b.outputTokens) || 0) - (Number(a && a.outputTokens) || 0)
+      if (sortKey === 'runs') {
+        const ra = Array.isArray(a && a.runs) ? a.runs.length : 0
+        const rb = Array.isArray(b && b.runs) ? b.runs.length : 0
+        return rb - ra
+      }
+      if (sortKey === 'total') return usageTotal(b) - usageTotal(a)
+      return (Number(b && b.inputTokens) || 0) - (Number(a && a.inputTokens) || 0)
+    }
+    function sortTicketRows(list, sortKey) {
+      const src = Array.isArray(list) ? list : []
+      return [...src].sort((x, y) => compareTicketUsage(x, y, sortKey))
+    }
+
     async function apiGet(path) {
       const res = await fetch(`${API_BASE}${path}`, { credentials: 'same-origin' })
       const data = await res.json().catch(() => ({}))
@@ -232,14 +261,9 @@ window.__ModuleLoader__.load({
       }, [load])
 
       const rows = useMemo(() => {
-        const list = (data?.tickets || []).slice()
+        const list = data?.tickets || []
         const filtered = hideZero ? list.filter((t) => t.runs.length > 0) : list
-        return filtered.sort((a, b) => {
-          if (sortKey === 'id') return a.id.localeCompare(b.id)
-          if (sortKey === 'output') return b.outputTokens - a.outputTokens
-          if (sortKey === 'runs') return b.runs.length - a.runs.length
-          return b.inputTokens - a.inputTokens
-        })
+        return sortTicketRows(filtered, sortKey) // WI-2026-0021 V-f: canonical pure sorter (lib/sort.js copy)
       }, [data, sortKey, hideZero])
 
       if (loading) return h('div', { className: 'tu-page' }, h('div', { className: 'tu-container' }, h('div', { className: 'tu-empty' }, '正在加载工单用量…')))
@@ -291,6 +315,7 @@ window.__ModuleLoader__.load({
                 h('label', { className: 'tu-legend', style: { cursor: 'pointer' } },
                   h('input', { type: 'checkbox', checked: hideZero, onChange: (e) => setHideZero(e.target.checked) }), '隐藏无用量工单'),
                 h('select', { className: 'tu-btn', style: { height: 30 }, value: sortKey, onChange: (e) => setSortKey(e.target.value) },
+                  h('option', { value: 'total' }, '按总量排序'),
                   h('option', { value: 'input' }, '按输入排序'),
                   h('option', { value: 'output' }, '按输出排序'),
                   h('option', { value: 'runs' }, '按棒次排序'),
@@ -408,6 +433,9 @@ window.__ModuleLoader__.load({
           label: () => '工单用量',
         }, TicketUsageFootCard))
       },
+      // Test surface for node --test (no React runtime needed): the inline copies of
+      // lib/sort.js primitives, drift-checked by test/sort.test.js.
+      __pure: { SORT_KEYS, DEFAULT_SORT_KEY, normalizeSortKey, usageTotal, compareTicketUsage, sortTicketRows },
     }
   },
 })

@@ -47,6 +47,11 @@ window.__ModuleLoader__.load({
       // the Chinese values (later object-literal keys win), so zh cards showed "stale Xm".
       'card.stale': '超时', 'card.staleHint': '当前步骤用时超过预期的 2 倍',
       'card.activityStale': '产出停滞', 'card.activityStaleHint': '最近产出（evidence / 提交）距今超过预期的 2 倍',
+      // WI-2026-0021: board sort selector + per-ticket usage badge.
+      'page.sort': '排序', 'sort.createdDesc': '创建时间 ↓（新→旧）', 'sort.createdAsc': '创建时间 ↑（旧→新）',
+      'sort.usageDesc': '工单用量 ↓（多→少）', 'sort.usageAsc': '工单用量 ↑（少→多）',
+      'sort.unavailable': '用量数据不可用，已按创建时间排序',
+      'card.usage': '用量',
       'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
       'msg.presetUnavailable': '无法发起会话：uiWorkspace 不可用', 'msg.saved': '已保存',
       'tab.projects': '项目',
@@ -84,6 +89,11 @@ window.__ModuleLoader__.load({
       'role.dispatcher': 'dispatcher', 'role.pm': 'pm', 'role.dev': 'dev', 'role.reviewer': 'reviewer', 'role.qa': 'qa', 'role.release': 'release', 'role.human': 'human',
       'card.stale': 'stale', 'card.staleHint': 'this step has taken more than 2× the expected time',
       'card.activityStale': 'stalled', 'card.activityStaleHint': 'no output (evidence / commits) for more than 2× the expected time',
+      // WI-2026-0021: board sort selector + per-ticket usage badge.
+      'page.sort': 'Sort', 'sort.createdDesc': 'Created ↓ (newest first)', 'sort.createdAsc': 'Created ↑ (oldest first)',
+      'sort.usageDesc': 'Usage ↓ (most first)', 'sort.usageAsc': 'Usage ↑ (least first)',
+      'sort.unavailable': 'Usage data unavailable — sorted by creation time',
+      'card.usage': 'usage',
       'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
       'msg.presetUnavailable': 'Cannot start session: uiWorkspace unavailable', 'msg.saved': 'Saved',
       'tab.projects': 'Projects',
@@ -182,6 +192,60 @@ window.__ModuleLoader__.load({
 
     function fmtMinutes(m) { if (m == null) return '—'; if (m < 60) return `${m} min`; return `${Math.floor(m / 60)}h ${m % 60}m` }
 
+    /* ───────── WI-2026-0021 — board sort primitives (client copy) ─────────
+     * The DSH web module loader has no relative `require`, so client.js cannot import
+     * lib/board-sort.js (the node-tested single source of truth). Below are its inline
+     * copies, exposed as `__pure` on the plugin definition; test/board-sort.test.js
+     * drift-checks lib vs client on a fixed fixture — keep the two in sync. */
+    const SORT_MODES = ['created-desc', 'created-asc', 'usage-desc', 'usage-asc']
+    const DEFAULT_SORT_MODE = 'created-desc'
+    function normalizeSortMode(v, fallback = DEFAULT_SORT_MODE) { return SORT_MODES.includes(v) ? v : fallback }
+    function usageEntryOf(usageMap, id) { return usageMap && typeof usageMap.get === 'function' ? usageMap.get(id) : undefined }
+    function compareTickets(a, b, mode, usageMap) {
+      if (mode === 'usage-desc' || mode === 'usage-asc') {
+        const ua = usageEntryOf(usageMap, a.id)
+        const ub = usageEntryOf(usageMap, b.id)
+        if (!ua && ub) return 1 // V-d: no-data tickets sink to the bottom in BOTH directions
+        if (ua && !ub) return -1
+        if (ua && ub) {
+          const d = ua.tokens - ub.tokens
+          if (d !== 0) return mode === 'usage-desc' ? -d : d
+        }
+        return 0
+      }
+      // V-g: createdAt is already Date.parse ms (or null) — numeric compare, never string.
+      const ta = Number.isFinite(a && a.createdAt) ? a.createdAt : null
+      const tb = Number.isFinite(b && b.createdAt) ? b.createdAt : null
+      if (ta === null && tb === null) return 0
+      if (ta === null) return 1
+      if (tb === null) return -1
+      return mode === 'created-asc' ? ta - tb : tb - ta
+    }
+    function sortGroupedTickets(grouped, mode, usageMap) {
+      const entries = grouped instanceof Map ? [...grouped.entries()] : Array.isArray(grouped) ? grouped : []
+      return entries.map(([ws, list]) => [ws, [...(Array.isArray(list) ? list : [])].sort((x, y) => compareTickets(x, y, mode, usageMap))])
+    }
+    function buildUsageMap(summary) {
+      if (!summary || typeof summary !== 'object' || !Array.isArray(summary.tickets)) return null // V-c: never throw
+      const map = new Map()
+      for (const t of summary.tickets) {
+        if (!t || typeof t !== 'object' || typeof t.id !== 'string' || !t.id) continue
+        const runs = Array.isArray(t.runs) ? t.runs.length : 0
+        if (runs <= 0) continue
+        map.set(t.id, { tokens: (Number(t.inputTokens) || 0) + (Number(t.outputTokens) || 0), calls: Number(t.calls) || 0, runs })
+      }
+      return map
+    }
+    function trim1(x) { const s = x.toFixed(1); return s.endsWith('.0') ? s.slice(0, -2) : s }
+    function abbrevTokens(n) {
+      const v = Number(n)
+      if (!Number.isFinite(v)) return '—'
+      const abs = Math.abs(v)
+      if (abs >= 1e6) return trim1(v / 1e6) + 'M'
+      if (abs >= 1e3) return trim1(v / 1e3) + 'k'
+      return String(Math.round(v))
+    }
+
     /** n2 (WI-2026-0016): strict port input — blank = auto (0); otherwise an integer string 0–65535 only.
      *  No silent coercion (the old `Number(v) || 0` swallowed garbage as 0), mirroring the server's
      *  strict ERR_BAD_PREVIEW_CONFIG semantics (A-7). */
@@ -261,7 +325,7 @@ window.__ModuleLoader__.load({
     const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) })
 
     /* ───────── cards ───────── */
-    function TicketCard({ t, tr, selected, onOpen }) {
+    function TicketCard({ t, tr, usage, selected, onOpen }) {
       const pct = progressOf(t)
       const dot = t.status === 'done' ? 'done' : t.status === 'blocked' ? 'blocked' : t.status === 'intake' ? '' : 'running'
       const cls = 'aw-card' + (t.status === 'blocked' ? ' is-blocked' : '') + (t.status === 'done' ? ' is-done' : '') + (t.stale ? ' is-stale' : '') + (t.activityStale ? ' is-act-stale' : '') + (selected ? ' is-selected' : '')
@@ -269,6 +333,8 @@ window.__ModuleLoader__.load({
       if (t.size) tags.push(h('span', { key: 'sz', className: 'aw-tag' }, t.size))
       if (t.project) tags.push(h('span', { key: 'pj', className: 'aw-tag', title: t.project }, t.project))
       if (t.branch && !String(t.branch).startsWith('wi/')) tags.push(h('span', { key: 'br', className: 'aw-tag' }, t.branch))
+      // WI-2026-0021 V-c — usage badge only when /ticket-usage/summary delivered data for this ticket.
+      if (usage && Number.isFinite(usage.tokens)) tags.push(h('span', { key: 'us', className: 'aw-tag', title: `${tr('card.usage')}: ${usage.tokens.toLocaleString('en-US')} tokens · ${usage.runs} runs` }, `${tr('card.usage')} ${abbrevTokens(usage.tokens)}`))
       if (t.blockingOpen > 0) tags.push(h('span', { key: 'bl', className: 'aw-tag block' }, `${t.blockingOpen} ${tr('col.blocking')}`))
       if (t.openItems > t.blockingOpen) tags.push(h('span', { key: 'as', className: 'aw-tag', title: tr('detail.assumptions') }, `A×${t.openItems - t.blockingOpen}`))
       if (t.stale) tags.push(h('span', { key: 'st', className: 'aw-tag stale', title: `${tr('card.staleHint')}（${t.stepMinutes}/${t.expectedMinutes} min）` }, `${tr('card.stale')} ${t.stepMinutes}m`))
@@ -598,6 +664,29 @@ window.__ModuleLoader__.load({
       const [err, setErr] = useState(null)
       const [auto, setAuto] = useState(true)
       const [filter, setFilter] = useState('all')
+      // WI-2026-0021 V-b/V-i — sort selector: persisted preference (localStorage aw.sortMode),
+      // default created-desc (创建时间倒序), junk values fall back to the default.
+      const [sortMode, setSortMode] = useState(() => { try { return normalizeSortMode(localStorage.getItem('aw.sortMode') || undefined) } catch { return DEFAULT_SORT_MODE } })
+      useEffect(() => { try { localStorage.setItem('aw.sortMode', sortMode) } catch {} }, [sortMode])
+      // WI-2026-0021 V-c — per-ticket usage from /ticket-usage/summary (cross-plugin data,
+      // pure front-end composition; the ticket-usage HTTP routes are untouched). Tri-state:
+      // undefined = loading, null = unavailable (2s AbortController timeout / HTTP error /
+      // unexpected shape) → usage options disabled + preference falls back to created-desc.
+      // Silent degrade: the board must NEVER fail to load because usage data is broken.
+      const [usageMap, setUsageMap] = useState(undefined)
+      useEffect(() => {
+        let alive = true
+        const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
+        const timer = setTimeout(() => { if (ac) ac.abort() }, 2000)
+        fetch('ticket-usage/summary', { credentials: 'same-origin', signal: ac ? ac.signal : undefined })
+          .then((res) => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json() })
+          .then((d) => { if (alive) setUsageMap(buildUsageMap(d)) })
+          .catch(() => { if (alive) setUsageMap(null) })
+          .finally(() => clearTimeout(timer))
+        return () => { alive = false; clearTimeout(timer); if (ac) ac.abort() }
+      }, [])
+      const usageAvailable = usageMap instanceof Map
+      useEffect(() => { if (usageMap === null && (sortMode === 'usage-desc' || sortMode === 'usage-asc')) setSortMode(DEFAULT_SORT_MODE) }, [usageMap, sortMode])
       const [selected, setSelected] = useState(() => { try { return JSON.parse(localStorage.getItem('aw.selected') || 'null') } catch { return null } })
       const [showNew, setShowNew] = useState(false)
       const [tab, setTab] = useState(() => { try { return localStorage.getItem('aw.tab') || 'tickets' } catch { return 'tickets' } })
@@ -622,9 +711,15 @@ window.__ModuleLoader__.load({
       useEffect(() => { if (!toastMsg) return; const id = setTimeout(() => setToastMsg(null), 3200); return () => clearTimeout(id) }, [toastMsg])
 
       const all = useMemo(() => (data?.groups || []).flatMap((g) => g.tickets.map((x) => ({ ...x, workspace: g.workspace }))), [data])
-      const shown = useMemo(() => all.filter((x) => filter === 'all' || x.status === filter).sort((a, b) => (b.minutes || 0) - (a.minutes || 0)), [all, filter])
+      // V-b: default order is now creation time desc (was minutes desc). V-e: sorting happens
+      // per workspace group — the group structure and the group order are untouched.
+      const shown = useMemo(() => all.filter((x) => filter === 'all' || x.status === filter), [all, filter])
+      const groups = useMemo(() => {
+        const m = new Map()
+        for (const x of shown) { if (!m.has(x.workspace)) m.set(x.workspace, []); m.get(x.workspace).push(x) }
+        return sortGroupedTickets(m, sortMode, usageMap)
+      }, [shown, sortMode, usageMap])
       const active = all.filter((x) => !['done', 'cancelled'].includes(x.status)).length
-      const groups = useMemo(() => { const m = new Map(); for (const x of shown) { if (!m.has(x.workspace)) m.set(x.workspace, []); m.get(x.workspace).push(x) } return [...m.entries()] }, [shown])
       const openInDispatcher = (id) => {
         const uiWorkspace = ctx.get('uiWorkspace')
         if (!uiWorkspace) { toast(t('msg.presetUnavailable')); return }
@@ -641,6 +736,11 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'lessons', className: 'aw-tab' + (tab === 'lessons' ? ' on' : ''), onClick: () => setTab('lessons') }, tr('tab.lessons'))),
           tab === 'tickets' && h('select', { className: 'aw-select', value: filter, onChange: (e) => setFilter(e.target.value), 'aria-label': t('page.filterAll') },
             h('option', { value: 'all' }, t('page.filterAll')), ...['intake', 'implementing', 'reviewing', 'testing', 'releasing', 'blocked', 'done'].map((s) => h('option', { key: s, value: s }, t('status.' + s)))),
+          tab === 'tickets' && h('select', { className: 'aw-select', value: sortMode, onChange: (e) => setSortMode(e.target.value), 'aria-label': t('page.sort'), title: usageAvailable ? undefined : t('sort.unavailable') },
+            h('option', { value: 'created-desc' }, t('sort.createdDesc')),
+            h('option', { value: 'created-asc' }, t('sort.createdAsc')),
+            h('option', { value: 'usage-desc', disabled: !usageAvailable }, t('sort.usageDesc')),
+            h('option', { value: 'usage-asc', disabled: !usageAvailable }, t('sort.usageAsc'))),
           tab === 'tickets' && h(React.Fragment, null,
             h('label', { className: 'aw-check' }, h('input', { type: 'checkbox', checked: auto, onChange: (e) => setAuto(e.target.checked) }), t('page.auto')),
             h('button', { type: 'button', className: 'aw-btn', onClick: load }, t('page.refresh')),
@@ -654,7 +754,7 @@ window.__ModuleLoader__.load({
         : shown.length === 0 ? h('div', { className: 'aw-empty' }, t('page.filterAll'))
         : groups.map(([ws, list]) => h(React.Fragment, { key: ws },
             h('div', { className: 'aw-group' }, h('code', null, ws), h('span', null, `${list.length}`)),
-            h('div', { className: 'aw-grid' }, list.map((tk) => h(TicketCard, { key: tk.id, t: tk, tr: t, selected: selected?.id === tk.id, onOpen: (x) => setSelected({ workspace: x.workspace, id: x.id }) })))))
+            h('div', { className: 'aw-grid' }, list.map((tk) => h(TicketCard, { key: tk.id, t: tk, tr: t, usage: usageMap ? usageMap.get(tk.id) : undefined, selected: selected?.id === tk.id, onOpen: (x) => setSelected({ workspace: x.workspace, id: x.id }) })))))
 
       return h('div', { className: 'aw-page' },
         h('style', null, STYLES), header, body,
@@ -672,6 +772,9 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 21, label: () => t('nav.title') }, NavIcon))
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, Page))
       },
+      // Test surface for node --test (no React runtime needed): the inline copies of
+      // lib/board-sort.js primitives, drift-checked by test/board-sort.test.js.
+      __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens },
     }
   },
 })
