@@ -449,6 +449,13 @@ export async function previewStart(ws, ticketId, opts = {}) {
 async function previewStartOnce(ws, ticketId, { port: portOpt, readyTimeout: rtOpt, deps } = {}) {
   const dir = ticketDir(ws, ticketId)
   const platform = deps?.platform ?? process.platform // W1: win32 branches driven by tests via deps.platform
+  // WI-2026-0028: the liveness probes are injectable (deps.alive / deps.groupAlive) so the m2
+  // group-reuse judgment is deterministic under test — a recycled pid makes the real probes
+  // answer EPERM or "alive" nondeterministically. Defaults are the platform functions verbatim
+  // (zero production change); a mock MUST keep the fail-closed reading: EPERM on the group probe
+  // means the group is STILL THERE, never "gone" (see ticket evidence/semantics-note.md).
+  const aliveFn = deps?.alive ?? alive
+  const groupAliveFn = deps?.groupAlive ?? groupAlive
   const t = await readTicket(ws, ticketId)
   if (!t) throw new Error(`ERR_UNKNOWN_TICKET: 工单不存在：${ticketId}（先用 ticket_board 看可用工单）`)
   const projectId = t.fm.project
@@ -463,7 +470,7 @@ async function previewStartOnce(ws, ticketId, { port: portOpt, readyTimeout: rtO
 
   // Reuse: pid file present and process alive → current state, zero new processes.
   const prev = await readPidState(ws, ticketId)
-  if (prev && !prev.corrupt && Number.isInteger(Number(prev.pid)) && (alive(Number(prev.pid)) || groupAlive(Number(prev.pid)))) {
+  if (prev && !prev.corrupt && Number.isInteger(Number(prev.pid)) && (aliveFn(Number(prev.pid)) || groupAliveFn(Number(prev.pid)))) {
     const chk = await pidMatchesStart(Number(prev.pid), prev.startedAt, deps?.processStart ?? ((p) => procStartTime(p, { platform })))
     if (chk.match) {
       const st = { id: ticketId, project: projectId, running: true, reused: true, pid: Number(prev.pid), port: Number(prev.port), startedAt: prev.startedAt, log: 'evidence/preview-server.log' }
@@ -546,12 +553,15 @@ async function previewStartOnce(ws, ticketId, { port: portOpt, readyTimeout: rtO
 export async function previewStop(ws, ticketId, { deps } = {}) {
   const dir = ticketDir(ws, ticketId)
   const platform = deps?.platform ?? process.platform
+  // WI-2026-0028: same injectable probes as previewStartOnce (defaults verbatim — no prod change).
+  const aliveFn = deps?.alive ?? alive
+  const groupAliveFn = deps?.groupAlive ?? groupAlive
   const prev = await readPidState(ws, ticketId)
   if (!prev) return { id: ticketId, stopped: false, reason: 'no pid file' }
   if (prev.corrupt || !Number.isInteger(Number(prev.pid))) return { id: ticketId, stopped: false, reason: 'pid file corrupt' }
   const pid = Number(prev.pid)
 
-  if (!alive(pid) && !groupAlive(pid)) {
+  if (!aliveFn(pid) && !groupAliveFn(pid)) {
     await rm(pidFileOf(ws, ticketId), { force: true }).catch(() => {})
     return { id: ticketId, stopped: true, pid, killed: 'already-dead' }
   }

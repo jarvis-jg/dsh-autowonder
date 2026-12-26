@@ -176,24 +176,58 @@ test('health timing out keeps the process for debugging and reports healthy:fals
   } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
 })
 
-test('reuse judgment uses the process GROUP (m2): dead leader + living member → reuse, never a second instance', async () => {
-  const { ws, cleanup } = await world({ preview: { start: 'sleep 30 &', health: 'exit 0' } })
+/**
+ * m2 (WI-2026-0028): the group-reuse judgment runs on INJECTED liveness probes
+ * (deps.alive / deps.groupAlive). The pre-0028 fixture drove a real `sleep 30 &` group and
+ * asserted raw kill(pid,0)/kill(-pid,0) outcomes on the dead leader's pid — when the OS recycled
+ * that pid, the probe answered EPERM (a foreign group owned it) instead of ESRCH and the case
+ * flaked (seen 4×: 0018 QA, 0021/0025 merge smoke; reproduced 2/17 solo runs on this fix ticket).
+ * Semantic ruling (evidence/semantics-note.md): EPERM on the group probe means the group is
+ * STILL THERE — the fail-closed reading, never "EPERM = group gone". A real-process smoke below
+ * keeps the mocks honest (anti-drift).
+ */
+test('m2 (mocked) dead leader + living member → reuse, never a second instance (deterministic)', async () => {
+  const { ws, pidFile, cleanup } = await world({ preview: { start: 'node server.js', health: 'exit 0' } })
+  let spawns = 0
+  const PID = 987654001 // inert: only the injected probes decide liveness; nothing signals this pid
+  try {
+    await writeFile(pidFile, `${JSON.stringify({ pid: PID, port: 45987, startedAt: new Date().toISOString(), cmd: 'node server.js', project: 'demo' }, null, 2)}\n`)
+    const deps = {
+      alive: () => false, // the group leader is gone (the deterministic ESRCH world)
+      groupAlive: () => true, // a surviving member keeps the group alive — EPERM ⇒ still there (fail-closed)
+      processStart: async () => null, // a dead leader cannot verify lstart → the m3 check abstains (its real path)
+      spawn: () => { spawns++; throw new Error('m2: the reuse path must never spawn a second instance') },
+    }
+    const again = await previewStart(ws, ID, { deps })
+    assert.equal(again.reused, true, 'a living group counts as running (m2: no double start)')
+    assert.equal(again.pid, PID, 'pid file untouched — no second instance spawned')
+    assert.equal(again.running, true)
+    assert.equal(spawns, 0, 'reuse never reaches spawn')
+    assert.equal(JSON.parse(await readFile(pidFile, 'utf8')).pid, PID, 'the pid file still tracks the original instance')
+  } finally { await cleanup() }
+})
+
+test('m2 (real-process smoke) `sleep 30 &`: the sh leader exits, the backgrounded member keeps the group alive; reuse still tracks it and stop fells it (anti-drift vs mocks)', async () => {
+  const { ws, pidFile, cleanup } = await world({ preview: { start: 'sleep 30 &', health: 'exit 0' } })
   try {
     const first = await previewStart(ws, ID)
     const pid = first.pid
-    // `sleep 30 &` backgrounds the sleeper and sh exits: the leader dies while the group lives on.
-    // n7 (review-r2 §1.6): 3s was flaky under machine load — give the sh 10s to exit.
+    // The sh leader exits on its own and the sleep member anchors group `pid`. Give the sh 10s to
+    // exit (n7: 3s was flaky under machine load) but do NOT assert its raw ESRCH: a recycled
+    // leader pid can answer EPERM or even "alive" — exactly the EPERM≠ESRCH hazard this ticket
+    // mocks away. The negative probe below is immune: our own sleep pins group `pid` no matter
+    // what happens to the leader's pid value.
     const deadline = Date.now() + 10000
     while (Date.now() < deadline && alive(pid)) await sleep(50)
-    assert.throws(() => process.kill(pid, 0), ESRCH, 'group leader (sh) exited on its own')
-    assert.doesNotThrow(() => process.kill(-pid, 0), 'the backgrounded sleeper keeps the group alive')
+    assert.doesNotThrow(() => process.kill(-pid, 0), 'the backgrounded sleeper keeps the group alive (real group, not mocked)')
     const again = await previewStart(ws, ID)
     assert.equal(again.reused, true, 'a living group counts as running (m2: no double start)')
     assert.equal(again.pid, pid, 'pid file untouched — no second instance spawned')
     assert.equal(again.running, true)
     const sp = await previewStop(ws, ID)
     assert.equal(sp.stopped, true, 'stop fells the surviving group member too')
-    assert.throws(() => process.kill(-pid, 0), ESRCH, 'group gone after stop')
+    assert.equal(sp.killed, 'group', 'the group kill ran (not the already-dead shortcut)')
+    assert.equal(existsSync(pidFile), false, 'pid file removed after stop')
   } finally { await previewStop(ws, ID).catch(() => {}); await cleanup() }
 })
 
