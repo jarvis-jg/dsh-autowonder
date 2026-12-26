@@ -134,6 +134,17 @@
 | ✅ 12.13 | dogfooding 缺口：测试依赖 gitignored fixture → WI-2026-0017（fixture 自建，17 用例解除外部依赖） | 进行中 |
 | ✅ 12.14 | 经验库 139→146（0015/0016 各 4/3 条 K）；飞轮 promote 首现未触发（符合预期，再现才晋升） | lessons.md |
 
+## Phase 13 — 可观测与多机（2026-12-26 立项）
+
+| # | 项 | 状态 |
+|---|---|---|
+| ✅ 13.0 | 触发：WI-0017 首派被环境重启静默杀死、调度员傻等（用户点名才发现）——唤醒源缺口 | 经验已吸收 |
+| ✅ 13.1 | 纪律层：aw-dispatcher SKILL 活性巡检（marker 幂等）+ 快照同步 | f4c917b |
+| ⬜ 13.2 | 机检层：ticket_board 加 lastActivity/activityStale（产出停滞判据） | WI-2026-0020（intake，等 0018） |
+| ⬜ 13.3 | 通用巡检：new_once 专用巡检会话 + 定时（双层：会话内巡检管 tree 重派 / 全局巡检管跨工作区文件检测）；默认报告模式，自动续派 opt-in（防双派：claim 文件 + 2× 阈值） | 设计定稿，待用户授权建定时任务 |
+| ⬜ 13.4 | Windows 兼容（W1–W6 + GUIDE Windows 专节，DR-1 收口） | WI-2026-0019（intake，等 0018/0020） |
+| ⬜ 13.5 | 部署文档：第二台机器 clone→junction→档案恢复→每机 projects.json→SSH key | 0019 后 |
+
 ## 原则
 
 
