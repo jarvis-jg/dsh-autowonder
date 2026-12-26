@@ -147,6 +147,8 @@ intake ──▶ [pm]clarifying ──▶ [dev]design+plan ──▶ [dev]implem
 需求方问进度时：`ticket_board`，按 status 分组播报；对单张工单可用 `ticket_board` 后读 `tickets/<id>/LOG.md` 补充细节。
 
 ## 常见坑速查（来自 lessons）
+<!-- flywheel: （dispatcher）子代理中断零通知——派工后必须做活性巡检 -->
+- 子代理可能被会话环境重启**静默杀死**（完成通知永不到达，工单停在当前棒）——派工后不得纯被动等通知。每轮交互先做 30 秒活性巡检：①`list_agents` 看该代理 running/inactive；②工单 clone 的 commit 数与 evidence 文件是否增长。**inactive 且无产出增长 → 判中断**：读 HANDOFF 与上棒痕迹，换新名字重派（-r2/-r3）；**running 但零产出增长超过 expectedMinutes 的 2 倍也算僵死**，同样巡检处置；连续两次中断或确认无法推进时向用户报告，不要继续空等。
 - 别把 minor R 当阻塞：`"R:minor: …"` 只登记不阻塞；R/DEF/Q 默认 major 才阻塞（`canProceed:false`）。
 - 别在真工单 LOG 里塞探针（工具验证另开一张工单或标注 `skipGuards`）。
 - AC 里的数字断言（grep 计数、测试数）先在基线跑一遍再派工；不符就在 intake summary 记修正口径。
