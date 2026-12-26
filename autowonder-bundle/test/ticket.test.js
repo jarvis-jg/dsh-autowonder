@@ -2,23 +2,25 @@
  * Unit tests for autowonder ticket store + verifier.
  * Run: node --test test/*.test.js   (from autowonder-bundle/)
  */
-import { test } from 'node:test'
+import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
-import { dirname } from 'node:path'
 
 import {
   parseFrontmatter, serializeFrontmatter, initTicket, transition, handoff, board, readTicket, loadSquads,
 } from '../lib/ticket-store.js'
 import { verify } from '../lib/verifier.js'
+import { createFixtureRepo, destroyFixtureRepo } from './helpers/fixture-repo.js'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const DEMO_REPO = join(HERE, '..', '..', 'playground', 'demo-api')
+// WI-2026-0017: self-built git fixture replaces the gitignored external demo repo.
+let DEMO_REPO
+let fixture
+before(async () => { fixture = await createFixtureRepo(); DEMO_REPO = fixture.repoPath })
+after(async () => { await destroyFixtureRepo(fixture) })
 
 async function tmpWs() {
   const ws = await mkdtemp(join(tmpdir(), 'aw-test-'))
@@ -156,7 +158,7 @@ test('custom squad from yaml overrides built-in', async () => {
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 
-test('verifier: head_match / artifact_gate / tag_points / residue against demo-api', { skip: !existsSync(DEMO_REPO) }, async () => {
+test('verifier: head_match / artifact_gate / tag_points / residue against demo-api', async () => {
   const ws = await tmpWs()
   try {
     const id = 'WI-2099-0099'

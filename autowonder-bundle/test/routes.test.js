@@ -2,7 +2,7 @@
  * Unit tests for the pure HTTP route handlers (lib/routes.js).
  * Run: node --test test/*.test.js   (from autowonder-bundle/)
  */
-import { test } from 'node:test'
+import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -11,8 +11,13 @@ import { existsSync } from 'node:fs'
 
 import { handle, handleSafe, defaultDeps } from '../lib/routes.js'
 import * as store from '../lib/ticket-store.js'
+import { createFixtureRepo, destroyFixtureRepo } from './helpers/fixture-repo.js'
 
-const REPO = join(import.meta.dirname, '..', '..', 'playground', 'demo-api')
+// WI-2026-0017: self-built git fixture replaces the gitignored external demo repo.
+let REPO
+let fixture
+before(async () => { fixture = await createFixtureRepo(); REPO = fixture.repoPath })
+after(async () => { await destroyFixtureRepo(fixture) })
 const q = (obj) => new URLSearchParams(obj)
 
 /** Real store, isolated workspace; `listWorkspaces` seeded with the temp dir. */

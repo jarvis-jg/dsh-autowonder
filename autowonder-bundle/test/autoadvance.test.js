@@ -2,14 +2,19 @@
  * ROADMAP 10.2 — ticket_handoff autoAdvance: one call advances the ticket when allowed.
  * Run: node --test test/*.test.js   (from autowonder-bundle/)
  */
-import { test } from 'node:test'
+import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { initTicket, loadSquads, transition, handoff, readTicket } from '../lib/ticket-store.js'
+import { createFixtureRepo, destroyFixtureRepo } from './helpers/fixture-repo.js'
 
-const REPO = join(import.meta.dirname, '..', '..', 'playground', 'demo-api')
+// WI-2026-0017: self-built git fixture replaces the gitignored external demo repo.
+let REPO
+let fixture
+before(async () => { fixture = await createFixtureRepo(); REPO = fixture.repoPath })
+after(async () => { await destroyFixtureRepo(fixture) })
 
 async function world() {
   const ws = await mkdtemp(join(tmpdir(), 'aw-adv-'))
