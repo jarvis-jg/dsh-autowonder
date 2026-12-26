@@ -42,7 +42,12 @@ window.__ModuleLoader__.load({
       'new.repo': '仓库绝对路径', 'new.body': '正文（背景 / 目标 / 范围 / 验收标准 / 约束）', 'new.create': '创建', 'new.creating': '创建中…',
       'new.created': '已创建 {id}，含 {n} 条经验提示', 'new.warnings': '校验提醒',
       'role.dispatcher': '调度员', 'role.pm': '产品', 'role.dev': '开发', 'role.reviewer': '评审', 'role.qa': '测试', 'role.release': '发布', 'role.human': '人工',
-      'card.stale': '超时', 'card.staleHint': '当前步骤用时超过预期的 2 倍', 'card.stale': 'stale', 'card.staleHint': 'this step has taken more than 2× the expected time', 'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
+      // WI-2026-0020: activityStale entries. Also fixed the pre-existing duplicate keys — the
+      // English 'card.stale'/'card.staleHint' had been pasted into DICT_ZH and were overwriting
+      // the Chinese values (later object-literal keys win), so zh cards showed "stale Xm".
+      'card.stale': '超时', 'card.staleHint': '当前步骤用时超过预期的 2 倍',
+      'card.activityStale': '产出停滞', 'card.activityStaleHint': '最近产出（evidence / 提交）距今超过预期的 2 倍',
+      'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
       'msg.presetUnavailable': '无法发起会话：uiWorkspace 不可用', 'msg.saved': '已保存',
       'tab.projects': '项目',
       'proj.title': '项目', 'proj.subtitle': '共 {n} 个项目：仓库、生产分支与预览四件套。命令经 sh -c 执行；start 从 AW_PORT/PORT 读端口；health 支持 http(s):// URL（{port} 占位）或命令。',
@@ -77,6 +82,8 @@ window.__ModuleLoader__.load({
       'new.repo': 'Repo (absolute path)', 'new.body': 'Body (background / goal / scope / acceptance / constraints)', 'new.create': 'Create', 'new.creating': 'Creating…',
       'new.created': 'Created {id} with {n} lesson hints', 'new.warnings': 'Validation notes',
       'role.dispatcher': 'dispatcher', 'role.pm': 'pm', 'role.dev': 'dev', 'role.reviewer': 'reviewer', 'role.qa': 'qa', 'role.release': 'release', 'role.human': 'human',
+      'card.stale': 'stale', 'card.staleHint': 'this step has taken more than 2× the expected time',
+      'card.activityStale': 'stalled', 'card.activityStaleHint': 'no output (evidence / commits) for more than 2× the expected time',
       'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
       'msg.presetUnavailable': 'Cannot start session: uiWorkspace unavailable', 'msg.saved': 'Saved',
       'tab.projects': 'Projects',
@@ -118,6 +125,8 @@ window.__ModuleLoader__.load({
 .aw-card.is-selected{box-shadow:0 0 0 2px var(--primary,#3b7ddd)}
 .aw-card.is-stale{border-color:rgba(183,121,31,.55);background:rgba(183,121,31,.04)}
 .aw-tag.stale{background:rgba(183,121,31,.12);color:#b7791f;border-color:rgba(183,121,31,.4)}
+.aw-card.is-act-stale{border-color:rgba(135,98,229,.55)}
+.aw-tag.act-stale{background:rgba(135,98,229,.12);color:#8762e5;border-color:rgba(135,98,229,.4)}
 .aw-card-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .aw-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--text-3,#6b7280)}
 .aw-title-line{font-weight:600;font-size:13px;line-height:1.35;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -255,7 +264,7 @@ window.__ModuleLoader__.load({
     function TicketCard({ t, tr, selected, onOpen }) {
       const pct = progressOf(t)
       const dot = t.status === 'done' ? 'done' : t.status === 'blocked' ? 'blocked' : t.status === 'intake' ? '' : 'running'
-      const cls = 'aw-card' + (t.status === 'blocked' ? ' is-blocked' : '') + (t.status === 'done' ? ' is-done' : '') + (t.stale ? ' is-stale' : '') + (selected ? ' is-selected' : '')
+      const cls = 'aw-card' + (t.status === 'blocked' ? ' is-blocked' : '') + (t.status === 'done' ? ' is-done' : '') + (t.stale ? ' is-stale' : '') + (t.activityStale ? ' is-act-stale' : '') + (selected ? ' is-selected' : '')
       const tags = [h('span', { key: 'sq', className: 'aw-tag' }, tr('squad.' + t.squad) || t.squad)]
       if (t.size) tags.push(h('span', { key: 'sz', className: 'aw-tag' }, t.size))
       if (t.project) tags.push(h('span', { key: 'pj', className: 'aw-tag', title: t.project }, t.project))
@@ -263,6 +272,11 @@ window.__ModuleLoader__.load({
       if (t.blockingOpen > 0) tags.push(h('span', { key: 'bl', className: 'aw-tag block' }, `${t.blockingOpen} ${tr('col.blocking')}`))
       if (t.openItems > t.blockingOpen) tags.push(h('span', { key: 'as', className: 'aw-tag', title: tr('detail.assumptions') }, `A×${t.openItems - t.blockingOpen}`))
       if (t.stale) tags.push(h('span', { key: 'st', className: 'aw-tag stale', title: `${tr('card.staleHint')}（${t.stepMinutes}/${t.expectedMinutes} min）` }, `${tr('card.stale')} ${t.stepMinutes}m`))
+      // WI-2026-0020: output-stall tag, visually distinct from the amber wall-clock stale tag.
+      if (t.activityStale && t.lastActivity != null) {
+        const ago = Math.max(0, Math.round((Date.now() - t.lastActivity * 1000) / 60000))
+        tags.push(h('span', { key: 'ac', className: 'aw-tag act-stale', title: `${tr('card.activityStaleHint')}（lastActivity=${t.lastActivity}）` }, `${tr('card.activityStale')} ${ago}m`))
+      }
       const meta = h('div', { className: 'aw-meta' },
         h('span', { key: 'a' }, `${tr('col.step')}: ${t.step}`),
         h('span', { key: 'b' }, `${t.assignee ? (tr('role.' + t.assignee) || t.assignee) : ''} · ${fmtMinutes(t.minutes)}${t.stepMinutes != null && !['done', 'intake'].includes(t.status) ? ` (本步 ${t.stepMinutes}m/${t.expectedMinutes ?? '—'})` : ''}`))
