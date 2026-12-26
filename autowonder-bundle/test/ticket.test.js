@@ -14,6 +14,7 @@ import {
   parseFrontmatter, serializeFrontmatter, initTicket, transition, handoff, board, readTicket, loadSquads,
 } from '../lib/ticket-store.js'
 import { verify } from '../lib/verifier.js'
+import { realVerifyDeps } from '../test-support/verify-deps.js'
 import { createFixtureRepo, destroyFixtureRepo } from './helpers/fixture-repo.js'
 
 // WI-2026-0017: self-built git fixture replaces the gitignored external demo repo.
@@ -175,15 +176,15 @@ test('verifier: head_match / artifact_gate / tag_points / residue against demo-a
     await writeFile(join(dir, 'code-delivery.md'), `# d\n- head_commit：${mainSha}\n`)
     // head_match / artifact_gate / tag_points / residue are ref-based and work on the pinned tag;
     // tests_green requires HEAD to be on the branch under test, so it runs against `main` (where HEAD is).
-    const v = await verify(ws, { id, checks: ['head_match', 'artifact_gate', 'residue'], main: mainSha, tag })
-    const g = await verify(ws, { id, checks: ['tests_green'], main: mainSha, tag, branch_override: 'main' })
+    const v = await verify(ws, { id, checks: ['head_match', 'artifact_gate', 'residue'], main: mainSha, tag }, realVerifyDeps)
+    const g = await verify(ws, { id, checks: ['tests_green'], main: mainSha, tag, branch_override: 'main' }, realVerifyDeps)
     for (const r of g.results) assert.equal(r.pass, true, `${r.check}: ${r.detail}`)
     for (const r of v.results) assert.equal(r.pass, true, `${r.check}: ${r.detail}`)
     assert.equal(v.pass, true)
-    const tp = await verify(ws, { id, checks: ['tag_points'], tag, main: mainSha })
+    const tp = await verify(ws, { id, checks: ['tag_points'], tag, main: mainSha }, realVerifyDeps)
     assert.equal(tp.results[0].pass, true, tp.results[0].detail)
     // bad tag → fail
-    const bad = await verify(ws, { id, checks: ['tag_points'], tag: 'v0.0.0-does-not-exist', main: mainSha })
+    const bad = await verify(ws, { id, checks: ['tag_points'], tag: 'v0.0.0-does-not-exist', main: mainSha }, realVerifyDeps)
     assert.equal(bad.results[0].pass, false)
   } finally { await rm(ws, { recursive: true, force: true }) }
 })

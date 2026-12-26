@@ -869,13 +869,19 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /* ───────────────────────── change notification (ROADMAP 10.4) ───────────────────────── */
 
 /**
- * Last-resort change notification for the board's SSE stream. The store is context-free, so the
- * HTTP layer registers a callback here (see index.js) instead of the store importing DSH events.
+ * Change notification. The store is context-free, so the HTTP layer registers either a callback
+ * (onTicketChanged, legacy private-listener path) or — since WI-2026-0018 ④ — a bus hook via
+ * setChangeBus(fn): the composition root (index.js) bridges it to ctx.emit so OTHER plugins can
+ * ctx.on('autowonder/ticket-changed', …) instead of polling files. With no hook set (the default)
+ * behavior is byte-identical to the pre-④ store; the legacy callback path is untouched.
  */
 let changeListeners = []
 export function onTicketChanged(fn) { changeListeners.push(fn); return () => { changeListeners = changeListeners.filter((f) => f !== fn) } }
+let changeBus = null
+export function setChangeBus(fn) { const prev = changeBus; changeBus = fn; return () => { if (changeBus === fn) changeBus = prev } }
 function notifyTicketChanged(payload) {
   for (const fn of changeListeners) { try { fn(payload) } catch { /* a dead subscriber must not break writes */ } }
+  if (changeBus) { try { changeBus(payload) } catch { /* a dead bus must not break writes */ } }
 }
 
 /* ───────────────────────── assumptions: accept / reject ───────────────────────── */

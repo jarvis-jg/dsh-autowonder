@@ -9,13 +9,23 @@ import {
   initTicket, transition, handoff, board, loadSquads, resolveWorkspace, lossless,
 } from './lib/ticket-store.js'
 import { verify } from './lib/verifier.js'
-import { prepareWorkspace, previewStart, previewStop, previewStatus, readProject } from './lib/project-store.js'
+import { prepareWorkspace, previewStart, previewStop, previewStatus, readProject, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX } from './lib/project-store.js'
 import { startSelfReload } from './lib/self-reload.js'
 import { defaultDeps, handleSafe } from './lib/routes.js'
-import { onTicketChanged, recordRuleGaps, listRuleGaps } from './lib/ticket-store.js'
+import { setChangeBus, recordRuleGaps, listRuleGaps } from './lib/ticket-store.js'
 
 const JSON_OUT = (value) => [{ type: 'text', text: JSON.stringify(value, null, 1) }]
 const OBJ = { type: 'object', additionalProperties: false }
+
+/**
+ * WI-2026-0018 ①: the checker layer takes the runtime layer through verify's third `deps`
+ * argument, so this composition root owns the real bindings. lib/verifier.js itself imports
+ * neither project-store nor anything else from the runtime; tests inject mocks instead.
+ */
+const VERIFY_DEPS = { readProject, previewStart, previewStop, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX }
+
+/** WI-2026-0018 ④: the ticket-change event on the Cordis bus (讲03: namespace/action naming). */
+const TICKET_CHANGED = 'autowonder/ticket-changed'
 
 /**
  * Local shim for the compact tool DSL (`parameters: { name: { type, required, items, description } }`),
@@ -86,6 +96,13 @@ function callerCapability(exec) {
 export function apply(ctx, config) {
   /** Squad declarations live at <workspace>/squads/*.yaml|json; built-ins are the fallback. */
   const squadsFor = (workspace) => loadSquads(join(workspace, 'squads'))
+
+  // ④: every store write also goes out on the event bus, so other plugins can
+  // ctx.on(TICKET_CHANGED, …) instead of polling files (ticket-usage did exactly that). With no
+  // bus set the store behaves byte-identically to before; the hook resets when this plugin
+  // unloads (讲01: registrations are effects owned by their context).
+  const offBus = setChangeBus((e) => ctx.emit(TICKET_CHANGED, e))
+  ctx.effect(() => offBus(), 'autowonder: ticket change bus')
 
   // Linked-bundle hot reload: lib/ or index.js changes bump our patch so HMR recomposes.
   const stopReload = startSelfReload(ctx, { log: ctx.logger })
@@ -218,7 +235,7 @@ export function apply(ctx, config) {
     output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
-      return lj(verify)(ws(ctx, args, exec), args)
+      return lj(verify)(ws(ctx, args, exec), args, VERIFY_DEPS)
     },
   }), 'autowonder: ticket_verify')
 
@@ -271,7 +288,10 @@ export function apply(ctx, config) {
         res.setHeader('cache-control', 'no-store')
         res.setHeader('connection', 'keep-alive')
         res.write(': stream open\n\n')
-        const off = onTicketChanged((e) => { try { res.write(`data: ${JSON.stringify(e)}\n\n`) } catch { /* closed mid-write */ } })
+        // ④: subscribe through the bus instead of the store's private listener array — the
+        // disposer ctx.on returns removes this connection's listener; whatever is still
+        // registered dies with the plugin's own unload.
+        const off = ctx.on(TICKET_CHANGED, (e) => { try { res.write(`data: ${JSON.stringify(e)}\n\n`) } catch { /* closed mid-write */ } })
         const ping = setInterval(() => { try { res.write(': ping\n\n') } catch { /* ignore */ } }, 15000)
         req.on('close', () => { off(); clearInterval(ping) })
         return
