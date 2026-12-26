@@ -9,6 +9,7 @@ import { basename, join } from 'node:path'
 import { existsSync } from 'node:fs'
 import {
   board, readTicket, initTicket, loadSquads, resolveWorkspace, resolveAssumption, readLessonsIndex, lossless,
+  listRuleGaps,
 } from './ticket-store.js'
 import {
   listProjects, saveProject, deleteProject, readProject,
@@ -23,6 +24,8 @@ export function defaultDeps(ctx) {
     board, readTicket, initTicket, loadSquads, resolveWorkspace, resolveAssumption,
     squadsFor: (ws) => loadSquads(join(ws, 'squads')),
     readLessons: (ws) => readLessonsIndex(ws),
+    // WI-2026-0024: read-only rule-gap reader (open entries only, see ticket-store.js)
+    listRuleGaps,
     // WI-2026-0014 injection points (8): projects registry + workspace copy + preview lifecycle
     listProjects, saveProject, deleteProject, readProject,
     prepareWorkspace, previewStart, previewStop, previewStatus,
@@ -32,6 +35,34 @@ export function defaultDeps(ctx) {
       return list.map((w) => ({ path: w.path || w.directory || w.cwd, title: w.title })).filter((w) => w.path)
     },
   }
+}
+
+/* ───────────────────────── WI-2026-0024: rule gaps (read-only) ───────────────────────── */
+
+/**
+ * WI-2026-0024 — filter rule gaps by routing status. Canonical implementation; the web client
+ * keeps a `__pure` inline copy only of the COUNT helper it needs (openGapTotalOf below), because
+ * the server applies this filter before responding. status 'all' → a copy of every gap passed in;
+ * anything else (default 'open') → only entries with status==='open'. Never throws on junk input.
+ */
+export function filterRuleGaps(gaps, status) {
+  const list = Array.isArray(gaps) ? gaps : []
+  return status === 'all' ? list.slice() : list.filter((g) => g && g.status === 'open')
+}
+
+/**
+ * WI-2026-0024 — count open gaps from a /rule-gaps response payload: aggregate shape
+ * {groups:[{gaps}]}, single-workspace shape {gaps} — or null when the shape is unusable so the
+ * header badge can degrade silently (not rendered, board unaffected). The browser copy lives in
+ * client.js `__pure`; test/rule-gaps.test.js drift-checks lib vs client on fixtures.
+ */
+export function openGapTotalOf(payload) {
+  if (!payload || typeof payload !== 'object') return null
+  if (Array.isArray(payload.groups)) {
+    return payload.groups.reduce((n, g) => n + (g && Array.isArray(g.gaps) ? g.gaps.length : 0), 0)
+  }
+  if (Array.isArray(payload.gaps)) return payload.gaps.length
+  return null
 }
 
 /**
@@ -91,6 +122,35 @@ export async function handle(request, deps) {
     const id = query?.get('id')
     if (!workspace || !id) return BAD('workspace and id required')
     return r(200, await deps.readTicket(deps.resolveWorkspace(workspace), id))
+  }
+
+  /* ───────────────────────── WI-2026-0024: GET /rule-gaps ───────────────────────── */
+
+  /**
+   * Read-only view of tickets/_lessons/rule-gaps.json via the injected listRuleGaps.
+   * - `workspace` given → that workspace only: { workspace, status, total, gaps }
+   * - `workspace` omitted → aggregate across registered workspaces (one fetch feeds the
+   *   header badge, mirroring /board-all): { status, total, groups:[{ workspace, title, gaps }] }
+   * `status` is 'open' (default) or 'all'; unreadable workspaces are skipped, never fatal.
+   */
+  if (method === 'GET' && sub === '/rule-gaps') {
+    const status = query?.get('status') || 'open'
+    if (status !== 'open' && status !== 'all') return BAD('ERR_BAD_STATUS: status 必须是 open 或 all')
+    const workspace = query?.get('workspace')
+    if (workspace) {
+      const wsx = deps.resolveWorkspace(workspace)
+      const gaps = filterRuleGaps(await deps.listRuleGaps(wsx), status)
+      return r(200, { workspace: wsx, status, total: gaps.length, gaps })
+    }
+    const groups = []
+    for (const w of deps.listWorkspaces()) {
+      if (!w.path || !existsSync(w.path)) continue
+      try {
+        const gaps = filterRuleGaps(await deps.listRuleGaps(deps.resolveWorkspace(w.path)), status)
+        groups.push({ workspace: w.path, title: w.title || basename(w.path), gaps })
+      } catch { /* workspace unreadable: skip */ }
+    }
+    return r(200, { status, total: openGapTotalOf({ groups }), groups })
   }
 
   /* ───────────────────────── WI-2026-0014: projects / preview / workspace ───────────────────────── */
