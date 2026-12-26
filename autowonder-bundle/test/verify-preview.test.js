@@ -335,6 +335,13 @@ test('① structural: index.js composition root assembles the real deps; verifie
   assert.match(index, /VERIFY_DEPS\s*=\s*\{/, 'index.js assembles the verify deps object at the composition root')
 })
 
+test('② readTicketLite is gone; TICKET.md frontmatter semantics delegate to ticket-store parseFrontmatter', async () => {
+  const libDir = join(import.meta.dirname, '..', 'lib')
+  const verifier = await readFile(join(libDir, 'verifier.js'), 'utf8')
+  assert.doesNotMatch(verifier, /readTicketLite/, 'AC-3: the duplicated frontmatter parser is deleted')
+  assert.match(verifier, /parseFrontmatter/, 'parsing semantics live in one place (ticket-store)')
+})
+
 test('① TICKET.md without frontmatter → verify reports the missing-repo error (② parseFrontmatter null path)', async () => {
   const { ws, id, cleanup } = await world()
   try {

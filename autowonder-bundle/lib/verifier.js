@@ -8,6 +8,7 @@ import { mkdtemp, rm, readFile, writeFile, access, readdir, stat } from 'node:fs
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
+import { parseFrontmatter } from './ticket-store.js'
 
 const TIMEOUT = 180_000
 /** R-1 (WI-2026-0015): keep this many timestamped preview-gate round files, prune older ones. */
@@ -92,7 +93,12 @@ export async function verify(ws, args, deps = {}) {
   const dir = join(ws, 'tickets', args.id)
   const ev = (f) => join(dir, 'evidence', f)
   const read = async (f) => (existsSync(ev(f)) ? readFile(ev(f), 'utf8') : '')
-  const t = await readTicketLite(dir)
+  // WI-2026-0018 ②: TICKET.md frontmatter semantics live in one place — ticket-store's
+  // parseFrontmatter — instead of this module's private regex copy (deleted). Same IO as
+  // before (one readFile), same { fm } shape for the lookups below.
+  const ticketFile = join(dir, 'TICKET.md')
+  const fmParsed = existsSync(ticketFile) ? parseFrontmatter(await readFile(ticketFile, 'utf8')) : null
+  const t = fmParsed ? { fm: fmParsed.fm } : null
   // WI-2026-0014 (V13): a ticket with a prepared code/ copy runs every git/test step inside it.
   const codeRoot = join(ws, 'tickets', args.id, 'code')
   const repo = existsSync(codeRoot) ? codeRoot : t?.fm.repo
@@ -302,14 +308,4 @@ async function npmIn(cwd, testCmd) { return run('sh', ['-c', testCmd], cwd) }
 function pickSummary(s) {
   const m = s.match(/ℹ (tests|pass|fail) \d+/g) || s.match(/\d+ passed|\d+ failed/gi) || []
   return m.join(' ') || s.trim().split('\n').slice(-2).join(' ')
-}
-
-async function readTicketLite(dir) {
-  const f = join(dir, 'TICKET.md')
-  if (!existsSync(f)) return null
-  const text = await readFile(f, 'utf8')
-  const fm = {}
-  const m = text.match(/^---\n([\s\S]*?)\n---/)
-  if (m) for (const line of m[1].split('\n')) { const kv = line.match(/^([A-Za-z_][\w-]*):\s*(.*)$/); if (kv) fm[kv[1]] = kv[2].trim().replace(/^["']|["']$/g, '') }
-  return { fm }
 }
