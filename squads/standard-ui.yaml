@@ -1,0 +1,22 @@
+# UI 重度需求流水线（WI-2026-0038）：clarifying → prototype（ui-designer 高保真 HTML 原型）
+# → design+plan → implement → reviewing → testing → releasing。
+# 适合：原型对外展示 / 视觉体验敏感 / 设计系统类需求。prototype 产物 evidence/prototype.html
+# （多页用 evidence/prototype/+index.html），静态可点击、JS 仅交互占位——既是 design+plan 的
+# 信息架构输入，也是 implement 的视觉基座（frontend-contract-dev「有 prototype 按原型实现」）。
+# prototype 与 design+plan 共享状态 planning（STEP_STATUS 查表无歧义，看板按 step 区分）。
+steps:
+  - clarifying
+  - prototype
+  - design+plan
+  - implement
+  - reviewing
+  - testing
+  - releasing
+roles:
+  - pm
+  - ui-designer
+  - architect
+  - dev
+  - reviewer
+  - qa
+  - release

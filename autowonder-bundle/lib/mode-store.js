@@ -19,7 +19,7 @@ const DH_PREFIX = 'dh-'
 
 /**
  * Fallback constant (DEC-4 降级为兜底). squads = 内置全部（BUILTIN_SQUADS 四条 + 仓内 squads/*.yaml
- * 的 quickfix / greenfield / decision，design §4「内置全部 7 条」）；单测锁定 squads ⊇ 内置四条、
+ * 的 quickfix / greenfield / decision / standard-ui（WI-2026-0038），design §4「内置全部 8 条」）；单测锁定 squads ⊇ 内置四条、
  * roles 含 aw-* 六岗（DR-2）。漂移风险由 test/mode-store.test.js 锁定。
  */
 export const BUILTIN_MODES = {
@@ -33,7 +33,7 @@ export const BUILTIN_MODES = {
     roleBindings: {
       pm: 'aw-pm', dev: 'aw-dev', reviewer: 'aw-reviewer', qa: 'aw-qa', release: 'aw-release', dispatcher: 'aw-dispatcher',
     },
-    squads: ['solo', 'quickfix', 'dev-review', 'standard', 'fullchain', 'greenfield', 'decision'],
+    squads: ['solo', 'quickfix', 'dev-review', 'standard', 'fullchain', 'greenfield', 'decision', 'standard-ui'],
     carrier: { type: 'ticket', note: 'TICKET / HANDOFF / LOG / evidence + ADR（decisions/）' },
     entry: '看板或会话直呼调度员',
   },
