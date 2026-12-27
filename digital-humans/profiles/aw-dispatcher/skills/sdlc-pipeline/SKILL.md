@@ -175,7 +175,7 @@ squad 裁剪（完整序列以 `ticket_init` 返回的 `squad.steps` 为准；�
 ## 常见坑速查（来自 lessons）
 <!-- flywheel: （dispatcher）子代理中断零通知——派工后必须做活性巡检 -->
 - 子代理可能被会话重启**静默杀死**（通知永不到达）——派工后不得纯被动等通知。每轮先 30 秒巡检：`list_agents` 看 running/inactive + clone commit/evidence 增长（优先 `ticket_board` 的 `activityStale`/`lastActivity` 机检）。inactive 零增长 → 判中断，换新名重派（-r2/-r3）；running 零增长超 `expectedMinutes` 2 倍也算僵死；连续两次中断或无法推进时报告用户，不空等。
-- 越界纠错禁令：发现他票/main 缺陷只报告调度员，禁自行代修/代写他票台账/main 直提交（0063 事件）。
+- 越界纠错禁令：发现他票/main 缺陷只报告调度员，禁自行代修/代写他票台账；岗位子代理不经调度员任务包授权不得直推 main——调度员授权的热修快速通道保留（需求方裁定 2026-12-27，修正 ed9fa52 原表述）。
 - 别把 minor R 当阻塞：`"R:minor: …"` 只登记不阻塞；R/DEF/Q 默认 major 才阻塞（`canProceed:false`）。
 - 别在真工单 LOG 塞探针（另开工单或标注 `skipGuards`）。
 - 转交已有编号 ≠ 重开：design 的 D-n 转交 implement 不要再登记（曾现 D-1/D-2 同义重复）。
