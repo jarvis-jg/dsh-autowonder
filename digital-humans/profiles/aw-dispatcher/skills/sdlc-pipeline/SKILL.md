@@ -22,7 +22,7 @@ description: "调度员 SDLC 状态机：通过 ticket_init / transition / hando
   - 仍禁止并行的：一切写 HANDOFF / frontmatter / registry 的操作（编号登记是共享可变状态，并行撞号）。
   - 并发上限：同时最多 3–4 个 subagent（超出先排队）。
 - **可见进度**：派工前先向需求方说一句“现在派 {岗位} 做 {step}（预计 {N} 分钟）”，派工返回后立刻按 §6 格式播报结果；不要沉默等待。
-- **规模决定节奏**：intake 时判断工单规模（S：≤2 个代码文件 / ≤50 行；M：50–300 行；L：更大或跨模块），通过 `ticket_transition` 的 `size` 参数写入，并在任务包里告知岗位。S 规模各步预期：pm ≤2 分钟、dev design+plan ≤3 分钟、implement ≤10 分钟、review ≤3 分钟、qa ≤5 分钟、release ≤5 分钟；某步明显超出（>2 倍）要在播报里说明原因。
+- **规模决定节奏**：intake 时判断工单规模（S：≤2 个代码文件 / ≤50 行；M：50–300 行；L：更大或跨模块），通过 `ticket_transition` 的 `size` 参数写入，并在任务包里告知岗位。S 规模各步预期：pm ≤2 分钟、architect design+plan ≤3 分钟、implement ≤10 分钟、review ≤3 分钟、qa ≤5 分钟、release ≤5 分钟；某步明显超出（>2 倍）要在播报里说明原因。
 - **项目指令优先**：目标仓库根目录若有 `CLAUDE.md` / `AGENTS.md`，其硬约束优先于团队公约与岗位技能；intake 时记下，每个任务包都写明路径。
 - **经验复用**：`ticket_init` 返回的 `lessonHints`（来自 tickets/_lessons/index.md，按 squad/type/repo 匹配的历史 K/P）必须读；与本次工单相关的条目写进对应岗位的任务包"注意"段，避免重蹈覆辙。`ticket_transition` 到 done 时会自动把本票 lessons.md 折进索引。
 - 证据先行：读取 `evidence/` 约定文件核验，不采信口头总结。
@@ -31,7 +31,7 @@ description: "调度员 SDLC 状态机：通过 ticket_init / transition / hando
 ## 1. 状态机
 
 ```
-intake ──▶ [pm]clarifying ──▶ [dev]design+plan ──▶ [dev]implement
+intake ──▶ [pm]clarifying ──▶ [architect]design+plan ──▶ [dev]implement
        ──▶ [reviewer]reviewing ──PASS──▶ [qa]testing ──PASS──▶ [release]releasing ──▶ done
        ▲            │REJECT(≤3轮)                  │FAIL
        └── implement ◀─────────────────────────────┘
@@ -52,12 +52,14 @@ intake ──▶ [pm]clarifying ──▶ [dev]design+plan ──▶ [dev]implem
 |---|---|---|---|---|
 | `intake` | 你自己 | TICKET.md | — | repo 工作区干净、有可用测试命令；根目录有 `CLAUDE.md`/`AGENTS.md` 则记下其硬约束；判断规模；读 `ticket_init` 的 `warnings`（标题/范围矛盾等）与 `lessonHints`；缺字段则问需求方（`ask_user_question`），无法确认 → `blocked` |
 | `clarifying` | pm / `dh-aw-pm` | TICKET.md | `evidence/prd.md`（按需 + `evidence/prototype.html` / `evidence/evals.md`） | PRD 含目标、范围（含不包含）、可执行验收标准、假设列表；AI 工单 §10「AI 能力与评估」已写；有可感知 UI 的 M/L 有可体验样张或说明不做 |
-| `design+plan` | dev / `dh-aw-dev` | prd.md（无则 TICKET.md）、代码库 | `evidence/design.md`、`evidence/plan.md` | 设计含规模/项目指令/方案/风险；plan 每项含负责岗位、依赖、验证方式 |
+| `design+plan` | architect / `dh-aw-architect` | prd.md（无则 TICKET.md）、代码库 | `evidence/design.md`、`evidence/plan.md` | 设计含规模/项目指令/方案/风险；plan 每项含负责岗位、依赖、验证方式 |
 | `implement` | dev / `dh-aw-dev` | design.md、plan.md（solo 模式直接读工单） | 分支代码、`evidence/code-delivery.md` | 写明 branch、base_commit、head_commit、测试命令与结果、版本号、交给 QA 的验证项 |
 | `reviewing` | reviewer / `dh-aw-reviewer` | code-delivery.md、`base..head` | `evidence/review.md` | 结论 PASS/REJECT；REJECT 必须有编号问题 + 代码位置 + 修改方向 |
 | `testing` | qa / `dh-aw-qa` | 验收标准、head_commit | `evidence/test-report.md` | 用例矩阵映射验收标准；结论 PASS/FAIL；交接项已核销；清理证据 |
 | `releasing` | release / `dh-aw-release` | 全部证据、deploy_target | `evidence/release.md` | 版本、变更摘要、合并记录、产物一致性门禁输出、冒烟结果、回滚预案 |
 | `close` | 你自己 | 全部 | `evidence/lessons.md` | 向需求方总结；`ticket_transition` status=done |
+
+> WI-2026-0037 起 design+plan 归 architect（legalTransition 守卫强制）；实际生效时点 = release 合入 main 后 `~/.dsh` 运行时同步完成——同步前运行时快照仍为 dev（DR-3）。
 
 设计审查（可选）：`design+plan` 完成后，若 squad 含 reviewer 且工单 `type=feature`，可追加一次 `reviewing`（范围限设计文档），REJECT 回 `design+plan`。
 

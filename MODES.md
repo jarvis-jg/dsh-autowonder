@@ -24,8 +24,9 @@
 |---|---|
 | mode 字段 | `it`（缺省值——工单 frontmatter 不写 mode 即本模式） |
 | 调度人格 | `dh-aw-dispatcher` |
-| 角色池 | `aw-*` 六岗（dispatcher / pm / dev / reviewer / qa / release）+ 池子全员（并列 preset 均可裁量点名） |
+| 角色池 | `aw-*` 七岗（dispatcher / pm / architect / dev / reviewer / qa / release——architect 为治理角色，design+plan 棒归属，WI-2026-0037 落地）+ 池子全员（并列 preset 均可裁量点名） |
 | 流水线库 | squads 全部 7 条：standard / fullchain / solo / quickfix / dev-review / greenfield / decision |
+| roleBindings（说明） | design+plan → `aw-architect`：STEP_ROLE 已改绑，legalTransition 守卫对含设计棒的票强制 assignee=architect；IT 模式 roleBindings 数据模型待 WI-2026-0030 落地后进 modes 数据 |
 | 产物载体 | ticket（TICKET / HANDOFF / LOG / evidence）+ ADR（decisions/） |
 | 入口 | 看板或会话直呼调度员 |
 
