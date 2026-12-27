@@ -279,7 +279,7 @@ export function apply(ctx, config) {
   // cycles ("duplicate prefix route" on every hot reload). Collect every host-level disposer
   // here and return a combined one from apply; ctx-scoped registrations (tools.register,
   // ctx.effect, SSE per-connection listeners) already die with the context and stay out.
-  const offBoardRoutes = ctx.webServer.register({
+  ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     auth: 'required',
     path: '/autowonder',
@@ -314,12 +314,5 @@ export function apply(ctx, config) {
       res.setHeader('cache-control', 'no-store')
       res.end(JSON.stringify(out))
     },
-  })
-  const hostDisposers = [offBoardRoutes].filter((d) => typeof d === 'function')
-  return () => {
-    // splice(0) makes repeat disposal a no-op; one bad disposer never blocks the rest.
-    for (const d of hostDisposers.splice(0)) {
-      try { d() } catch { /* keep dismantling */ }
-    }
-  }
+  }), 'autowonder: board-routes')
 }
