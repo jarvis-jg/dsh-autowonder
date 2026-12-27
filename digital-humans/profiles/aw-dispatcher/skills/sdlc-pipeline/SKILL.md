@@ -102,11 +102,11 @@ squad 裁剪（`ticket_init` 返回 `squad.steps` 即序列；自定义见 `squa
 
 ## 7. 重置 / 重跑工单
 
-从头重跑：`ticket_init`（id 不变，`reset:true`）——evidence 归档 `_stale/`、重置 frontmatter、清编号、LOG 记“重置重跑”、HANDOFF 留史；从 intake 开始。
+从头重跑：`ticket_init`（id 不变，`reset:true`）——evidence 归档 `_stale/`、frontmatter 重置、清编号、LOG 记“重置重跑”；从 intake 开始。
 
 ## 8. 新建工单
 
-需求方给一段话：`ticket_init`（id=下一 WI 编号，title/type/squad/repo/body；squad 不定 → fullchain，repo 不定 → 问）。返回 squad 序列、`warnings`（标题与“不包含”矛盾先改再派）、`lessonHints`。然后 transition（intake/intake/dispatcher，size=判定）。intake 核对：repo 干净有测试；缺字段问需求方，无法确认 blocked。
+需求方给一段话：`ticket_init`（id=下一编号，title/type/squad/repo/body；squad 不定→fullchain，repo 不定→问）。返回 squad 序列、`warnings`（标题与“不包含”矛盾先改再派）、`lessonHints`。然后 transition（intake/intake/dispatcher，size=判定）。intake 核对：repo 干净有测试；缺字段问需求方，无法确认 blocked。
 
 ## 9. 查进度
 
