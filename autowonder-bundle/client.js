@@ -1213,6 +1213,9 @@ window.__ModuleLoader__.load({
       // §2.1: 折叠不持久化) — defaults are all-expanded lanes with the fold collapsed.
       const [collapsedLanes, setCollapsedLanes] = useState({})
       const [foldOpen, setFoldOpen] = useState(false)
+      // WI-2026-0071 (T-A6): SSE down detection for the quiet degrade badge (AC-10). auto=false
+      // keeps the badge hidden (no SSE, no polling — nothing is down from the user's viewpoint).
+      const [sseDown, setSseDown] = useState(false)
       const [tab, setTab] = useState(() => { try { return localStorage.getItem('aw.tab') || 'tickets' } catch { return 'tickets' } })
       useEffect(() => { try { localStorage.setItem('aw.tab', tab) } catch {} }, [tab])
       const [toastMsg, setToastMsg] = useState(null)
@@ -1235,18 +1238,24 @@ window.__ModuleLoader__.load({
         .then((d) => setConc(d && Number.isFinite(d.activeModelStreams) && Number.isFinite(d.budget) ? d : null))
         .catch(() => setConc(null)), [])
       // ROADMAP 10.4 — server-sent events replace polling; fall back to 5 s polling if SSE dies.
+      // WI-2026-0071 (T-A6) fixes the pre-existing defect: the poller survived a successful
+      // reconnect (onerror started it, nothing ever stopped it → double refreshes forever).
+      // onopen now resets sseDown AND stops the poller; onerror sets sseDown AND starts it.
       useEffect(() => {
+        setSseDown(false)
         load()
         loadGaps()
         loadConc()
         if (!auto) return
         let iv = null
         let es = null
+        const refreshAll = () => { load(); loadGaps(); loadConc() }
         try {
           es = new EventSource('autowonder/events')
-          es.onmessage = () => { load(); loadGaps(); loadConc() }
-          es.onerror = () => { if (!iv) iv = setInterval(() => { load(); loadGaps(); loadConc() }, 5000) }
-        } catch { iv = setInterval(() => { load(); loadGaps(); loadConc() }, 5000) }
+          es.onmessage = refreshAll
+          es.onopen = () => { setSseDown(false); if (iv) { clearInterval(iv); iv = null } }
+          es.onerror = () => { setSseDown(true); if (!iv) iv = setInterval(refreshAll, 5000) }
+        } catch { setSseDown(true); iv = setInterval(refreshAll, 5000) }
         return () => { if (es) es.close(); if (iv) clearInterval(iv) }
       }, [auto, load, loadGaps, loadConc])
       useEffect(() => { try { localStorage.setItem('aw.selected', JSON.stringify(selected)) } catch {} }, [selected])
@@ -1295,6 +1304,9 @@ window.__ModuleLoader__.load({
             conc && h('span', { className: 'aw-conbadge' + (conc.withinBudget ? '' : ' over'), title: t('badge.concurrencyHint') },
               t('badge.concurrency').replace('{n}', conc.activeModelStreams).replace('{b}', conc.budget)),
             gapTotal > 0 && h('span', { className: 'aw-gapbadge', title: t('badge.ruleGaps') }, `${gapTotal} ${t('detail.ruleGaps')}`)),
+            // WI-2026-0071 (AC-10): quiet degrade badge — neutral pill, no error banner. Hidden
+            // while auto refresh is off (design.md §2.1 降级态组装 flag 1).
+            auto && sseDown && h('span', { className: 'aw-quietbadge', role: 'status', title: t('badge.sseDown') }, h('i'), t('badge.sseDown')),
           h('div', { className: 'aw-header-right' },
             tab === 'tickets' && h('select', { className: 'aw-select', value: filter, onChange: (e) => setFilter(e.target.value), 'aria-label': t('page.filterAll') },
             h('option', { value: 'all' }, t('page.filterAll')), ...['intake', 'implementing', 'reviewing', 'testing', 'releasing', 'blocked', 'done'].map((s) => h('option', { key: s, value: s }, t('status.' + s)))),
@@ -1309,7 +1321,7 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'aw-btn', onClick: load }, t('page.refresh')),
             h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setShowNew(true) }, t('page.new'))))))
 
-      const kpis = tab === 'tickets' ? (() => {
+      const kpis = tab === 'tickets' && data ? (() => {
         const concOver = conc && Number.isFinite(conc.budget) ? conc.activeModelStreams > conc.budget : null
         const cards = [
           // WI-2026-0071 (T-A4): compressed KPI cards with the design.md §10-A sub captions.
@@ -1325,9 +1337,20 @@ window.__ModuleLoader__.load({
         : tab === 'modes' ? h(ModesPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
         : tab === 'backlog' ? h(BacklogPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', active, tr: t, toast, onOpenTicket: openBacklogTicket })
         : tab === 'lessons' ? h(LessonsPanel, { workspace: all[0]?.workspace || '', tr: t, toast })
-        : err ? h('div', { className: 'aw-empty' }, `${t('page.error')}: ${err}`)
-        : !data ? h('div', { className: 'aw-empty' }, t('page.loading'))
-        : all.length === 0 ? h('div', { className: 'aw-empty' }, t('page.empty'))
+        // WI-2026-0071 (AC-10 five states): error → panel + retry (page.retry); loading → KPI +
+        // six-lane skeleton pulse with the control row kept; empty → ring + primary new-ticket CTA.
+        : err ? h('div', { className: 'aw-state-error' },
+            h('div', { className: 't' }, t('page.error')),
+            h('div', { className: 's' }, err),
+            h('button', { type: 'button', className: 'aw-btn', onClick: load }, t('page.retry')))
+        : !data ? h(React.Fragment, null,
+            h('div', { className: 'aw-kpis' }, [0, 1, 2, 3].map((i) => h('div', { key: i, className: 'aw-skl kpi' }))),
+            h('div', { className: 'aw-lanes' }, [0, 1, 2, 3, 4, 5].map((i) => h('div', { key: i, className: 'aw-skl-lane' },
+              h('div', { className: 'aw-skl-head' }), h('div', { className: 'aw-skl short' }), h('div', { className: 'aw-skl short' })))))
+        : all.length === 0 ? h('div', { className: 'aw-state-empty' },
+            h('div', { className: 'ring', 'aria-hidden': true }),
+            h('div', { className: 's' }, t('page.empty')),
+            h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setShowNew(true) }, t('page.new')))
         : h('div', { className: 'aw-lanes' },
             lanesView.lanes.map((lane) => {
               const collapsed = !!collapsedLanes[lane.key]
