@@ -1,9 +1,9 @@
 ---
-name: nurse-training-program
-description: "口腔护士培训体系六大模块：基础、种植专项、正畸专项、院感、服务礼仪、应急；权威标准检索溯源纪律（WS/T 等官方规范，零编造）与受控文件 SOP 结构；含带教安排与考核档案模板。产出培训计划 docx + 考核档案 xlsx（培训/汇报 PPT 版式协作走 ppt-expert）。凡护士培训计划、带教安排、考核记录、护理 SOP 任务调用。"
+name: clinic-training-program
+description: "口腔护士培训体系六大模块：基础、种植专项、正畸专项、院感、服务礼仪、应急；权威标准检索溯源纪律（WS/T 等官方规范，零编造）与受控文件 SOP 结构；含带教安排与考核档案模板。产出培训计划 docx + 考核档案 xlsx（培训/汇报 PPT 按汇报工艺技能 clinic-deck-production 自产）。凡护士培训计划、带教安排、考核记录、护理 SOP 任务调用。"
 ---
 
-# 护士培训体系（nurse-training-program）
+# 护士培训体系（clinic-training-program）
 
 > **进入条件**：老总派培训任务单（新员工 / 年度计划 / 专项补课 / SOP 编写）　|　**退出条件**：培训计划初稿交 evidence/，模块、课时、考核方式齐备
 
@@ -45,7 +45,7 @@ description: "口腔护士培训体系六大模块：基础、种植专项、正
 
 ## 5. PPT 路由（一句话）
 
-培训/汇报 PPT：本技能产出**内容大纲、数据与考核题**；版式初稿由老总调度 `ppt-expert` 协作（内容稿→版式稿，老总一轮消化覆盖两稿）。
+培训/汇报 PPT：本技能产出**内容大纲、数据与考核题**；成稿按汇报工艺技能 `clinic-deck-production` 自产（内容+版式同岗一次产出）。
 
 ## 6. 产物模板（docx 计划 + xlsx 考核档案）
 

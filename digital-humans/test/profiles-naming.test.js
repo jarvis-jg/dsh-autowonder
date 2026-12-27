@@ -137,7 +137,7 @@ test('AC2 skills 目录零变动（结构面）：12 档案 skills/ 子目录名
   assert.ok(directorSkills.length >= 1, 'dental-director 应至少持有一个技能目录')
 })
 
-test('版本锚点：显示名变更按 patch 落版 1.2.0 → 1.2.1（0077 合入后 1.2.0 为新基线，re-sync 重定基）', () => {
+test('版本锚点：0078 新技能 minor 落版 1.3.0（吸收 0079 patch 1.2.1，单调成立；re-sync 重定基）', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '1.2.1')
+  assert.equal(pkg.version, '1.3.0')
 })
