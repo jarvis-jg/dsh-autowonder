@@ -66,7 +66,7 @@ test('patch declares exactly the five D1 rows in order, all default-on (no disab
 
 test('every row name resolves through package.json exports to an existing entry file', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '3.7.2', '缺陷修复按 patch 升级（WI-2026-0076 配置改名+化石清理；上一锚 3.7.1 = 0074 配置页工作区解析）')
+  assert.equal(pkg.version, '3.7.3', '缺陷修复按 patch 升级（WI-2026-0082 抽屉滚动修复+交互打磨；上一锚 3.7.2 = 0076 配置改名+化石清理）')
   for (const [, name] of PATCH_ROWS.slice(1)) {
     const sub = '.' + name.slice('@local/dsh-autowonder'.length) // './projects'
     const entry = pkg.exports[sub]
