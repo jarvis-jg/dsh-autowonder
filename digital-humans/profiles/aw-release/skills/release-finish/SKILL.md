@@ -23,6 +23,10 @@ description: "分支收尾与发布：核对测试通过的 head_commit，合并
 4. 合并后核对：`git log main --oneline -5` 能看到工单提交；MR 状态为 merged。
 5. **产物一致性门禁（必检，不过不得打 tag）**：`git diff <head_commit> main --stat` 输出为空，且 `git rev-parse <head_commit>^{tree}` 与 `git rev-parse main^{tree}` 相同 ⇒ 发布产物 == 被测产物。把两条命令的输出写进 release.md。
 6. **推送**：合并后 `git push origin main <branch>`（push 常规授权 ADR-0002，逐票报备）。
+7. **客户端代码生效性核验（推送后必检）**：本次发布改动含 client.js 等浏览器端文件（插件前端）时执行——
+   - 核验：`lsof -p <宿主PID> | grep client.js` 取该文件 fd 的 size/inode 列，与磁盘 `stat -f %z`（Linux 用对应 stat 语法）对照——不一致即宿主仍在跑旧代码。
+   - 处置：不一致 → release.md 记「生效性未确认（宿主未重组，需重启后刷新验收）」并**明确告知需求方**，**禁止写「已生效」**；一致才可记「已生效」。
+   - 宿主具备重组机制（profile patch 触发）时：写触发行后仍须按上述 lsof 复核，不得以「已触发」代替「已生效」（0082 实测触发≠生效）。
 
 ## 3. 版本与 tag
 
