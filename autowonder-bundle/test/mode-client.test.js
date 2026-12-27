@@ -39,11 +39,13 @@ test('DICT_ZH / DICT_EN 逐键齐全：22 个 mode 相关键双语都在（desig
 
 test('ModesPanel 存在且 BoardPage 按页签分发（tab === modes → ModesPanel）', () => {
   assert.match(src, /function ModesPanel\(/, 'ModesPanel 组件')
-  assert.match(src, /tab === 'modes' \? h\(ModesPanel/, 'body 分发：modes 页签挂 ModesPanel')
-  // WI-2026-0071 (0062-A)：页签条由五个硬编码按钮改为 TABS 数据驱动数组渲染（design §2.1），
-  // modes 仍在页签集内、文案仍走 DICT —— 守卫从按钮文本改为守卫 TABS 数组项与数据驱动渲染。
-  assert.match(src, /\{ id: 'modes', label: 'tab\.modes' \}/, 'TABS 数组含 modes（第四页签：tickets/projects/modes/lessons）')
-  assert.match(src, /TABS\.map\(\(x\) => h\('button'/, '页签条数据驱动渲染，文案走 DICT label')
+  // WI-2026-0071 (0062-A T-A9) × WI-2026-0065 (AC3) 融合：页签条=TABS 数据驱动数组（design §2.1），
+  // 可选行（projects/modes/backlog 带 row 字段）随 GET /rows 过滤；分发与 aria-selected 用
+  // activeTab（双守卫：TAB_IDS 白名单拦垃圾值 + rowOn 拦已关行，失效回 tickets）。
+  assert.match(src, /activeTab === 'modes' \? h\(ModesPanel/, 'body 分发：modes 页签挂 ModesPanel')
+  assert.match(src, /\{ id: 'modes', label: 'tab\.modes', row: 'autowonder-modes' \}/, 'TABS 数组含 modes 且挂 row（第四页签：tickets/projects/modes/backlog/lessons）')
+  assert.match(src, /TABS\.filter\(\(x\) => !x\.row \|\| rowOn\(x\.row\)\)\.map/, '页签条数据驱动渲染+行状态过滤，文案走 DICT label')
+  assert.match(src, /const activeTab = TAB_IDS\.includes\(tab\) && tabOk\[tab\] !== false \? tab : 'tickets'/, 'activeTab 双守卫回退 tickets')
 })
 
 test('ModesPanel：内置只读卡（无编辑/删除按钮）+ 自定义卡编辑/删除 + 校验按钮走 dryRun', () => {

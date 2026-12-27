@@ -52,10 +52,11 @@ test('双语 DICT：20 个 backlog 键双语都在；页签文案为「待办池
 
 test('BacklogPanel 存在且 BoardPage 按页签分发（第五页签：tickets/projects/modes/backlog/lessons）', () => {
   assert.match(src, /function BacklogPanel\(/, 'BacklogPanel 组件')
-  assert.match(src, /tab === 'backlog' \? h\(BacklogPanel/, 'body 分发：backlog 页签挂 BacklogPanel')
-  // WI-2026-0071 (0062-A)：页签条改为 TABS 数据驱动数组渲染（design §2.1）——守卫数组项与渲染形态。
-  assert.match(src, /\{ id: 'backlog', label: 'tab\.backlog' \}/, 'TABS 数组含 backlog')
-  assert.match(src, /TABS\.map\(\(x\) => h\('button'/, '页签条数据驱动渲染，文案走 DICT label')
+  // WI-2026-0071 (0062-A T-A9) × WI-2026-0065 (AC3) 融合：页签条=TABS 数据驱动数组（design §2.1），
+  // backlog 挂 row 随 GET /rows 过滤；分发用 activeTab（双守卫失效回 tickets）。
+  assert.match(src, /activeTab === 'backlog' \? h\(BacklogPanel/, 'body 分发：backlog 页签挂 BacklogPanel')
+  assert.match(src, /\{ id: 'backlog', label: 'tab\.backlog', row: 'autowonder-backlog' \}/, 'TABS 数组含 backlog 且挂 row')
+  assert.match(src, /TABS\.filter\(\(x\) => !x\.row \|\| rowOn\(x\.row\)\)\.map/, '页签条数据驱动渲染+行状态过滤，文案走 DICT label')
 })
 
 test('面板行为：POST 加条目 + PATCH 改优先级 + DELETE 删条目（带确认）+ workspace 守卫（0040 同款）', () => {

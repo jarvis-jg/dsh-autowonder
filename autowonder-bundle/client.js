@@ -18,9 +18,9 @@ window.__ModuleLoader__.load({
     // 此数组接入其实际页签数据源（row 关→页签消失），T-A9 收尾，见 code-delivery。
     const TABS = [
       { id: 'tickets', label: 'tab.tickets' },
-      { id: 'projects', label: 'tab.projects' },
-      { id: 'modes', label: 'tab.modes' },
-      { id: 'backlog', label: 'tab.backlog' },
+      { id: 'projects', label: 'tab.projects', row: 'autowonder-projects' },
+      { id: 'modes', label: 'tab.modes', row: 'autowonder-modes' },
+      { id: 'backlog', label: 'tab.backlog', row: 'autowonder-backlog' },
       { id: 'lessons', label: 'tab.lessons' },
     ]
     const TAB_IDS = TABS.map((x) => x.id)
@@ -1256,6 +1256,14 @@ window.__ModuleLoader__.load({
       const loadConc = useCallback(() => api('/autowonder/concurrency')
         .then((d) => setConc(d && Number.isFinite(d.activeModelStreams) && Number.isFinite(d.budget) ? d : null))
         .catch(() => setConc(null)), [])
+      // WI-2026-0065 — row 感知（ADR-0004 D1 / AC3）：projects/modes/backlog 页签跟随对应
+      // insert 行的开关。一次拉取（挂载 + SSE 唤醒），数据缺失（主行异常、旧快照）时默认全开
+      // ——向后兼容降级，宁可多显示页签（点了会 404 提示）也不藏真在跑的行。
+      const [rows, setRows] = useState(null)
+      const loadRows = useCallback(() => api('/autowonder/rows')
+        .then((d) => setRows(d && d.available && Array.isArray(d.rows) ? d.rows : null))
+        .catch(() => setRows(null)), [])
+      const rowOn = useCallback((id) => !(rows && rows.some((rw) => rw && rw.id === id && rw.enabled === false)), [rows])
       // ROADMAP 10.4 — server-sent events replace polling; fall back to 5 s polling if SSE dies.
       // WI-2026-0071 (T-A6) fixes the pre-existing defect: the poller survived a successful
       // reconnect (onerror started it, nothing ever stopped it → double refreshes forever).
@@ -1265,6 +1273,7 @@ window.__ModuleLoader__.load({
         load()
         loadGaps()
         loadConc()
+        loadRows()
         if (!auto) return
         let iv = null
         let es = null
@@ -1304,13 +1313,20 @@ window.__ModuleLoader__.load({
       // WI-2026-0058: deterministic two-row header skeleton shared by all five tabs —
       // no per-tab structural branches. Row 1: title (left) + tab strip (right), nowrap.
       // Row 2: tab-agnostic badges (left) + current-tab controls (right), wrappable.
+      // WI-2026-0071 (T-A9) × 0065 AC3 融合：tabOk 从 TABS.row 派生（单一真源）；activeTab
+      // 双守卫——TAB_IDS 白名单拦垃圾值（T-A7 normalizeTab 语义）+ rowOn 拦 0065 已关行
+      // （0065 activeTab 回退语义），存值失效一律回 tickets，不白屏。
+      const tabOk = Object.fromEntries(TABS.filter((x) => x.row).map((x) => [x.id, rowOn(x.row)]))
+      const activeTab = TAB_IDS.includes(tab) && tabOk[tab] !== false ? tab : 'tickets'
       const header = h(React.Fragment, null,
         h('div', { className: 'aw-header' },
           h('div', { className: 'aw-header-title' },
             h('h1', { className: 'aw-title' }, t('page.title')),
             h('p', { className: 'aw-sub' }, `${t('page.subtitle')} · ${t('page.active').replace('{a}', active).replace('{b}', all.length)}`)),
           h('div', { className: 'aw-tabs', role: 'tablist', 'aria-label': t('page.title') },
-            TABS.map((x) => h('button', { key: x.id, type: 'button', role: 'tab', 'aria-selected': tab === x.id, className: 'aw-tab' + (tab === x.id ? ' on' : ''), onClick: () => setTab(x.id) }, tr(x.label))))),
+            // WI-2026-0071 (T-A9)：TABS 数据驱动条（design.md §2.1）× 0065 row 数据源（AC3）——
+            // 可选行关闭 → 对应页签消失；tickets/lessons 无 row 字段恒显示。
+            TABS.filter((x) => !x.row || rowOn(x.row)).map((x) => h('button', { key: x.id, type: 'button', role: 'tab', 'aria-selected': activeTab === x.id, className: 'aw-tab' + (activeTab === x.id ? ' on' : ''), onClick: () => setTab(x.id) }, tr(x.label))))),
         h('div', { className: 'aw-header-row' },
           h('div', { className: 'aw-header-left' },
             // WI-2026-0036: concurrency estimate badge (normal color within budget, amber over) —
@@ -1318,25 +1334,25 @@ window.__ModuleLoader__.load({
             // badge degrade contract.
             conc && h('span', { className: 'aw-conbadge' + (conc.withinBudget ? '' : ' over'), title: t('badge.concurrencyHint') },
               t('badge.concurrency').replace('{n}', conc.activeModelStreams).replace('{b}', conc.budget)),
-            gapTotal > 0 && h('span', { className: 'aw-gapbadge', title: t('badge.ruleGaps') }, `${gapTotal} ${t('detail.ruleGaps')}`)),
+            gapTotal > 0 && h('span', { className: 'aw-gapbadge', title: t('badge.ruleGaps') }, `${gapTotal} ${t('detail.ruleGaps')}`),
             // WI-2026-0071 (AC-10): quiet degrade badge — neutral pill, no error banner. Hidden
             // while auto refresh is off (design.md §2.1 降级态组装 flag 1).
-            auto && sseDown && h('span', { className: 'aw-quietbadge', role: 'status', title: t('badge.sseDown') }, h('i'), t('badge.sseDown')),
+            auto && sseDown && h('span', { className: 'aw-quietbadge', role: 'status', title: t('badge.sseDown') }, h('i'), t('badge.sseDown'))),
           h('div', { className: 'aw-header-right' },
-            tab === 'tickets' && h('select', { className: 'aw-select', value: filter, onChange: (e) => setFilter(e.target.value), 'aria-label': t('page.filterAll') },
+            activeTab === 'tickets' && h('select', { className: 'aw-select', value: filter, onChange: (e) => setFilter(e.target.value), 'aria-label': t('page.filterAll') },
             h('option', { value: 'all' }, t('page.filterAll')), ...['intake', 'implementing', 'reviewing', 'testing', 'releasing', 'blocked', 'done'].map((s) => h('option', { key: s, value: s }, t('status.' + s)))),
-            tab === 'tickets' && h('select', { className: 'aw-select', value: sortDim, onChange: (e) => setSortPref(`${e.target.value}-${sortDir}`), 'aria-label': t('sort.dim'), title: usageAvailable ? undefined : t('sort.unavailable') },
+            activeTab === 'tickets' && h('select', { className: 'aw-select', value: sortDim, onChange: (e) => setSortPref(`${e.target.value}-${sortDir}`), 'aria-label': t('sort.dim'), title: usageAvailable ? undefined : t('sort.unavailable') },
             h('option', { value: 'id' }, t('sort.dim.id')),
             h('option', { value: 'usage', disabled: !usageAvailable }, t('sort.dim.usage'))),
-            tab === 'tickets' && h('select', { className: 'aw-select', value: sortDir, onChange: (e) => setSortPref(`${sortDim}-${e.target.value}`), 'aria-label': t('sort.dir') },
+            activeTab === 'tickets' && h('select', { className: 'aw-select', value: sortDir, onChange: (e) => setSortPref(`${sortDim}-${e.target.value}`), 'aria-label': t('sort.dir') },
             h('option', { value: 'desc' }, t('sort.dir.desc')),
             h('option', { value: 'asc' }, t('sort.dir.asc'))),
-            tab === 'tickets' && h(React.Fragment, null,
+            activeTab === 'tickets' && h(React.Fragment, null,
             h('label', { className: 'aw-check' }, h('input', { type: 'checkbox', checked: auto, onChange: (e) => setAuto(e.target.checked) }), t('page.auto')),
             h('button', { type: 'button', className: 'aw-btn', onClick: load }, t('page.refresh')),
             h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setShowNew(true) }, t('page.new'))))))
 
-      const kpis = tab === 'tickets' && data ? (() => {
+      const kpis = activeTab === 'tickets' && data ? (() => {
         const concOver = conc && Number.isFinite(conc.budget) ? conc.activeModelStreams > conc.budget : null
         const cards = [
           // WI-2026-0071 (T-A4): compressed KPI cards with the design.md §10-A sub captions.
@@ -1348,10 +1364,10 @@ window.__ModuleLoader__.load({
         ].filter(Boolean)
         return cards.length ? h('div', { className: 'aw-kpis' }, cards) : null
       })() : null
-      const body = tab === 'projects' ? h(ProjectsPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
-        : tab === 'modes' ? h(ModesPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
-        : tab === 'backlog' ? h(BacklogPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', active, tr: t, toast, onOpenTicket: openBacklogTicket })
-        : tab === 'lessons' ? h(LessonsPanel, { workspace: all[0]?.workspace || '', tr: t, toast })
+      const body = activeTab === 'projects' ? h(ProjectsPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
+        : activeTab === 'modes' ? h(ModesPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
+        : activeTab === 'backlog' ? h(BacklogPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', active, tr: t, toast, onOpenTicket: openBacklogTicket })
+        : activeTab === 'lessons' ? h(LessonsPanel, { workspace: all[0]?.workspace || '', tr: t, toast })
         // WI-2026-0071 (AC-10 five states): error → panel + retry (page.retry); loading → KPI +
         // six-lane skeleton pulse with the control row kept; empty → ring + primary new-ticket CTA.
         : err ? h('div', { className: 'aw-state-error' },
@@ -1410,7 +1426,9 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.locale.register(LOCALE_NS, { zh: DICT_ZH, en: DICT_EN }), 'autowonder: locale')
         const t = ctx.locale.bind(LOCALE_NS)
         const Page = () => h(BoardPage, { tr: t, ctx })
-        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 21, label: () => t('nav.title') }, NavIcon))
+        // WI-2026-0065（ADR-0004 D6）：order 让位常量 21→20——工单看板按菜单 IA 总表占 20，
+        // 为工单用量（21）/工单配置（22）/数字人工作台让位改 23（其 order 属 0068 票）腾位。
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 20, label: () => t('nav.title') }, NavIcon))
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, Page))
       },
       // Test surface for node --test (no React runtime needed): the inline copies of
