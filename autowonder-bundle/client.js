@@ -169,15 +169,16 @@ window.__ModuleLoader__.load({
    Class names unchanged (JS references untouched). */
 .aw-page{height:100%;overflow:auto;padding:calc(24px + var(--dsh-frame-top-clearance, 0px)) 28px 40px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px;box-sizing:border-box}
 .aw-container{max-width:1240px;margin:0 auto}
-.aw-header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}
+.aw-header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}
+.aw-header>div:first-child{flex:1 1 240px;min-width:220px}
 .aw-title{font-size:21px;font-weight:600;line-height:1.3;margin:0 0 4px}
 .aw-sub{color:var(--dsw-alias-label-secondary);margin:0;font-size:13px;line-height:1.5}
 .aw-actions{display:flex;gap:8px;align-items:center;flex:none;flex-wrap:wrap;justify-content:flex-end}
 .aw-btn{height:32px;padding:0 13px;border-radius:8px;font-size:13px;cursor:pointer;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
 .aw-btn:hover{background:var(--dsw-alias-bg-layer-2)}
 .aw-btn:disabled{opacity:.55;cursor:default}
-.aw-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
-.aw-btn.primary{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);border-color:transparent}
+.aw-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+.aw-btn.primary{background:var(--dsw-alias-state-business-primary);color:#fff;border-color:transparent}
 .aw-btn.primary:hover{filter:brightness(1.08)}
 .aw-btn.danger{color:var(--dsw-alias-state-error-primary)}
 .aw-btn.sm{height:26px;padding:0 8px;font-size:12px}
@@ -195,10 +196,10 @@ window.__ModuleLoader__.load({
 .aw-group code{font-size:11px;background:var(--dsw-alias-bg-layer-2);padding:2px 7px;border-radius:5px;color:var(--dsw-alias-label-secondary)}
 .aw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px}
 .aw-card{border:1px solid var(--dsw-alias-border-l2);border-radius:12px;padding:12px 14px;background:var(--dsw-alias-bg-layer-1);cursor:pointer;display:flex;flex-direction:column;gap:8px;transition:border-color .15s, box-shadow .15s}
-.aw-card:hover,.aw-card:focus{border-color:var(--dsw-alias-brand-primary);outline:none}
+.aw-card:hover,.aw-card:focus{border-color:var(--dsw-alias-state-business-primary);outline:none}
 .aw-card.is-blocked{border-color:var(--dsw-alias-state-error-primary)}
 .aw-card.is-done{opacity:.72}
-.aw-card.is-selected{box-shadow:0 0 0 2px var(--dsw-alias-brand-primary)}
+.aw-card.is-selected{box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary)}
 .aw-card.is-stale{border-color:var(--dsw-alias-state-warn-primary);background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 6%, var(--dsw-alias-bg-layer-1))}
 .aw-tag.stale{background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent);color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, transparent)}
 .aw-card.is-act-stale{border-color:var(--dsw-alias-state-idle-primary)}
@@ -210,12 +211,12 @@ window.__ModuleLoader__.load({
 .aw-tag{font-size:10.5px;padding:1px 7px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2)}
 .aw-tag.block{background:color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent);color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent)}
 .aw-progress{height:5px;border-radius:3px;background:var(--dsw-alias-bg-layer-2);overflow:hidden;display:flex}
-.aw-progress i{display:block;height:100%;background:var(--dsw-alias-brand-primary)}
+.aw-progress i{display:block;height:100%;background:var(--dsw-alias-state-business-primary)}
 .aw-progress i.b{background:var(--dsw-alias-state-error-primary)}
 .aw-meta{display:flex;justify-content:space-between;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .aw-pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}
 .aw-pill i{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}
-.aw-pill.running i{background:var(--dsw-alias-brand-primary)}.aw-pill.blocked i{background:var(--dsw-alias-state-error-primary)}.aw-pill.done i{background:var(--dsw-alias-state-success-primary)}
+.aw-pill.running i{background:var(--dsw-alias-state-business-primary)}.aw-pill.blocked i{background:var(--dsw-alias-state-error-primary)}.aw-pill.done i{background:var(--dsw-alias-state-success-primary)}
 .aw-badge{position:fixed;right:0;top:0;bottom:0;width:min(760px,94vw);background:var(--dsw-alias-bg-layer-1);border-left:1px solid var(--dsw-alias-border-l2);box-shadow:-8px 0 32px color-mix(in srgb, var(--dsw-alias-state-idle-primary) 22%, transparent);z-index:50;display:flex;flex-direction:column}
 .aw-backdrop{position:fixed;inset:0;background:color-mix(in srgb, var(--dsw-alias-label-primary) 26%, transparent);z-index:49}
 .aw-badge-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--dsw-alias-border-l1);gap:10px}
@@ -243,7 +244,7 @@ window.__ModuleLoader__.load({
 .aw-table th,.aw-table td{border:1px solid var(--dsw-alias-border-l1);padding:3px 8px;text-align:left;vertical-align:top}
 .aw-table th{background:var(--dsw-alias-bg-layer-2);font-weight:600}
 .aw-table td code{word-break:break-all}
-.aw-ev{display:flex;flex-wrap:wrap;gap:6px}.aw-ev span{font-size:11.5px;font-family:ui-monospace,Menlo,monospace;color:var(--dsw-alias-brand-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:5px;padding:2px 7px}
+.aw-ev{display:flex;flex-wrap:wrap;gap:6px}.aw-ev span{font-size:11.5px;font-family:ui-monospace,Menlo,monospace;color:var(--dsw-alias-state-business-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:5px;padding:2px 7px}
 .aw-empty{color:var(--dsw-alias-label-secondary);padding:40px;text-align:center;line-height:1.8}
 /* projects/modes/lessons/backlog panels reuse these shared classes */
 .aw-sec{border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
