@@ -38,7 +38,8 @@ window.__ModuleLoader__.load({
       'detail.accept': '接受', 'detail.reject': '推翻', 'detail.rejectPrompt': '推翻理由（可选）；填写「新工单标题」会自动开一张后续工单',
       'detail.rejectNote': '理由', 'detail.rejectTitle': '新工单标题', 'detail.confirmReject': '确认推翻', 'detail.cancel': '取消',
       'detail.assumptionAccepted': '已接受 A-{n}', 'detail.assumptionRejected': '已推翻 A-{n}{follow}',
-      'new.title': '新建工单', 'new.workspace': '工作区', 'new.id': '工单 ID', 'new.idHint': '留空自动编号', 'new.name': '标题', 'new.squad': '模式', 'new.size': '规模',
+      // WI-2026-0030 解耦：squad 不再叫「模式」（让位给真正的 mode 下拉），改叫流水线。
+      'new.title': '新建工单', 'new.workspace': '工作区', 'new.id': '工单 ID', 'new.idHint': '留空自动编号', 'new.name': '标题', 'new.squad': '流水线（squad）', 'new.size': '规模',
       'new.repo': '仓库绝对路径', 'new.body': '正文（背景 / 目标 / 范围 / 验收标准 / 约束）', 'new.create': '创建', 'new.creating': '创建中…',
       'new.created': '已创建 {id}，含 {n} 条经验提示', 'new.warnings': '校验提醒',
       'role.dispatcher': '调度员', 'role.pm': '产品', 'role.dev': '开发', 'role.reviewer': '评审', 'role.qa': '测试', 'role.release': '发布', 'role.human': '人工',
@@ -69,6 +70,14 @@ window.__ModuleLoader__.load({
       'new.project': '项目', 'new.projectManual': '手动填仓库（不用项目）',
       'detail.project': '项目', 'detail.codeRoot': '工作副本', 'detail.preview': '预览',
       'detail.previewRunning': '运行中 :{port}', 'detail.previewStopped': '未运行', 'detail.previewUrl': '预览地址',
+      // WI-2026-0030: 「模式」第四页签（内置只读 + 自定义 CRUD）+ 新建工单表单 mode 下拉。
+      'tab.modes': '模式',
+      'mode.title': '模式', 'mode.subtitle': '共 {n} 个模式：内置只读、自定义可管。调度人格 / 角色池引用数字人 id（裸 id 存盘），流水线库引用 squads；开票时按 mode.squads 校验。',
+      'mode.new': '新建模式', 'mode.edit': '编辑', 'mode.delete': '删除',
+      'mode.builtin': '内置', 'mode.readonly': '只读',
+      'mode.id': '模式 ID', 'mode.name': '显示名', 'mode.dispatcher': '调度人格（数字人 id，可填 dh- 前缀）', 'mode.roles': '角色池（逗号分隔数字人 id）', 'mode.bindings': '选角表（每行 绑定键=数字人id，如 dev=aw-dev）', 'mode.squads': '流水线库（逗号分隔 squad id）', 'mode.carrier': '载体类型', 'mode.redaction': '脱敏标识', 'mode.entry': '入口话术（可选）',
+      'mode.empty': '还没有自定义模式。内置 IT 交付模式只读展示；点「新建模式」注册自定义模式。', 'mode.invalid': '校验未通过', 'mode.validated': '校验通过', 'mode.confirmDelete': '确定删除模式 {id} ？引用它的工单不再按此模式校验',
+      'new.mode': '模式',
     }
     const DICT_EN = {
       'nav.title': 'Tickets', 'page.title': 'IT delivery ticket board',
@@ -116,6 +125,14 @@ window.__ModuleLoader__.load({
       'new.project': 'Project', 'new.projectManual': 'Manual repo (no project)',
       'detail.project': 'Project', 'detail.codeRoot': 'Working copy', 'detail.preview': 'Preview',
       'detail.previewRunning': 'running :{port}', 'detail.previewStopped': 'not running', 'detail.previewUrl': 'Preview URL',
+      // WI-2026-0030: fourth "Modes" tab (built-in read-only + custom CRUD) + form mode dropdown.
+      'tab.modes': 'Modes',
+      'mode.title': 'Modes', 'mode.subtitle': '{n} modes: built-in read-only, custom editable. Dispatcher/roles reference bare digital-human ids; ticket_init validates squad against mode.squads.',
+      'mode.new': 'New mode', 'mode.edit': 'Edit', 'mode.delete': 'Delete',
+      'mode.builtin': 'built-in', 'mode.readonly': 'read-only',
+      'mode.id': 'Mode ID', 'mode.name': 'Name', 'mode.dispatcher': 'Dispatcher (digital-human id, dh- prefix accepted)', 'mode.roles': 'Role pool (comma-separated ids)', 'mode.bindings': 'Bindings (one per line: key=digital-human id, e.g. dev=aw-dev)', 'mode.squads': 'Pipeline pool (comma-separated squad ids)', 'mode.carrier': 'Carrier type', 'mode.redaction': 'Redaction marker', 'mode.entry': 'Entry note (optional)',
+      'mode.empty': 'No custom modes yet. The built-in IT mode is read-only; use "New mode" to register one.', 'mode.invalid': 'Validation failed', 'mode.validated': 'Validation passed', 'mode.confirmDelete': 'Delete mode {id}? Tickets created with it will no longer validate against it',
+      'new.mode': 'Mode',
     }
 
     const STYLES = `
@@ -502,7 +519,7 @@ window.__ModuleLoader__.load({
     /* ───────── new ticket modal ───────── */
     function NewTicketModal({ workspaces, initialWorkspace, tr, ctx, onClose, onCreated, toast }) {
       const wsOptions = workspaces.length ? workspaces : [{ path: initialWorkspace, title: initialWorkspace }]
-      const [form, setForm] = useState({ workspace: initialWorkspace || wsOptions[0]?.path || '', id: '', title: '', squad: 'standard', size: 'S', repo: '', project: '', body: '' })
+      const [form, setForm] = useState({ workspace: initialWorkspace || wsOptions[0]?.path || '', id: '', title: '', mode: 'it', squad: 'standard', size: 'S', repo: '', project: '', body: '' })
       const [busy, setBusy] = useState(false)
       const [result, setResult] = useState(null)
       // WI-2026-0014: project dropdown auto-fills the repo (still editable — manual path stays, AC-6)
@@ -513,6 +530,19 @@ window.__ModuleLoader__.load({
         api(`/autowonder/projects?workspace=${encodeURIComponent(wsx)}`).then((d) => setProjects(d.projects || [])).catch(() => {})
         // eslint-disable-next-line react-hooks/exhaustive-deps
       }, [initialWorkspace])
+      // WI-2026-0030: modes registry feeds the mode dropdown and filters squad options (DEC-2/3).
+      // Silent degrade: a failed fetch keeps modes empty → no dropdown, squad list falls back to
+      // the current SQUADS constant (pre-0030 behavior), create still works with the default it.
+      const [modes, setModes] = useState([])
+      useEffect(() => {
+        const wsx = initialWorkspace || wsOptions[0]?.path
+        if (!wsx) return
+        api(`/autowonder/modes?workspace=${encodeURIComponent(wsx)}`).then((d) => setModes(Array.isArray(d?.modes) ? d.modes : [])).catch(() => {})
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [initialWorkspace])
+      // D-2（QA 交接）：mode 下拉切换后 squad 选项随之过滤；清单不可用时回退现状 SQUADS 常量。
+      const modeEntry = modes.find((m) => m && m.id === form.mode)
+      const squadOptions = Array.isArray(modeEntry?.squads) && modeEntry.squads.length ? modeEntry.squads : SQUADS
       const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
       const openInDispatcher = (id) => {
         const uiWorkspace = ctx?.get?.('uiWorkspace')
@@ -523,7 +553,7 @@ window.__ModuleLoader__.load({
       const submit = async () => {
         setBusy(true)
         try {
-          const r = await post('/autowonder/ticket', { ...form, workspace: form.workspace || initialWorkspace, id: form.id?.trim() || undefined, type: 'feature', project: form.project || undefined })
+          const r = await post('/autowonder/ticket', { ...form, workspace: form.workspace || initialWorkspace, id: form.id?.trim() || undefined, type: 'feature', mode: form.mode || 'it', project: form.project || undefined })
           setResult(r); onCreated?.(); toast(tr('new.created').replace('{id}', r.id).replace('{n}', (r.lessonHints || []).length))
         } catch (e) { toast(String(e.message || e)) } finally { setBusy(false) }
       }
@@ -547,7 +577,14 @@ window.__ModuleLoader__.load({
               wsOptions.map((w) => h('option', { key: w.path, value: w.path }, w.title || w.path)))),
           h('div', { className: 'aw-row' },
             field(tr('new.id'), h('input', { className: 'aw-input', placeholder: tr('new.idHint'), value: form.id, onChange: set('id') })),
-            field(tr('new.squad'), h('select', { className: 'aw-select', value: form.squad, onChange: set('squad') }, SQUADS.map((s) => h('option', { key: s, value: s }, s)))),
+            modes.length > 0 && field(tr('new.mode'), h('select', { className: 'aw-select', value: form.mode, onChange: (e) => {
+              const mid = e.target.value
+              const entry = modes.find((m) => m && m.id === mid)
+              const opts = Array.isArray(entry?.squads) && entry.squads.length ? entry.squads : SQUADS
+              setForm((f) => ({ ...f, mode: mid, squad: opts.includes(f.squad) ? f.squad : opts[0] }))
+            } },
+              modes.map((m) => h('option', { key: m.id, value: m.id }, `${m.name || m.id} (${m.id})${m.builtin ? ' · ' + tr('mode.readonly') : ''}`)))),
+            field(tr('new.squad'), h('select', { className: 'aw-select', value: form.squad, onChange: set('squad') }, squadOptions.map((s) => h('option', { key: s, value: s }, tr('squad.' + s) || s)))),
             field(tr('new.size'), h('select', { className: 'aw-select', value: form.size, onChange: set('size') }, SIZES.map((s) => h('option', { key: s, value: s }, s))))),
           field(tr('new.name'), h('input', { className: 'aw-input', value: form.title, onChange: set('title') })),
           projects.length > 0 && field(tr('new.project'), h('select', { className: 'aw-select', value: form.project, onChange: (e) => {
@@ -704,6 +741,109 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'aw-page' }, head, body)
     }
 
+    /* ───────── modes tab (WI-2026-0030): built-in read-only + custom CRUD ───────── */
+    function ModesPanel({ workspace, tr, toast }) {
+      const [data, setData] = useState(null)
+      const [err, setErr] = useState(null)
+      const [form, setForm] = useState(null) // null = list mode, object = edit mode
+      const [formErr, setFormErr] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const load = useCallback(() => api(`/autowonder/modes?workspace=${encodeURIComponent(workspace)}`).then(setData).catch((e) => setErr(String(e.message || e))), [workspace])
+      useEffect(() => { setForm(null); setFormErr(null); load() }, [load])
+      const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+      const bindingsText = (b) => Object.entries(b || {}).map(([k, v]) => `${k}=${v}`).join('\n')
+      const parseBindings = (text) => {
+        const out = {}
+        for (const line of String(text || '').split('\n')) {
+          const m = line.match(/^\s*([\w-]+)\s*[=:：]\s*(.+)$/)
+          if (m) out[m[1]] = m[2].trim()
+        }
+        return out
+      }
+      const openEdit = (m) => setForm({
+        id: m.id, name: m.name, dispatcher: m.dispatcher, entry: m.entry || '',
+        rolesText: (m.roles || []).join(', '), squadsText: (m.squads || []).join(', '),
+        bindings: bindingsText(m.roleBindings),
+        carrierType: m.carrier?.type || '', redaction: m.carrier?.redaction || '', _existing: true,
+      })
+      const submit = async (dryRun) => {
+        setBusy(true); setFormErr(null)
+        try {
+          const carrierType = form.carrierType?.trim()
+          const redaction = form.redaction?.trim()
+          const carrier = carrierType || redaction ? { ...(carrierType ? { type: carrierType } : {}), ...(redaction ? { redaction } : {}) } : undefined
+          const mode = {
+            id: form.id?.trim(), name: form.name?.trim(), dispatcher: form.dispatcher?.trim(),
+            roles: String(form.rolesText || '').split(/[\n,，]/).map((s) => s.trim()).filter(Boolean),
+            roleBindings: parseBindings(form.bindings),
+            squads: String(form.squadsText || '').split(/[\n,，]/).map((s) => s.trim()).filter(Boolean),
+            ...(carrier ? { carrier } : {}), ...(form.entry?.trim() ? { entry: form.entry.trim() } : {}),
+          }
+          if (dryRun) {
+            const r = await post('/autowonder/modes', { workspace, mode, dryRun: true })
+            toast(`${tr('mode.validated')}${(r.warnings || []).length ? ` · ${r.warnings.join('；')}` : ''}`)
+          } else {
+            await post('/autowonder/modes', { workspace, mode })
+            toast(tr('msg.saved'))
+            setForm(null)
+          }
+          await load()
+        } catch (e) { setFormErr(String(e.message || e)) } finally { setBusy(false) }
+      }
+      const del = async (id) => {
+        if (!window.confirm(tr('mode.confirmDelete').replace('{id}', id))) return
+        try {
+          await api(`/autowonder/modes?workspace=${encodeURIComponent(workspace)}&id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+          toast(tr('msg.saved')); await load()
+        } catch (e) { toast(String(e.message || e)) }
+      }
+      const field = (label, control) => h('div', { className: 'aw-field' }, h('label', null, label), control)
+      const head = h('div', { className: 'aw-header' },
+        h('div', null, h('h1', { className: 'aw-title' }, tr('mode.title')), h('p', { className: 'aw-sub' }, tr('mode.subtitle').replace('{n}', data?.modes?.length ?? 0))),
+        h('div', { className: 'aw-actions' },
+          !form && h(React.Fragment, null,
+            h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
+            h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm({ id: '', name: '', dispatcher: '', rolesText: '', squadsText: '', bindings: '', carrierType: '', redaction: '', entry: '' }) }, tr('mode.new')))))
+      let body
+      if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
+      else if (!data) body = h('div', { className: 'aw-empty' }, tr('page.loading'))
+      else if (form) {
+        body = h('div', { className: 'aw-modal' }, h('div', { className: 'aw-modal-box', role: 'dialog', 'aria-modal': true },
+          h('h3', null, form._existing ? tr('mode.edit') : tr('mode.new')),
+          h('div', { className: 'aw-row' },
+            field(tr('mode.id'), h('input', { className: 'aw-input', value: form.id, onChange: set('id'), placeholder: 'lowercase-id', disabled: !!form._existing })),
+            field(tr('mode.name'), h('input', { className: 'aw-input', value: form.name, onChange: set('name') })),
+            field(tr('mode.dispatcher'), h('input', { className: 'aw-input', value: form.dispatcher, onChange: set('dispatcher'), placeholder: 'dental-nurse-supervisor' }))),
+          h('div', { className: 'aw-row', style: { gridTemplateColumns: '1fr 1fr' } },
+            field(tr('mode.roles'), h('input', { className: 'aw-input', value: form.rolesText, onChange: set('rolesText'), placeholder: 'a, b, c' })),
+            field(tr('mode.squads'), h('input', { className: 'aw-input', value: form.squadsText, onChange: set('squadsText'), placeholder: 'standard, quickfix' }))),
+          field(tr('mode.bindings'), h('textarea', { className: 'aw-textarea', style: { minHeight: 72 }, value: form.bindings, onChange: set('bindings'), placeholder: 'dev=aw-dev\nreviewer=aw-reviewer' })),
+          h('div', { className: 'aw-row', style: { gridTemplateColumns: '1fr 1fr 1fr' } },
+            field(tr('mode.carrier'), h('input', { className: 'aw-input', value: form.carrierType, onChange: set('carrierType'), placeholder: 'case-file' })),
+            field(tr('mode.redaction'), h('input', { className: 'aw-input', value: form.redaction, onChange: set('redaction'), placeholder: 'visit-id' })),
+            field(tr('mode.entry'), h('input', { className: 'aw-input', value: form.entry, onChange: set('entry') }))),
+          formErr && h('div', { className: 'aw-err' }, `${tr('mode.invalid')}：${formErr}`),
+          h('div', { className: 'aw-row', style: { gridTemplateColumns: 'auto auto auto 1fr' } },
+            h('button', { type: 'button', className: 'aw-btn', onClick: () => setForm(null) }, tr('detail.cancel')),
+            h('button', { type: 'button', className: 'aw-btn', disabled: busy, onClick: () => submit(true) }, tr('proj.validate')),
+            h('button', { type: 'button', className: 'aw-btn primary', disabled: busy || !form.id || !form.name || !form.dispatcher, onClick: () => submit(false) }, tr('new.create')))))
+      } else {
+        const modesList = data.modes || []
+        body = modesList.length === 0 ? h('div', { className: 'aw-empty' }, tr('mode.empty'))
+          : h('div', { className: 'aw-grid' }, modesList.map((m) => h('div', { key: m.id, className: 'aw-card' },
+            h('div', { className: 'aw-card-top' }, h('span', { className: 'aw-id' }, m.id), m.builtin ? h('span', { className: 'aw-tag' }, tr('mode.builtin') + ' · ' + tr('mode.readonly')) : null),
+            h('p', { className: 'aw-title-line', title: m.name }, m.name || m.id),
+            h('div', { className: 'aw-hint', title: (m.roles || []).join(', ') }, `${tr('mode.dispatcher')}: ${m.dispatcher || '—'}`),
+            h('div', { className: 'aw-tags' },
+              (m.squads || []).map((s) => h('span', { key: s, className: 'aw-tag' }, tr('squad.' + s) || s)),
+              m.enabled === false ? h('span', { className: 'aw-tag' }, 'disabled') : null),
+            m.builtin ? null : h('div', { style: { display: 'flex', gap: 6 } },
+              h('button', { type: 'button', className: 'aw-btn sm', onClick: () => openEdit(m) }, tr('mode.edit')),
+              h('button', { type: 'button', className: 'aw-btn sm danger', onClick: () => del(m.id) }, tr('mode.delete'))))))
+      }
+      return h('div', { className: 'aw-page' }, head, body)
+    }
+
     /* ───────── page ───────── */
     function BoardPage({ tr, ctx }) {
       const t = tr
@@ -804,6 +944,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'aw-tabs', role: 'tablist' },
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'tickets', className: 'aw-tab' + (tab === 'tickets' ? ' on' : ''), onClick: () => setTab('tickets') }, tr('tab.tickets')),
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'projects', className: 'aw-tab' + (tab === 'projects' ? ' on' : ''), onClick: () => setTab('projects') }, tr('tab.projects')),
+            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'modes', className: 'aw-tab' + (tab === 'modes' ? ' on' : ''), onClick: () => setTab('modes') }, tr('tab.modes')),
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'lessons', className: 'aw-tab' + (tab === 'lessons' ? ' on' : ''), onClick: () => setTab('lessons') }, tr('tab.lessons'))),
           tab === 'tickets' && h('select', { className: 'aw-select', value: filter, onChange: (e) => setFilter(e.target.value), 'aria-label': t('page.filterAll') },
             h('option', { value: 'all' }, t('page.filterAll')), ...['intake', 'implementing', 'reviewing', 'testing', 'releasing', 'blocked', 'done'].map((s) => h('option', { key: s, value: s }, t('status.' + s)))),
@@ -818,6 +959,7 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setShowNew(true) }, t('page.new')))))
 
       const body = tab === 'projects' ? h(ProjectsPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
+        : tab === 'modes' ? h(ModesPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
         : tab === 'lessons' ? h(LessonsPanel, { workspace: all[0]?.workspace || '', tr: t, toast })
         : err ? h('div', { className: 'aw-empty' }, `${t('page.error')}: ${err}`)
         : !data ? h('div', { className: 'aw-empty' }, t('page.loading'))

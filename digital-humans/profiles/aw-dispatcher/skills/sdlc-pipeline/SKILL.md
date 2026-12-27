@@ -159,7 +159,7 @@ intake ──▶ [pm]clarifying ──▶ [architect]design+plan ──▶ [dev]
 
 ### 场景路由（mode 选择——流水线选择的上一层，2026-12-27 需求方拍板 P1）
 
-**开票时先判 mode，再按下一表选 squad**——两层都要走，顺序不可颠倒。判定结果写进工单 frontmatter 新字段 **`mode`**（取值 `it` / `nurse` / …，**缺省 `it`**）；工单载体骨架（TICKET/HANDOFF/evidence）跨模式通用，模式差异只是推进序列与产物约定。模式清单真源见工作区根 `MODES.md`。
+**开票时先判 mode，再按下一表选 squad**——两层都要走，顺序不可颠倒。判定结果写进工单 frontmatter 新字段 **`mode`**（取值 `it` / `nurse` / …，**缺省 `it`**）；工单载体骨架（TICKET/HANDOFF/evidence）跨模式通用，模式差异只是推进序列与产物约定。模式清单真源见工作区根 `MODES.md`；机器真源为工作区根 `modes.json`（内置 it 与自定义模式同清单落盘，`builtin:true` 只读，文件缺失/损坏/无 it 条目时由代码常量兜底缺省 it）——`ticket_init` 开票即按所选 mode 的 `squads` 白名单校验，越界即 ERR。
 
 | 需求特征 | mode | 动作 |
 |---|---|---|

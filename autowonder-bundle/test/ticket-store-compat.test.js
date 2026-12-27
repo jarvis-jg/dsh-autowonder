@@ -20,7 +20,7 @@ test('FM_ORDER places project/code_root between branch and base_commit', () => {
   assert.equal(FM_ORDER.indexOf('project'), i + 1)
   assert.equal(FM_ORDER.indexOf('code_root'), i + 2)
   assert.equal(FM_ORDER.indexOf('base_commit'), i + 3)
-  assert.equal(FM_ORDER.length, 22, '20 old keys + 2 new keys, nothing dropped')
+  assert.equal(FM_ORDER.length, 23, '20 old keys + project/code_root (0014) + mode (0030, after squad), nothing dropped')
 })
 
 test('REGRESSION LOCK: an old ticket (no project/code_root) serializes byte-for-byte unchanged', () => {

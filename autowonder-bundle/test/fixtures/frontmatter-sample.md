@@ -3,6 +3,7 @@ id: WI-2026-0042
 title: "契约锁样例: WI-2026-0042 frontmatter 中文"
 type: task
 squad: standard
+mode: it
 size: M
 status: implementing
 assignee: dev

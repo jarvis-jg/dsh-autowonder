@@ -1,0 +1,190 @@
+/**
+ * Mode store (WI-2026-0030): a modes.json registry at the workspace root — 内置 it 与自定义模式
+ * 同构同清单落盘（需求方拍板 DEC-4），条目 `builtin: true` 只读不可编辑删除；
+ * `BUILTIN_MODES` 常量降级为兜底：modes.json 不存在 / 损坏 / 无 it 条目时读侧提供缺省 it
+ * （保「无配置 → 缺省 it」向后兼容）；写侧对损坏数据拒绝覆盖（ERR_MODES_CORRUPT，不静默清空）。
+ *
+ * Patterns mirror project-store: ERR_* style errors, withLock serialization, atomicWrite durability.
+ * One-way dependency: mode-store → ticket-store (ticket-store never imports mode-store, so
+ * initTicket can stay free of mode knowledge — callers inject the modes array).
+ */
+import { readFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { withLock, atomicWrite, nowLocal, loadSquads } from './ticket-store.js'
+
+export const MODE_ID_RE = /^[a-z][a-z0-9-]{0,31}$/
+export const BUILTIN_MODE_ID = 'it'
+const DH_PREFIX = 'dh-'
+
+/**
+ * Fallback constant (DEC-4 降级为兜底). squads = 内置全部（BUILTIN_SQUADS 四条 + 仓内 squads/*.yaml
+ * 的 quickfix / greenfield / decision，design §4「内置全部 7 条」）；单测锁定 squads ⊇ 内置四条、
+ * roles 含 aw-* 六岗（DR-2）。漂移风险由 test/mode-store.test.js 锁定。
+ */
+export const BUILTIN_MODES = {
+  it: {
+    id: 'it',
+    name: 'IT 交付模式',
+    builtin: true,
+    enabled: true,
+    dispatcher: 'aw-dispatcher',
+    roles: ['aw-dispatcher', 'aw-pm', 'aw-dev', 'aw-reviewer', 'aw-qa', 'aw-release'],
+    roleBindings: {
+      pm: 'aw-pm', dev: 'aw-dev', reviewer: 'aw-reviewer', qa: 'aw-qa', release: 'aw-release', dispatcher: 'aw-dispatcher',
+    },
+    squads: ['solo', 'quickfix', 'dev-review', 'standard', 'fullchain', 'greenfield', 'decision'],
+    carrier: { type: 'ticket', note: 'TICKET / HANDOFF / LOG / evidence + ADR（decisions/）' },
+    entry: '看板或会话直呼调度员',
+  },
+}
+
+const modesFile = (ws) => join(ws, 'modes.json')
+const fallbackIt = () => JSON.parse(JSON.stringify(BUILTIN_MODES.it))
+const isBuiltinId = (id) => id === BUILTIN_MODE_ID
+const isBuiltin = (m) => !!m && (m.builtin === true || isBuiltinId(m.id))
+
+/* ───────────────────────── registry read ───────────────────────── */
+
+/** Raw array from modes.json; null = file missing. Corrupt → ERR_MODES_CORRUPT (never silently wiped). */
+async function readModesRaw(ws) {
+  const f = modesFile(ws)
+  if (!existsSync(f)) return null
+  let arr
+  try { arr = JSON.parse(await readFile(f, 'utf8')) } catch (e) {
+    throw new Error(`ERR_MODES_CORRUPT: modes.json 解析失败：${e.message}（请人工修复后再写，避免静默清空数据）`)
+  }
+  if (!Array.isArray(arr)) throw new Error('ERR_MODES_CORRUPT: modes.json 顶层应为数组')
+  return arr
+}
+
+/**
+ * Read-side list for consumers (ticket_init / GET /modes). DEC-4: missing / corrupt / no-it
+ * → the built-in it is prepended so 「无配置 → 缺省 it」 keeps old workspaces working.
+ * Read is pure (never writes the fallback to disk).
+ */
+export async function loadModes(ws) {
+  let arr = null
+  try { arr = await readModesRaw(ws) } catch { arr = null } // corrupt → 兜底（读侧可用，写侧仍拒）
+  const list = Array.isArray(arr) ? arr : []
+  return list.some((m) => m && m.id === BUILTIN_MODE_ID) ? list : [fallbackIt(), ...list]
+}
+
+/* ───────────────────────── normalize + validate ───────────────────────── */
+
+/** DEC-1 — accepts bare digital-human ids or preset ids (`dh-<id>`); always stored as bare ids. */
+const bareId = (v) => {
+  const s = String(v ?? '').trim()
+  return s.startsWith(DH_PREFIX) ? s.slice(DH_PREFIX.length) : s
+}
+
+/**
+ * Default DR-1 probe: `<HOME>/.dsh/digital-humans/profiles/<id>/profile.json` (the digital-humans
+ * plugin's default dataDir). HOME unset or profiles dir unreadable → 'unknown' (existence check
+ * degrades to a warning, never a hard error). Injected via deps.profileExists in tests.
+ */
+export function defaultProfileProbe() {
+  const dir = process.env.HOME ? join(process.env.HOME, '.dsh', 'digital-humans', 'profiles') : null
+  if (!dir || !existsSync(dir)) return () => 'unknown'
+  return (id) => (existsSync(join(dir, String(id), 'profile.json')) ? true : false)
+}
+
+/**
+ * Normalize + validate a mode input. Throws ERR_* on hard errors (design §2); never writes to disk.
+ * Hard: unknown squad reference, roleBindings value ∉ roles, digital human missing (when probe is
+ * usable). Warnings: squad role without binding, binding key unused by the selected squads,
+ * profile existence unverifiable (DR-1). Returns { mode, warnings }.
+ */
+export async function validateMode(ws, input, deps = {}) {
+  const src = input && typeof input === 'object' ? input : {}
+  const missing = []
+  for (const k of ['id', 'name', 'dispatcher']) {
+    if (!src[k] || !String(src[k]).trim()) missing.push(k)
+  }
+  if (missing.length) throw new Error(`ERR_MISSING_FIELD: 模式缺少必填项：${missing.join('、')}`)
+  const id = String(src.id).trim()
+  if (!MODE_ID_RE.test(id)) throw new Error(`ERR_BAD_MODE_ID: 模式 id 不合法：${id}（应为 ${MODE_ID_RE}）`)
+  const name = String(src.name).trim()
+  if (name.length > 80) throw new Error(`ERR_BAD_NAME: name 超长（≤80 字）`) // R-2：非缺字段，独立错误码
+
+  const dispatcher = bareId(src.dispatcher)
+  const roles = [...new Set((Array.isArray(src.roles) ? src.roles : []).map((r) => bareId(r)).filter(Boolean))]
+  const roleBindings = {}
+  const rawBindings = src.roleBindings && typeof src.roleBindings === 'object' ? src.roleBindings : {}
+  for (const [k, v] of Object.entries(rawBindings)) {
+    if (v == null || String(v).trim() === '') continue
+    roleBindings[String(k).trim()] = bareId(v)
+  }
+  const squads = (Array.isArray(src.squads) ? src.squads : []).map((s) => String(s).trim()).filter(Boolean)
+
+  const warnings = []
+  // DEC-3 — squads 侧引用必须真实存在（modes.json 是 mode→squads 白名单的唯一权威）
+  const squadMap = deps.squads ?? await loadSquads(join(ws, 'squads'))
+  const unknown = squads.filter((s) => !squadMap[s])
+  if (unknown.length) throw new Error(`ERR_UNKNOWN_SQUAD: 未知 squad 引用：${unknown.join('、')}（可用：${Object.keys(squadMap).join(' / ')}）`)
+  // roleBindings 值必须 ∈ roles
+  const badBindings = Object.entries(roleBindings).filter(([, v]) => !roles.includes(v))
+  if (badBindings.length) {
+    throw new Error(`ERR_BINDING_NOT_IN_ROLES: roleBindings 引用的数字人不在角色池 roles 里：${badBindings.map(([k, v]) => `${k}→${v}`).join('、')}`)
+  }
+  // 数字人存在性：探测可用 → 硬错；不可用 → 降级 warning（DR-1，不阻塞保存）
+  const probe = deps.profileExists ?? defaultProfileProbe()
+  for (const pid of [...new Set([dispatcher, ...roles])]) {
+    const r = probe(pid)
+    if (r === false) throw new Error(`ERR_UNKNOWN_PROFILE: 数字人不存在：${pid}（digital-humans profiles 里没有这个 id）`)
+    if (r !== true) warnings.push(`数字人存在性未校验（profiles 目录不可读），跳过：${pid}`)
+  }
+  // 告警：所选 squad 的角色无绑定 / 绑定键未被任何所选 squad 使用
+  const usedRoles = new Set(squads.flatMap((s) => (Array.isArray(squadMap[s]?.roles) ? squadMap[s].roles : [])))
+  for (const s of squads) {
+    for (const r of Array.isArray(squadMap[s]?.roles) ? squadMap[s].roles : []) {
+      if (!(r in roleBindings)) warnings.push(`squad "${s}" 的角色 "${r}" 无 roleBindings 绑定`)
+    }
+  }
+  for (const k of Object.keys(roleBindings)) {
+    if (!usedRoles.has(k)) warnings.push(`绑定键 "${k}" 未被任何所选 squad 的角色使用`)
+  }
+
+  const mode = { id, name, enabled: src.enabled !== false, dispatcher, roles, roleBindings, squads, builtin: false }
+  if (src.carrier && typeof src.carrier === 'object' && !Array.isArray(src.carrier)) mode.carrier = src.carrier
+  if (src.entry != null && String(src.entry).trim()) mode.entry = String(src.entry).trim()
+  return { mode, warnings }
+}
+
+/* ───────────────────────── registry CRUD ───────────────────────── */
+
+/** Upsert by id. Serialized per workspace; atomic on disk. builtin modes are read-only (DEC-4). */
+export async function saveMode(ws, input, deps = {}) {
+  const { mode, warnings } = await validateMode(ws, input, deps)
+  return withLock(`modes:${ws}`, async () => {
+    let arr = await readModesRaw(ws) // corrupt → throws ERR_MODES_CORRUPT: refuse to write over it
+    if (arr === null) arr = [fallbackIt()] // first save seeds the built-in it entry (DEC-4 同清单落盘)
+    if (isBuiltinId(mode.id)) throw new Error(`ERR_MODE_BUILTIN: 模式 "it" 是内置模式（只读），不可编辑、覆盖或同名重建`)
+    const ts = nowLocal()
+    const idx = arr.findIndex((m) => m && m.id === mode.id)
+    if (idx >= 0) {
+      if (isBuiltin(arr[idx])) throw new Error(`ERR_MODE_BUILTIN: 模式 "${mode.id}" 是内置模式（builtin:true，只读），不可编辑`)
+      mode.createdAt = arr[idx].createdAt || ts
+      arr[idx] = mode
+    } else {
+      mode.createdAt = ts
+      arr.push(mode)
+    }
+    mode.updatedAt = ts
+    await atomicWrite(modesFile(ws), `${JSON.stringify(arr, null, 2)}\n`)
+    return { action: idx >= 0 ? 'updated' : 'created', mode, warnings, total: arr.length }
+  })
+}
+
+/** Delete by id. builtin modes (it, or any builtin:true entry) are read-only (DEC-4). */
+export async function deleteMode(ws, id) {
+  return withLock(`modes:${ws}`, async () => {
+    const arr = await readModesRaw(ws) ?? []
+    const idx = arr.findIndex((m) => m && m.id === id)
+    if (idx < 0) throw new Error(`ERR_UNKNOWN_MODE: 模式不存在：${id}（先看板「模式」页确认 id）`)
+    if (isBuiltin(arr[idx])) throw new Error(`ERR_MODE_BUILTIN: 模式 "${id}" 是内置模式（只读），不可删除`)
+    arr.splice(idx, 1)
+    await atomicWrite(modesFile(ws), `${JSON.stringify(arr, null, 2)}\n`)
+    return { action: 'deleted', id, total: arr.length }
+  })
+}

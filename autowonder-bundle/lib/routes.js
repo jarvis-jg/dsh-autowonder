@@ -15,6 +15,7 @@ import {
   listProjects, saveProject, deleteProject, readProject,
   prepareWorkspace, previewStart, previewStop, previewStatus, validateProject,
 } from './project-store.js'
+import { loadModes, saveMode, deleteMode, validateMode } from './mode-store.js'
 
 const BAD = (msg) => ({ code: 400, body: { error: msg } })
 
@@ -29,6 +30,9 @@ export function defaultDeps(ctx) {
     // WI-2026-0014 injection points (8): projects registry + workspace copy + preview lifecycle
     listProjects, saveProject, deleteProject, readProject,
     prepareWorkspace, previewStart, previewStop, previewStatus,
+    // WI-2026-0030 injection points: modes registry. `profileProbe` overrides the digital-human
+    // existence probe (DR-1) for tests; production leaves it unset → the default ~/.dsh probe.
+    loadModes, saveMode, deleteMode, validateMode,
     defaultWorkspace: () => ctx?.get?.('workingDirectory')?.cwd || process.cwd(),
     listWorkspaces: () => {
       const list = ctx?.get?.('workspaceRegistry')?.list?.() || []
@@ -120,16 +124,19 @@ export async function handle(request, deps) {
   if (method === 'POST' && sub === '/assumption') {
     const b = body || {}
     if (!b.workspace || !b.id || b.n == null) return BAD('workspace, id, n required')
-    return r(200, await deps.resolveAssumption(deps.resolveWorkspace(b.workspace), b.id, {
+    const workspace = deps.resolveWorkspace(b.workspace)
+    // WI-2026-0030 R-1: inject modes so the reject+newTitle auto-ticket path validates like POST /ticket (DEC-3).
+    return r(200, await deps.resolveAssumption(workspace, b.id, {
       n: b.n, decision: b.decision, note: b.note, newTitle: b.newTitle, newSquad: b.newSquad,
-    }))
+    }, await deps.loadModes(workspace)))
   }
 
   if (method === 'POST' && sub === '/ticket') {
     const b = body || {}
     if (!b.workspace || !b.title || !b.squad || !b.repo) return BAD('workspace, title, squad, repo required')
     const workspace = deps.resolveWorkspace(b.workspace)
-    return r(200, await deps.initTicket(workspace, await deps.squadsFor(workspace), b))
+    // WI-2026-0030: inject the modes registry so initTicket validates fm.mode → mode.squads (DEC-3).
+    return r(200, await deps.initTicket(workspace, await deps.squadsFor(workspace), b, await deps.loadModes(workspace)))
   }
 
   if (method === 'GET' && sub === '/board-all') {
@@ -241,6 +248,35 @@ export async function handle(request, deps) {
     if (!workspace || !id) return BAD('workspace and id required')
     const wsx = deps.resolveWorkspace(workspace)
     return r(200, await deps.deleteProject(wsx, id))
+  }
+
+  /* ───────────────────────── WI-2026-0030: modes ───────────────────────── */
+
+  if (method === 'GET' && sub === '/modes') {
+    const workspace = query?.get('workspace')
+    if (!workspace) return BAD('workspace required')
+    const wsx = deps.resolveWorkspace(workspace)
+    return r(200, { workspace: wsx, modes: await deps.loadModes(wsx) })
+  }
+
+  if (method === 'POST' && sub === '/modes') {
+    const b = body || {}
+    if (!b.workspace || !b.mode) return BAD('workspace, mode required')
+    const wsx = deps.resolveWorkspace(b.workspace)
+    const probe = { profileExists: deps.profileProbe }
+    if (b.dryRun === true) { // 看板「校验」按钮：validate-only，不落盘（同 projects dryRun 先例）
+      const { mode, warnings } = await deps.validateMode(wsx, b.mode, probe)
+      return r(200, { ok: true, mode, warnings })
+    }
+    return r(200, await deps.saveMode(wsx, b.mode, probe))
+  }
+
+  if (method === 'DELETE' && sub === '/modes') {
+    const workspace = query?.get('workspace')
+    const id = query?.get('id')
+    if (!workspace || !id) return BAD('workspace and id required')
+    const wsx = deps.resolveWorkspace(workspace)
+    return r(200, await deps.deleteMode(wsx, id))
   }
 
   if (method === 'POST' && sub === '/preview') {
