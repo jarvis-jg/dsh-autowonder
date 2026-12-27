@@ -10,16 +10,20 @@
 
 | 数字人 | 预设 ID | 职责 | 专属技能 |
 |---|---|---|---|
-| 交付调度员 | `dh-aw-dispatcher` | **唯一入口**；状态机、派工、证据校验、打回/阻塞 | `sdlc-pipeline` |
-| 产品经理 | `dh-aw-pm` | 需求澄清、PRD、验收标准；AI 工单加 §10「AI 能力与评估」；按需 `evidence/prototype.html`（可体验样张）/ `evidence/evals.md` | `requirement-clarification`、`prototype-and-evals` |
-| 前端工程师 | `dh-frontend-dev` | 插件前端文件面：原生 h() 渲染、CSS 字符串、locale、页面交互与视觉；跨面票按契约消费 | `frontend-contract-dev` |
-| 后端工程师 | `dh-backend-dev` | 插件服务端文件面：index.js、lib/*、patch manifest、package.json、服务端测试；跨面票缺省主岗兼改前端面 | `backend-contract-dev` |
-| 开发工程师（全栈，待退役 WI-2026-0070） | `dh-aw-dev` | 技术设计、计划、TDD 实现、返工 | `tech-design-planning` / `tdd-implementation` / `systematic-debugging` |
-| 代码评审员 | `dh-aw-reviewer` | 独立审查、问题分级编号、复审核销 | `code-review` |
-| 测试工程师 | `dh-aw-qa` | 用例矩阵、验收测试、回归 | `acceptance-testing` |
-| 发布工程师 | `dh-aw-release` | 分支收尾、tag、部署/冒烟/回滚 | `release-finish` |
+| IT-交付调度员 | `dh-aw-dispatcher` | **唯一入口**；状态机、派工、证据校验、打回/阻塞 | `sdlc-pipeline` |
+| IT-产品经理 | `dh-aw-pm` | 需求澄清、PRD、验收标准；AI 工单加 §10「AI 能力与评估」；按需 `evidence/prototype.html`（可体验样张）/ `evidence/evals.md` | `requirement-clarification`、`prototype-and-evals` |
+| IT-技术架构师 | `dh-aw-architect` | 技术方案与架构设计、ADR 起草（design+plan 棒归属，治理角色不写实现） | `tech-design-planning` |
+| IT-前端工程师 | `dh-frontend-dev` | 插件前端文件面：原生 h() 渲染、CSS 字符串、locale、页面交互与视觉；跨面票按契约消费 | `frontend-contract-dev` |
+| IT-后端工程师 | `dh-backend-dev` | 插件服务端文件面：index.js、lib/*、patch manifest、package.json、服务端测试；跨面票缺省主岗兼改前端面 | `backend-contract-dev` |
+| 开发工程师（全栈，已退役 WI-2026-0070，仅档案留存） | `dh-aw-dev` | 技术设计、计划、TDD 实现、返工 | `tech-design-planning` / `tdd-implementation` / `systematic-debugging` |
+| IT-代码评审员 | `dh-aw-reviewer` | 独立审查、问题分级编号、复审核销 | `code-review` |
+| IT-测试工程师 | `dh-aw-qa` | 用例矩阵、验收测试、回归 | `acceptance-testing` |
+| IT-发布工程师 | `dh-aw-release` | 分支收尾、tag、部署/冒烟/回滚 | `release-finish` |
+| IT-UI设计师 | `dh-ui-designer` | prototype 棒高保真 HTML 原型（standard-ui 线） | `prototype-design` |
 
 调度员的 `subagent` 工具已开放 `agent_preset`（允许列表 = 上面岗位，由模式 roles 池映射 `dh-<id>`；开发双岗接线后含 `dh-frontend-dev` / `dh-backend-dev`），派工时子代理以对应岗位的人设与技能工作。
+
+**口腔科管理模式阵容（ADR-0005，与 IT 交付并行）**：`口腔科管理-调度员`（`dh-clinic-dispatcher`）= 模式会话**入口人格**（纯流程：接需求/开票/派工/催办，不做业务判断）；`口腔科管理-老总`（`dh-dental-director`）= 业务判断（拆解/评审/签发），可直呼兜底；`口腔科管理-门诊运营主管`（`dh-head-nurse`）= 执行初稿（排班/培训/院感/台账/分析/营销/汇报 PPT）。直接对话：模式需求找「口腔科管理-调度员」发起；找老总直呼走 `dh-dental-director`（DR-8 入口说明，ADR-0005 T4）。
 
 ### 协议文件（工作区根目录，所有数字人自动加载）
 
@@ -37,7 +41,7 @@
 
 ### 提交一张工单
 
-**必须从「交付调度员」数字人会话发起。** 在数字人工作台点「交付调度员」→ 发起对话，输入：
+**必须从「IT-交付调度员」数字人会话发起。** 在数字人工作台点「IT-交付调度员」→ 发起对话，输入：
 
 ```
 新建工单：<把需求说清楚，一两段即可>，模式 standard，仓库 /abs/path/to/repo
@@ -90,7 +94,7 @@
 ### 看进度与操作（左侧导航「工单看板」）
 
 - 看板聚合所有 workspace 的工单，5 秒自动刷新；可按状态筛选。
-- **「在调度员会话中打开」**（卡片抽屉右上角）：以「交付调度员」预设新开会话并自动填入 `处理工单 tickets/WI-xxx`——这是保证岗位隔离的正确入口（depth 0 → 岗位 depth 1）。
+- **「在调度员会话中打开」**（卡片抽屉右上角）：以「IT-交付调度员」预设新开会话并自动填入 `处理工单 tickets/WI-xxx`——这是保证岗位隔离的正确入口（depth 0 → 岗位 depth 1）。
 - **「新建工单」**（右上角）：表单填标题 / 模式 / 规模 / 仓库 / 正文 → 创建。返回 `warnings`（如标题与"不包含"矛盾）和 `lessonHints`（相关历史经验），有 warning 先改工单再派。
 - **假设闭环**：抽屉里每个 open 的 A-n 有「接受 / 推翻」；推翻时填"新工单标题"会自动开一张后续工单（继承 squad / repo，正文引用原假设）。
 - 也可对调度员说 `查看 tickets/ 下所有工单的状态`（走 `ticket_board`）。

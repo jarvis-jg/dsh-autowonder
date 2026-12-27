@@ -12,6 +12,9 @@
  * WI-2026-0080 留痕：dental-director.delegationTargets 按 A-10 反方③关闭清空
  * （原 ['head-nurse','ppt-expert']，ppt-expert 系 0078 停用后的死指向）；版本锚点
  * 按 0080 minor（新档案+技能迁移）升 1.4.0。
+ * WI-2026-0081 留痕：版本锚点随文案层 patch 升 1.4.1（head-nurse 文案去护士系残留
+ * title/desc/badge、ui-designer 去字面重复；见 tickets/WI-2026-0081/evidence/）；
+ * 映射表与 AC1 旧名清零 token 表零变动。
  * skills/ 目录零变动由证据侧 git diff 证明（本票 diff 仅 profile.json + package.json），
  * 此处仅做目录名 slug 结构校验，不锁内容清单（0077 在途技能面零冲突）。
  * Run: node --test test/profiles-naming.test.js   (from digital-humans/)
@@ -141,7 +144,7 @@ test('AC2 skills 目录零变动（结构面）：12 档案 skills/ 子目录名
   assert.ok(directorSkills.length >= 1, 'dental-director 应至少持有一个技能目录')
 })
 
-test('版本锚点：0080 新档案+技能迁移 minor 落版 1.4.0（继 0078 落 1.3.0，单调成立）', () => {
+test('版本锚点：0081 文案层 patch 落版 1.4.1（继 0080 落 1.4.0，单调成立）', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '1.4.0')
+  assert.equal(pkg.version, '1.4.1')
 })

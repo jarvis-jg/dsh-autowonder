@@ -5,7 +5,7 @@
 ## 声明方式
 
 内置四种模式（代码默认）：`solo` / `dev-review` / `standard` / `fullchain`。
-本目录另有声明式模式：`quickfix.yaml`（bug fix 直进 implement）、`greenfield.yaml`（从零项目：无测试无 CLAUDE.md；design+plan 兼职产出项目级 CLAUDE.md，qa 第一条用例=健康检查）、`nurse-mgmt.yaml`（护士主管模式流水线，modes:[nurse]，四棒序列，roleBindings 见 yaml）。
+本目录另有声明式模式：`quickfix.yaml`（bug fix 直进 implement）、`greenfield.yaml`（从零项目：无测试无 CLAUDE.md；design+plan 兼职产出项目级 CLAUDE.md，qa 第一条用例=健康检查）、`nurse-mgmt.yaml`（口腔科管理模式流水线，modes:[nurse]，四棒序列，roleBindings 见 yaml）。
 要自定义或覆盖，在本目录放 `<name>.yaml`（或 `.json`），`ticket_init` 会自动读取：
 
 ```yaml

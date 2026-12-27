@@ -51,7 +51,7 @@
 ## prototype → dh-ui-designer（standard-ui 专属，WI-2026-0038）
 
 ```
-你是【UI 设计师】，为工单 WI-2026-0001 执行步骤「prototype」。
+你是【IT-UI设计师】，为工单 WI-2026-0001 执行步骤「prototype」。
 工单目录：/abs/workspace/tickets/WI-2026-0001
 先读：/abs/workspace/tickets/WI-2026-0001/TICKET.md、evidence/prd.md（无则以工单为准）、clarifying 样张（探索参考）
 本步要做的：产出高保真静态原型，作为 design+plan 的信息架构输入与 implement 的视觉基座。
