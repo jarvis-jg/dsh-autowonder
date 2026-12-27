@@ -285,7 +285,9 @@ window.__ModuleLoader__.load({
 .aw-badge{position:fixed;right:0;top:0;bottom:0;width:min(760px,94vw);background:var(--dsw-alias-bg-layer-1);border-left:1px solid var(--dsw-alias-border-l2);box-shadow:-8px 0 32px color-mix(in srgb, var(--dsw-alias-state-idle-primary) 22%, transparent);z-index:50;display:flex;flex-direction:column}
 .aw-backdrop{position:fixed;inset:0;background:color-mix(in srgb, var(--dsw-alias-label-primary) 26%, transparent);z-index:49}
 .aw-badge-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--dsw-alias-border-l1);gap:10px}
-.aw-badge-body{flex:1;overflow:auto;padding:16px 18px 32px;display:flex;flex-direction:column;gap:18px}
+/* WI-2026-0082: min-height:0 lets the flex column child shrink to the drawer height (default auto
+   grows with content so overflow:auto never engages); overflow-wrap:anywhere wraps long tokens. */
+.aw-badge-body{flex:1;min-height:0;overflow:auto;overflow-wrap:anywhere;padding:16px 18px 32px;display:flex;flex-direction:column;gap:18px}
 .aw-sec h4{margin:0 0 8px;font-size:12px;color:var(--dsw-alias-label-secondary);text-transform:uppercase;letter-spacing:.04em}
 .aw-kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:12px;margin:0}
 .aw-kv dt{color:var(--dsw-alias-label-secondary)}.aw-kv dd{margin:0;font-family:ui-monospace,Menlo,monospace;font-size:11.5px;word-break:break-all}
@@ -755,6 +757,9 @@ window.__ModuleLoader__.load({
       }, [workspace])
       useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [onClose])
       useEffect(() => { document.querySelector('.aw-badge-head .aw-btn')?.focus() }, [])
+      // WI-2026-0082 (AC2): open or switch ticket (workspace/id identity change) → drawer scroll back to top.
+      const bodyRef = useRef(null)
+      useEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0 }, [workspace, id])
 
       const openInDispatcher = () => {
         const uiWorkspace = ctx.get('uiWorkspace')
@@ -819,11 +824,11 @@ window.__ModuleLoader__.load({
         h('div', { className: 'aw-backdrop', onClick: onClose }),
         h('div', { className: 'aw-badge', role: 'dialog', 'aria-modal': true, 'aria-label': tr('detail.title') },
           h('div', { className: 'aw-badge-head' },
-            h('div', { style: { minWidth: 0 } }, h('div', { className: 'aw-id' }, id), h('div', { style: { fontWeight: 600, fontSize: 14 }, title: d?.fm?.title || '' }, d?.fm?.title || '')),
+            h('div', { style: { minWidth: 0 } }, h('div', { className: 'aw-id' }, id), h('div', { style: { fontWeight: 600, fontSize: 14, overflowWrap: 'anywhere' }, title: d?.fm?.title || '' }, d?.fm?.title || '')),
             h('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
               h('button', { type: 'button', className: 'aw-btn primary', onClick: openInDispatcher, title: tr('detail.openHint') }, tr('detail.open')),
               h('button', { type: 'button', className: 'aw-btn', onClick: onClose }, tr('detail.close')))),
-          h('div', { className: 'aw-badge-body' }, body)))
+          h('div', { className: 'aw-badge-body', ref: bodyRef }, body)))
     }
 
     /* ───────── new ticket modal ───────── */
