@@ -194,7 +194,6 @@ export function buildPresetDefinition(profile, profileDir, skills = []) {
       id: 'delegation',
       name: 'cordis:group',
       group: true,
-      isolate: { workflowEngine: true },
       config: [
         {
           id: 'tool-subagent-control',
@@ -219,15 +218,6 @@ export function buildPresetDefinition(profile, profileDir, skills = []) {
             provider: 'fork',
             toolName: 'subagent_fork',
           },
-        },
-        {
-          id: 'workflow-ptc',
-          name: '@deepseek-ai/dsh-workflow-ptc',
-          config: { provider: 'spawn' },
-        },
-        {
-          id: 'tool-workflow',
-          name: '@deepseek-ai/dsh-tool-workflow',
         },
       ],
     })
