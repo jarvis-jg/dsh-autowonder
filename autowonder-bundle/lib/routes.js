@@ -34,9 +34,27 @@ export function defaultDeps(ctx) {
     // existence probe (DR-1) for tests; production leaves it unset → the default ~/.dsh probe.
     loadModes, saveMode, deleteMode, validateMode,
     defaultWorkspace: () => ctx?.get?.('workingDirectory')?.cwd || process.cwd(),
+    // WI-2026-0043 — workspace storage v3 (DSH 0.4.0): Workspace.path is gone; the main
+    // directory lives in the registry's environments table. Read the v3 canonical source
+    // first, keep the legacy fields as fallbacks, and dedupe by path across workspaces
+    // (v3 allows several workspaces to share one main directory → duplicate board groups).
     listWorkspaces: () => {
-      const list = ctx?.get?.('workspaceRegistry')?.list?.() || []
-      return list.map((w) => ({ path: w.path || w.directory || w.cwd, title: w.title })).filter((w) => w.path)
+      const reg = ctx?.get?.('workspaceRegistry')
+      const list = reg?.list?.() || []
+      const byPath = new Map()
+      for (const w of list) {
+        const paths = new Set()
+        const envId = w?.defaultEnvironmentId
+        const main = envId ? reg?.environments?.mainDirectory?.(envId) : undefined
+        if (typeof main === 'string' && main) paths.add(main)
+        for (const legacy of [w?.path, w?.directory, w?.cwd]) {
+          if (typeof legacy === 'string' && legacy) paths.add(legacy)
+        }
+        for (const path of paths) {
+          if (!byPath.has(path)) byPath.set(path, { path, title: w.title })
+        }
+      }
+      return [...byPath.values()]
     },
   }
 }
