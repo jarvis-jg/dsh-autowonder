@@ -17,7 +17,7 @@ import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
-const WATCHED = ['lib', 'index.js']
+const WATCHED = ['lib', 'rows', 'index.js'] // WI-2026-0065: rows/ 可选行入口同属宿主半边源码
 /** Browser-side code: syntax-checked on change but never triggers a Host recomposition (needs a page reload). */
 const CLIENT = 'client.js'
 /** Must exceed HMR's chokidar awaitWriteFinish window (2 s) so the bump is its own event batch. */

@@ -1128,11 +1128,20 @@ window.__ModuleLoader__.load({
       const loadConc = useCallback(() => api('/autowonder/concurrency')
         .then((d) => setConc(d && Number.isFinite(d.activeModelStreams) && Number.isFinite(d.budget) ? d : null))
         .catch(() => setConc(null)), [])
+      // WI-2026-0065 — row 感知（ADR-0004 D1 / AC3）：projects/modes/backlog 页签跟随对应
+      // insert 行的开关。一次拉取（挂载 + SSE 唤醒），数据缺失（主行异常、旧快照）时默认全开
+      // ——向后兼容降级，宁可多显示页签（点了会 404 提示）也不藏真在跑的行。
+      const [rows, setRows] = useState(null)
+      const loadRows = useCallback(() => api('/autowonder/rows')
+        .then((d) => setRows(d && d.available && Array.isArray(d.rows) ? d.rows : null))
+        .catch(() => setRows(null)), [])
+      const rowOn = useCallback((id) => !(rows && rows.some((rw) => rw && rw.id === id && rw.enabled === false)), [rows])
       // ROADMAP 10.4 — server-sent events replace polling; fall back to 5 s polling if SSE dies.
       useEffect(() => {
         load()
         loadGaps()
         loadConc()
+        loadRows()
         if (!auto) return
         let iv = null
         let es = null
@@ -1169,17 +1178,19 @@ window.__ModuleLoader__.load({
       // WI-2026-0058: deterministic two-row header skeleton shared by all five tabs —
       // no per-tab structural branches. Row 1: title (left) + tab strip (right), nowrap.
       // Row 2: tab-agnostic badges (left) + current-tab controls (right), wrappable.
+      const tabOk = { projects: rowOn('autowonder-projects'), modes: rowOn('autowonder-modes'), backlog: rowOn('autowonder-backlog') }
+      const activeTab = tabOk[tab] === false ? 'tickets' : tab
       const header = h(React.Fragment, null,
         h('div', { className: 'aw-header' },
           h('div', { className: 'aw-header-title' },
             h('h1', { className: 'aw-title' }, t('page.title')),
             h('p', { className: 'aw-sub' }, `${t('page.subtitle')} · ${t('page.active').replace('{a}', active).replace('{b}', all.length)}`)),
           h('div', { className: 'aw-tabs', role: 'tablist' },
-            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'tickets', className: 'aw-tab' + (tab === 'tickets' ? ' on' : ''), onClick: () => setTab('tickets') }, tr('tab.tickets')),
-            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'projects', className: 'aw-tab' + (tab === 'projects' ? ' on' : ''), onClick: () => setTab('projects') }, tr('tab.projects')),
-            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'modes', className: 'aw-tab' + (tab === 'modes' ? ' on' : ''), onClick: () => setTab('modes') }, tr('tab.modes')),
-            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'backlog', className: 'aw-tab' + (tab === 'backlog' ? ' on' : ''), onClick: () => setTab('backlog') }, tr('tab.backlog')),
-            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'lessons', className: 'aw-tab' + (tab === 'lessons' ? ' on' : ''), onClick: () => setTab('lessons') }, tr('tab.lessons')))),
+            h('button', { type: 'button', role: 'tab', 'aria-selected': activeTab === 'tickets', className: 'aw-tab' + (activeTab === 'tickets' ? ' on' : ''), onClick: () => setTab('tickets') }, tr('tab.tickets')),
+            tabOk.projects ? h('button', { type: 'button', role: 'tab', 'aria-selected': activeTab === 'projects', className: 'aw-tab' + (activeTab === 'projects' ? ' on' : ''), onClick: () => setTab('projects') }, tr('tab.projects')) : null,
+            tabOk.modes ? h('button', { type: 'button', role: 'tab', 'aria-selected': activeTab === 'modes', className: 'aw-tab' + (activeTab === 'modes' ? ' on' : ''), onClick: () => setTab('modes') }, tr('tab.modes')) : null,
+            tabOk.backlog ? h('button', { type: 'button', role: 'tab', 'aria-selected': activeTab === 'backlog', className: 'aw-tab' + (activeTab === 'backlog' ? ' on' : ''), onClick: () => setTab('backlog') }, tr('tab.backlog')) : null,
+            h('button', { type: 'button', role: 'tab', 'aria-selected': activeTab === 'lessons', className: 'aw-tab' + (activeTab === 'lessons' ? ' on' : ''), onClick: () => setTab('lessons') }, tr('tab.lessons')))),
         h('div', { className: 'aw-header-row' },
           h('div', { className: 'aw-header-left' },
             // WI-2026-0036: concurrency estimate badge (normal color within budget, amber over) —
@@ -1189,20 +1200,20 @@ window.__ModuleLoader__.load({
               t('badge.concurrency').replace('{n}', conc.activeModelStreams).replace('{b}', conc.budget)),
             gapTotal > 0 && h('span', { className: 'aw-gapbadge', title: t('badge.ruleGaps') }, `${gapTotal} ${t('detail.ruleGaps')}`)),
           h('div', { className: 'aw-header-right' },
-            tab === 'tickets' && h('select', { className: 'aw-select', value: filter, onChange: (e) => setFilter(e.target.value), 'aria-label': t('page.filterAll') },
+            activeTab === 'tickets' && h('select', { className: 'aw-select', value: filter, onChange: (e) => setFilter(e.target.value), 'aria-label': t('page.filterAll') },
             h('option', { value: 'all' }, t('page.filterAll')), ...['intake', 'implementing', 'reviewing', 'testing', 'releasing', 'blocked', 'done'].map((s) => h('option', { key: s, value: s }, t('status.' + s)))),
-            tab === 'tickets' && h('select', { className: 'aw-select', value: sortDim, onChange: (e) => setSortPref(`${e.target.value}-${sortDir}`), 'aria-label': t('sort.dim'), title: usageAvailable ? undefined : t('sort.unavailable') },
+            activeTab === 'tickets' && h('select', { className: 'aw-select', value: sortDim, onChange: (e) => setSortPref(`${e.target.value}-${sortDir}`), 'aria-label': t('sort.dim'), title: usageAvailable ? undefined : t('sort.unavailable') },
             h('option', { value: 'id' }, t('sort.dim.id')),
             h('option', { value: 'usage', disabled: !usageAvailable }, t('sort.dim.usage'))),
-            tab === 'tickets' && h('select', { className: 'aw-select', value: sortDir, onChange: (e) => setSortPref(`${sortDim}-${e.target.value}`), 'aria-label': t('sort.dir') },
+            activeTab === 'tickets' && h('select', { className: 'aw-select', value: sortDir, onChange: (e) => setSortPref(`${sortDim}-${e.target.value}`), 'aria-label': t('sort.dir') },
             h('option', { value: 'desc' }, t('sort.dir.desc')),
             h('option', { value: 'asc' }, t('sort.dir.asc'))),
-            tab === 'tickets' && h(React.Fragment, null,
+            activeTab === 'tickets' && h(React.Fragment, null,
             h('label', { className: 'aw-check' }, h('input', { type: 'checkbox', checked: auto, onChange: (e) => setAuto(e.target.checked) }), t('page.auto')),
             h('button', { type: 'button', className: 'aw-btn', onClick: load }, t('page.refresh')),
             h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setShowNew(true) }, t('page.new'))))))
 
-      const kpis = tab === 'tickets' ? (() => {
+      const kpis = activeTab === 'tickets' ? (() => {
         const concOver = conc && Number.isFinite(conc.budget) ? conc.activeModelStreams > conc.budget : null
         const cards = [
           h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('kpi.active')), h('div', { className: 'aw-kpi-value' }, String(active))),
@@ -1212,10 +1223,10 @@ window.__ModuleLoader__.load({
         ].filter(Boolean)
         return cards.length ? h('div', { className: 'aw-kpis' }, cards) : null
       })() : null
-      const body = tab === 'projects' ? h(ProjectsPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
-        : tab === 'modes' ? h(ModesPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
-        : tab === 'backlog' ? h(BacklogPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', active, tr: t, toast, onOpenTicket: openBacklogTicket })
-        : tab === 'lessons' ? h(LessonsPanel, { workspace: all[0]?.workspace || '', tr: t, toast })
+      const body = activeTab === 'projects' ? h(ProjectsPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
+        : activeTab === 'modes' ? h(ModesPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
+        : activeTab === 'backlog' ? h(BacklogPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', active, tr: t, toast, onOpenTicket: openBacklogTicket })
+        : activeTab === 'lessons' ? h(LessonsPanel, { workspace: all[0]?.workspace || '', tr: t, toast })
         : err ? h('div', { className: 'aw-empty' }, `${t('page.error')}: ${err}`)
         : !data ? h('div', { className: 'aw-empty' }, t('page.loading'))
         : all.length === 0 ? h('div', { className: 'aw-empty' }, t('page.empty'))
@@ -1237,7 +1248,9 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.locale.register(LOCALE_NS, { zh: DICT_ZH, en: DICT_EN }), 'autowonder: locale')
         const t = ctx.locale.bind(LOCALE_NS)
         const Page = () => h(BoardPage, { tr: t, ctx })
-        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 21, label: () => t('nav.title') }, NavIcon))
+        // WI-2026-0065（ADR-0004 D6）：order 让位常量 21→20——工单看板按菜单 IA 总表占 20，
+        // 为工单用量（21）/工单配置（22）/数字人工作台让位改 23（其 order 属 0068 票）腾位。
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 20, label: () => t('nav.title') }, NavIcon))
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, Page))
       },
       // Test surface for node --test (no React runtime needed): the inline copies of

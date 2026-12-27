@@ -52,8 +52,10 @@ test('双语 DICT：20 个 backlog 键双语都在；页签文案为「待办池
 
 test('BacklogPanel 存在且 BoardPage 按页签分发（第五页签：tickets/projects/modes/backlog/lessons）', () => {
   assert.match(src, /function BacklogPanel\(/, 'BacklogPanel 组件')
-  assert.match(src, /tab === 'backlog' \? h\(BacklogPanel/, 'body 分发：backlog 页签挂 BacklogPanel')
-  assert.match(src, /'aria-selected': tab === 'backlog'/, '页签按钮含 backlog')
+  // WI-2026-0065（AC3）：页签渲染与分发改用 activeTab——按 GET /rows 的行状态过滤后回退。
+  assert.match(src, /activeTab === 'backlog' \? h\(BacklogPanel/, 'body 分发：backlog 页签挂 BacklogPanel')
+  assert.match(src, /'aria-selected': activeTab === 'backlog'/, '页签按钮含 backlog')
+  assert.match(src, /tabOk\.backlog \? h\('button'/, 'backlog 页签条件渲染（行关 → 页签消失）')
   assert.match(src, /tr\('tab\.backlog'\)/, '页签按钮用 DICT 文案')
 })
 
