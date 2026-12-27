@@ -110,7 +110,8 @@ test('T4 A-7 纯化+A-10 拆分：调度册留四问与 V-A/B/D/E 流程红线�
   for (const a of ['复算', '突变思维', '签发', '逐条编号']) {
     assert.ok(biz.includes(a), `业务册缺业务判断锚点：${a}`)
   }
-  assert.ok(biz.includes('references/clinic-three-lines.md'), '业务册缺三线引用行（引用不复制）')
+  assert.ok(biz.includes('按线核对'), '业务册缺三线文字提及（按线检验点）')
+  assert.ok(!biz.includes('clinic-three-lines.md'), '业务册残留三线文件路径（跨档案死链，应纯文字提及——0080 R-1/R-2）')
 })
 
 test('T5 AC2 三线下沉：仓内母本落位 + 各技能 references/clinic-three-lines.md 逐字节一致（0078 起含 clinic-deck-production）', async () => {

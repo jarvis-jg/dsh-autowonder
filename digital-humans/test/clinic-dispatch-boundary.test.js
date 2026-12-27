@@ -84,13 +84,20 @@ test('DR-7 ② 业务侧技能：业务册零流程机制 token；业务判断�
   assert.equal(parseFrontmatter(businessSkill).name, 'clinic-business-review', 'frontmatter name 与目录不一致')
 })
 
-test('DR-7 ② 三线引用不复制：业务册引用执行岗 references，零三线原文复制（A-10 表第 4 行）', () => {
-  assert.ok(businessSkill.includes('references/clinic-three-lines.md'), '业务册缺三线口径引用行')
+test('DR-7 ② 三线文字提及+零死链：业务册纯文字提及三线口径，零反引号相对路径加载指令（skill 工具按技能自身目录解析，跨档案死链——0077 R-1 同款）；执行岗母本分别持有（A-10 零重复）', () => {
+  // 文字提及正向锚点（R-2 修法）：按线检验点与归属主线表述在位
+  for (const t of ['按线核对', '质量线', '经营线', '团队线', '归属主线']) {
+    assert.ok(businessSkill.includes(t), `业务册缺三线文字提及：${t}`)
+  }
+  // 零死链（R-1 修法）：三线只可文字提及，禁反引号相对路径/路径字样
+  assert.ok(!businessSkill.includes('clinic-three-lines.md'), '业务册残留三线文件路径字样（跨档案死链，应纯文字提及）')
+  assert.doesNotMatch(businessSkill, /`references\/[^`]*`/, '业务册残留反引号相对路径加载指令')
+  assert.ok(!JSON.stringify(directorProfile).includes('clinic-three-lines.md'), 'dental-director profile.json 残留三线路径字样（R-1 一并清零）')
   const canonical = readFileSync(join(PROFILES, 'head-nurse', 'skills', 'references', 'clinic-three-lines.md'), 'utf8')
-  assert.equal(existsSync(join(PROFILES, 'clinic-dispatcher', 'skills', 'clinic-management-dispatch', 'references')), false, '流程册迁移不应带 references（三线母本留在执行岗）')
   for (const line of ['质量是诊所的生命线', '下沉执行岗']) {
     assert.ok(!businessSkill.includes(line), `业务册复制了三线原文：「${line}」`)
   }
+  assert.equal(existsSync(join(PROFILES, 'clinic-dispatcher', 'skills', 'clinic-management-dispatch', 'references')), false, '流程册迁移不应带 references（三线母本留在执行岗）')
   assert.ok(canonical.includes('医疗质量线') && canonical.includes('经营线') && canonical.includes('团队线'), '执行岗三线母本应在位（引用目标存在性）')
 })
 
