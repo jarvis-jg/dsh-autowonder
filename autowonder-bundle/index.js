@@ -165,6 +165,10 @@ const VERIFY_DEPS = { readProject, previewStart, previewStop, probeHealthUntil, 
 
 /** WI-2026-0018 ④: the ticket-change event on the Cordis bus (讲03: namespace/action naming). */
 const TICKET_CHANGED = 'autowonder/ticket-changed'
+// WI-2026-0067（ADR-0004 D3 / 契约 §4）：工单配置保存事件——POST /config 成功后由 deps.
+// notifyConfigChanged（下方注入）emit，SSE 透传给看板 onmessage refreshAll → loadConc 拉新
+// 预算（联动链路径 a：跨窗口即时生效；路径 b = 切回看板 remount 必达，见 design.md §4）。
+const CONFIG_CHANGED = 'autowonder/config-changed'
 
 /**
  * Local shim for the compact tool DSL (`parameters: { name: { type, required, items, description } }`),
@@ -412,6 +416,9 @@ ctx.tools.register(defineTool({
 
   // HTTP for the Web board: thin adapter over the pure route handlers in lib/routes.js.
   const deps = defaultDeps(ctx)
+  // WI-2026-0067（契约 §2/§4）：routes 层 POST /config 成功后的 notifyConfigChanged 缝隙在此
+  // 接 ctx.emit（缺省 no-op，测试注入 spy）。时间戳只作事件载荷；客户端 onmessage 无脑刷新。
+  deps.notifyConfigChanged = () => ctx.emit(CONFIG_CHANGED, { at: new Date().toISOString() })
   // WI-2026-0041: webServer is a HOST-level service — its registrations outlive this plugin's
   // context, so dropping the disposer leaked the /autowonder prefix across disable/enable
   // cycles ("duplicate prefix route" on every hot reload). Collect every host-level disposer
@@ -442,8 +449,9 @@ ctx.tools.register(defineTool({
         // disposer ctx.on returns removes this connection's listener; whatever is still
         // registered dies with the plugin's own unload.
         const off = ctx.on(TICKET_CHANGED, (e) => { try { res.write(`data: ${JSON.stringify(e)}\n\n`) } catch { /* closed mid-write */ } })
+        const offCfg = ctx.on(CONFIG_CHANGED, (e) => { try { res.write(`data: ${JSON.stringify(e)}\n\n`) } catch { /* closed mid-write */ } })
         const ping = setInterval(() => { try { res.write(': ping\n\n') } catch { /* ignore */ } }, 15000)
-        req.on('close', () => { off(); clearInterval(ping) })
+        req.on('close', () => { off(); offCfg(); clearInterval(ping) })
         return
       }
       // WI-2026-0065 — 主行只处理工单核心域（mainRowSubs）。可选行（projects/modes/backlog/

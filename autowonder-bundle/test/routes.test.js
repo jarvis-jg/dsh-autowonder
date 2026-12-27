@@ -4,7 +4,7 @@
  */
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
@@ -227,4 +227,83 @@ test('POST /preview with an unknown action → 400 ERR_BAD_ACTION', async () => 
     assert.equal((await handle({ method: 'GET', path: '/preview' }, deps)).code, 400, 'workspace+id required')
     assert.equal((await handle({ method: 'DELETE', path: '/preview' }, deps)).code, 404)
   } finally { await cleanup() }
+})
+
+/* ───────────── WI-2026-0067: GET/POST /config（工单配置，ADR-0004 D3；契约 = evidence/api-contract.md §1-2） ───────────── */
+
+test('GET/POST /config: workspace 缺省主工作区 + CRUD + partial 合并 + 钳制 400 + 损坏拒绝 + notify 恰一次（WI-2026-0067）', async () => {
+  const ws0 = await mkdtemp(join(tmpdir(), 'aw-config-main-'))
+  try {
+    const deps = { ...defaultDeps(null), defaultWorkspace: () => ws0 }
+
+    // GET 缺省主工作区：文件缺失 → fileMissing:true + 默认配置（A-⑤ concurrency 5 + sort id-desc）
+    const get0 = await handle({ method: 'GET', path: '/config', query: q({}) }, deps)
+    assert.equal(get0.code, 200)
+    assert.equal(get0.body.workspace, ws0)
+    assert.equal(get0.body.fileMissing, true)
+    assert.deepEqual(get0.body.config, { concurrency: 5, sort: { dim: 'id', dir: 'desc' } })
+
+    // POST：写入 + 落盘 workspace 根 autowonder.json + 响应 fileMissing:false
+    const post1 = await handle({ method: 'POST', path: '/config', query: q({}), body: { concurrency: 8, sort: { dim: 'usage', dir: 'asc' } } }, deps)
+    assert.equal(post1.code, 200)
+    assert.deepEqual(post1.body.config, { concurrency: 8, sort: { dim: 'usage', dir: 'asc' } })
+    assert.equal(existsSync(join(ws0, 'autowonder.json')), true)
+    assert.equal(JSON.parse(await readFile(join(ws0, 'autowonder.json'), 'utf8')).concurrency, 8)
+
+    // POST partial：只给 concurrency → sort 保留（读-并-写）
+    const post2 = await handle({ method: 'POST', path: '/config', body: { concurrency: 2 } }, deps)
+    assert.deepEqual(post2.body.config, { concurrency: 2, sort: { dim: 'usage', dir: 'asc' } })
+
+    // POST 带 workspace 参数路由到指定工作区，主工作区文件不受影响
+    const ws1 = await mkdtemp(join(tmpdir(), 'aw-config-other-'))
+    const post3 = await handle({ method: 'POST', path: '/config', body: { workspace: ws1, concurrency: 3 } }, deps)
+    assert.equal(post3.body.workspace, ws1)
+    assert.equal(JSON.parse(await readFile(join(ws1, 'autowonder.json'), 'utf8')).concurrency, 3)
+    assert.equal(JSON.parse(await readFile(join(ws0, 'autowonder.json'), 'utf8')).concurrency, 2)
+
+    // GET 带 workspace 参数读指定工作区
+    const get1 = await handle({ method: 'GET', path: '/config', query: q({ workspace: ws1 }) }, deps)
+    assert.equal(get1.body.workspace, ws1)
+    assert.equal(get1.body.config.concurrency, 3)
+    await rm(ws1, { recursive: true, force: true })
+
+    // 400 钳制（DR-7）：错误码逐个点名
+    for (const [body, errRe] of [
+      [{ concurrency: 0 }, /ERR_CONFIG_BAD_CONCURRENCY/],
+      [{ concurrency: 100 }, /ERR_CONFIG_BAD_CONCURRENCY/],
+      [{ concurrency: '5' }, /ERR_CONFIG_BAD_CONCURRENCY/],
+      [{ sort: { dim: 'created' } }, /ERR_CONFIG_BAD_SORT_DIM/],
+      [{ sort: { dir: 'up' } }, /ERR_CONFIG_BAD_SORT_DIR/],
+      [{ sort: 'usage-asc' }, /ERR_CONFIG_BAD_SORT/],
+    ]) {
+      const bad = await handleSafe({ method: 'POST', path: '/config', body }, deps)
+      assert.equal(bad.code, 400, `bad body=${JSON.stringify(body)}`)
+      assert.match(bad.body.error, errRe)
+    }
+
+    // 损坏文件：GET 400 + POST 拒绝覆盖（同错误码，文件保持原样）
+    await writeFile(join(ws0, 'autowonder.json'), 'oops')
+    const corrupt = await handleSafe({ method: 'GET', path: '/config', query: q({}) }, deps)
+    assert.equal(corrupt.code, 400)
+    assert.match(corrupt.body.error, /ERR_CONFIG_CORRUPT/)
+    const corruptPost = await handleSafe({ method: 'POST', path: '/config', body: { concurrency: 5 } }, deps)
+    assert.equal(corruptPost.code, 400)
+    assert.match(corruptPost.body.error, /ERR_CONFIG_CORRUPT/)
+    assert.equal(await readFile(join(ws0, 'autowonder.json'), 'utf8'), 'oops', '损坏文件未被改写')
+
+    // notifyConfigChanged：成功保存恰好一次；400 不调（SSE emit 缝隙，T-6 注入真实现）
+    let notified = 0
+    const depsN = { ...deps, notifyConfigChanged: () => { notified += 1 } }
+    await rm(join(ws0, 'autowonder.json')) // 修复损坏文件 → 空 patch 以默认落盘一次
+    const okN = await handle({ method: 'POST', path: '/config', body: {} }, depsN)
+    assert.equal(okN.code, 200)
+    assert.equal(notified, 1, '成功保存恰好 emit 一次')
+    const badN = await handleSafe({ method: 'POST', path: '/config', body: { concurrency: 0 } }, depsN)
+    assert.equal(badN.code, 400)
+    assert.equal(notified, 1, '校验失败不 emit')
+
+    // 无 workspace 且无 defaultWorkspace → 400（不让 resolveWorkspace 吞 undefined）
+    const noWs = await handle({ method: 'GET', path: '/config', query: q({}) }, { ...defaultDeps(null), defaultWorkspace: undefined })
+    assert.equal(noWs.code, 400)
+  } finally { await rm(ws0, { recursive: true, force: true }) }
 })

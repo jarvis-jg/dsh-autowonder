@@ -19,7 +19,8 @@
     # 待办池 + 值守联动（/backlog CRUD · /backlog/open 立即开票）
     - id: autowonder-backlog
       name: '@local/dsh-autowonder/backlog'
-    # 配置页 + 并发度估算（/concurrency；配置页功能按工单不做清单另票实现，本票只拆 row）
+    # 配置页 + 并发度估算（/concurrency · /config；WI-2026-0067 配置页四分区：autowonder.json
+    # 落盘 workspace 根、并发度现读联动徽章、项目/模式面板迁入——路由域 ROW_SUBS.settings）
     - id: autowonder-settings
       name: '@local/dsh-autowonder/settings'
 # self-reload 2026-12-26T03:42:21.357Z

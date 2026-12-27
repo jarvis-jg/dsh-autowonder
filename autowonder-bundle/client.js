@@ -6,6 +6,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const PANEL_ID = 'autowonder'
+    const SETTINGS_PANEL_ID = 'autowonder-settings' // WI-2026-0067：工单配置页（order 22，D4 菜单 IA 表）
     const LOCALE_NS = 'autowonder'
     const DISPATCHER_PRESET = 'dh-aw-dispatcher'
     const SQUADS = ['solo', 'quickfix', 'dev-review', 'standard', 'fullchain']
@@ -16,10 +17,11 @@ window.__ModuleLoader__.load({
     // WI-2026-0071 (0062-A): tab strip is data-driven (design.md §2.1) — replaces the five
     // hardcoded buttons so any future tab set keeps row 1 nowrap. 升级点：0065 组件化合入后
     // 此数组接入其实际页签数据源（row 关→页签消失），T-A9 收尾，见 code-delivery。
+    // WI-2026-0067 (T-12，ADR-0004 D3/A-④)：页签收敛 5→3——projects/modes 面板整体迁入工单
+    // 配置页分区①（组件零改动）；normalizeTab 白名单自动缩窄，localStorage `aw.tab` 残留
+    // 旧值由既有守卫回退 tickets（零迁移代码）。
     const TABS = [
       { id: 'tickets', label: 'tab.tickets' },
-      { id: 'projects', label: 'tab.projects', row: 'autowonder-projects' },
-      { id: 'modes', label: 'tab.modes', row: 'autowonder-modes' },
       { id: 'backlog', label: 'tab.backlog', row: 'autowonder-backlog' },
       { id: 'lessons', label: 'tab.lessons' },
     ]
@@ -65,10 +67,11 @@ window.__ModuleLoader__.load({
       'detail.ruleGaps': '规范缺口', 'detail.noRuleGaps': '无未分流缺口', 'badge.ruleGaps': '未分流规范缺口',
       // WI-2026-0036: global concurrency budget badge (估算口径见 lib/routes.js activeModelStreamsOf).
       'badge.concurrency': '并发 {n}/{b}',
-      'badge.concurrencyHint': '活跃模型流估算（上界）：在途工单每票 1 + 常驻值守/巡检 2；预算 5，超预算转黄提示降速',
+      // WI-2026-0067（DR-5）：预算改 {b} 占位（值源=GET /concurrency budget，配置页可调）；顺带
+      // 修正常驻数失实——口径 = 在途×1 + 常驻 1（巡检并入，routes.js activeModelStreamsOf 注释）。
+      'badge.concurrencyHint': '活跃模型流估算（上界）：在途工单每票 1 + 常驻值守 1（巡检已并入）；预算 {b}，超预算转黄提示降速',
       'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain', 'squad.greenfield': 'greenfield', 'squad.decision': 'decision', 'squad.standard-ui': 'standard-ui',
       'msg.presetUnavailable': '无法发起会话：uiWorkspace 不可用', 'msg.saved': '已保存',
-      'tab.projects': '项目',
       'proj.summary': '共 {n} 个项目 · {c} 个命令配齐',
       'proj.title': '项目', 'proj.subtitle': '共 {n} 个项目：仓库、生产分支与预览四件套。命令经 sh -c 执行；start 从 AW_PORT/PORT 读端口；health 支持 http(s):// URL（{port} 占位）或命令。',
       'proj.new': '新建项目', 'proj.edit': '编辑', 'proj.delete': '删除',
@@ -83,7 +86,6 @@ window.__ModuleLoader__.load({
       'detail.project': '项目', 'detail.codeRoot': '工作副本', 'detail.preview': '预览',
       'detail.previewRunning': '运行中 :{port}', 'detail.previewStopped': '未运行', 'detail.previewUrl': '预览地址',
       // WI-2026-0030: 「模式」第四页签（内置只读 + 自定义 CRUD）+ 新建工单表单 mode 下拉。
-      'tab.modes': '模式',
       'mode.summary': '共 {n} 个模式：内置 {b} + 自定义 {c}',
       'mode.title': '模式', 'mode.subtitle': '共 {n} 个模式：内置只读、自定义可管。调度人格 / 角色池引用数字人 id（裸 id 存盘），流水线库引用 squads；开票时按 mode.squads 校验。',
       'mode.new': '新建模式', 'mode.edit': '编辑', 'mode.delete': '删除',
@@ -110,6 +112,19 @@ window.__ModuleLoader__.load({
       'lanes.fold.title': '已完成 / 已关闭', 'lanes.empty': '无匹配工单',
       'badge.sseDown': '实时连接断开 · 5 秒轮询', 'card.usageUnavailable': '用量不可用',
       'kpi.activeSub': '含阻塞 {n} 张', 'kpi.totalSub': '完成 {d} · 取消 {c}', 'kpi.concSub': '并发估算 · 上限 {b}',
+      // WI-2026-0067: 工单配置页（nav + 四分区；proj.*/mode.* 键保留给迁入的面板）。
+      'nav.settings': '工单配置',
+      'settings.title': '工单配置',
+      'settings.subtitle': '项目与模式已从工单看板页签迁入本页；并发预算与默认排序在此调整，保存即时生效。看板见侧栏「工单看板」。',
+      'settings.fileMissing': '尚未保存过配置',
+      'settings.rowOff': '组件已关闭——在插件管理页开启对应行后显示',
+      'settings.projects.title': '项目配置', 'settings.projects.sub': '从工单看板「项目」页签迁入：仓库、生产分支与预览四件套。',
+      'settings.modes.title': '模式管理', 'settings.modes.sub': '从工单看板「模式」页签迁入：内置只读、自定义可管。',
+      'settings.conc.title': '并发度上限', 'settings.conc.sub': '调度预算估算值（整数 1–99）。',
+      'settings.conc.bad': '并发上限须为 1–99 的整数', 'settings.conc.save': '保存',
+      'settings.sort.title': '默认排序偏好', 'settings.sort.sub': '跨设备一致：本配置优先于浏览器本地偏好。',
+      'settings.ext.title': '扩展位', 'settings.ext.sub': '预留分区（未排期）。',
+      'settings.ext.body': '预留：通知、外部集成等。本分区仅信息架构占位，不实现功能。',
       'page.retry': '重试',
     }
     const DICT_EN = {
@@ -146,10 +161,10 @@ window.__ModuleLoader__.load({
       'detail.ruleGaps': 'Rule gaps', 'detail.noRuleGaps': 'No unrouted gaps', 'badge.ruleGaps': 'Unrouted rule gaps',
       // WI-2026-0036: global concurrency budget badge (estimation seam: lib/routes.js activeModelStreamsOf).
       'badge.concurrency': 'Concurrency {n}/{b}',
-      'badge.concurrencyHint': 'Active model streams estimate (upper bound): 1 per in-flight ticket + 2 resident duty/patrol sessions; budget 5 — amber means over, throttle new sessions',
+      // WI-2026-0067 (DR-5): budget → {b} placeholder; fixed the resident count (口径 = in-flight ×1 + resident 1).
+      'badge.concurrencyHint': 'Active model streams estimate (upper bound): 1 per in-flight ticket + 1 resident duty session (patrol merged in); budget {b} — amber means over, throttle new sessions',
       'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain', 'squad.greenfield': 'greenfield', 'squad.decision': 'decision', 'squad.standard-ui': 'standard-ui',
       'msg.presetUnavailable': 'Cannot start session: uiWorkspace unavailable', 'msg.saved': 'Saved',
-      'tab.projects': 'Projects',
       'proj.summary': '{n} projects · {c} fully configured',
       'proj.title': 'Projects', 'proj.subtitle': '{n} projects: repo, production branch and preview commands. Commands run via sh -c; start reads AW_PORT/PORT; health accepts an http(s):// URL ({port} placeholder) or a command.',
       'proj.new': 'New project', 'proj.edit': 'Edit', 'proj.delete': 'Delete',
@@ -163,7 +178,6 @@ window.__ModuleLoader__.load({
       'detail.project': 'Project', 'detail.codeRoot': 'Working copy', 'detail.preview': 'Preview',
       'detail.previewRunning': 'running :{port}', 'detail.previewStopped': 'not running', 'detail.previewUrl': 'Preview URL',
       // WI-2026-0030: fourth "Modes" tab (built-in read-only + custom CRUD) + form mode dropdown.
-      'tab.modes': 'Modes',
       'mode.summary': '{n} modes: {b} built-in + {c} custom',
       'mode.title': 'Modes', 'mode.subtitle': '{n} modes: built-in read-only, custom editable. Dispatcher/roles reference bare digital-human ids; ticket_init validates squad against mode.squads.',
       'mode.new': 'New mode', 'mode.edit': 'Edit', 'mode.delete': 'Delete',
@@ -190,6 +204,19 @@ window.__ModuleLoader__.load({
       'lanes.fold.title': 'Done & closed', 'lanes.empty': 'No matching tickets',
       'badge.sseDown': 'Live connection lost · 5 s polling', 'card.usageUnavailable': 'Usage unavailable',
       'kpi.activeSub': '{n} blocked', 'kpi.totalSub': '{d} done · {c} cancelled', 'kpi.concSub': 'estimate · cap {b}',
+      // WI-2026-0067: ticket settings page (nav + four partitions).
+      'nav.settings': 'Ticket settings',
+      'settings.title': 'Ticket settings',
+      'settings.subtitle': 'Projects and modes moved here from the board tabs; adjust the concurrency budget and default sort — changes apply immediately. The board stays one sidebar entry away.',
+      'settings.fileMissing': 'Not saved yet',
+      'settings.rowOff': 'Component disabled — enable its row on the plugins page',
+      'settings.projects.title': 'Projects', 'settings.projects.sub': 'Moved from the board "Projects" tab: repos, production branches, preview commands.',
+      'settings.modes.title': 'Modes', 'settings.modes.sub': 'Moved from the board "Modes" tab: built-in read-only, custom editable.',
+      'settings.conc.title': 'Concurrency budget', 'settings.conc.sub': 'Estimated dispatch budget (integer 1–99).',
+      'settings.conc.bad': 'Budget must be an integer 1–99', 'settings.conc.save': 'Save',
+      'settings.sort.title': 'Default sort', 'settings.sort.sub': 'Consistent across devices: this config wins over the browser-local preference.',
+      'settings.ext.title': 'Extensions', 'settings.ext.sub': 'Reserved section (unscheduled).',
+      'settings.ext.body': 'Reserved for notifications, external integrations, etc. IA placeholder only — no functionality by scope discipline.',
       'page.retry': 'Retry',
     }
 
@@ -381,6 +408,17 @@ window.__ModuleLoader__.load({
   .aw-page{padding:calc(16px + var(--dsh-frame-top-clearance, 0px)) 16px 32px}
   .aw-badge{width:100vw}
 }
+/* WI-2026-0067 — settings page four partitions（0062 基座契约：仅 alias 令牌 + color-mix 派生，
+   无 hex/rgb 直写；字号阶梯 14/13/12/11 沿用）。 */
+.aw-sec-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}
+.aw-sec-head h3{margin:0;font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.aw-sec-head .aw-hint{margin:0}
+.aw-setbody{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.aw-setrow{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.aw-setrow .aw-input{width:110px}
+/* 分区① 面板整体迁入（组件零改动）：中和面板自带的 .aw-page 页面级外观（高度/滚动/内边距/
+   底色）——只在本页分区体内生效，面板 head/body/弹窗结构与交互原样保留。 */
+.aw-setbody .aw-page{height:auto;min-height:0;overflow:visible;padding:0;background:transparent}
 `
 
 
@@ -483,6 +521,23 @@ window.__ModuleLoader__.load({
     function sortGroupedTicketsDimDir(grouped, dim, dir, usageMap) {
       const entries = grouped instanceof Map ? [...grouped.entries()] : Array.isArray(grouped) ? grouped : []
       return entries.map(([ws, list]) => [ws, [...(Array.isArray(list) ? list : [])].sort((x, y) => compareTicketsByDim(x, y, dim, dir, usageMap))])
+    }
+
+    /* ───────── WI-2026-0067 — settings-page sort resolution (pure) ─────────
+     * 排序读侧优先级（DR-6 单真源）：config 命中（dim+dir 双合法）→ 覆盖本地 → localStorage
+     * `aw.sortMode` 兜底 → 默认 id-desc。sortPrefFromConfig 把服务端 {dim,dir} 对象归一成合并
+     * 值（残缺/垃圾 → null = 不覆盖本地）；resolveSortPref 是 BoardPage 初始化与配置页回显共
+     * 用的判定原语。SORT_DIMS/SORT_DIRS 与 lib/autowonder-config.js 常量的同步由
+     * test/autowonder-config.test.js 漂移守卫锁定（api-contract §6 枚举落点表）。 */
+    function sortPrefFromConfig(sort) {
+      if (!sort || typeof sort !== 'object') return null
+      if (!SORT_DIMS.includes(sort.dim) || !SORT_DIRS.includes(sort.dir)) return null
+      return `${sort.dim}-${sort.dir}`
+    }
+    function resolveSortPref(configSort, stored, fallback = DEFAULT_SORT_PREF) {
+      const fromConfig = sortPrefFromConfig(configSort)
+      if (fromConfig) return fromConfig
+      return normalizeSortPref(stored, fallback)
     }
 
     /* ───────── WI-2026-0071 (0062-A) — kanban lane builder (pure) ─────────
@@ -1238,6 +1293,129 @@ window.__ModuleLoader__.load({
         h('span', null, `${tr('backlog.count.inflight').replace('{n}', String(active ?? 0))} · ${tr('backlog.count.pending').replace('{n}', String(data.counts?.digest ?? 0))}`)) : null
       return h(React.Fragment, null, head, sumline, body)
     }
+
+    /* ───────── settings page (WI-2026-0067，ADR-0004 D3)：四分区配置页 ─────────
+     * 独立侧栏页面（order 22，apply 内 bundle 级注册）。行感知（GET /rows）：本行（autowonder-
+     * settings）关 → 整页空态；分区① 的项目/模式块分别随 autowonder-projects/autowonder-modes
+     * 行。四分区：①项目与模式（ProjectsPanel/ModesPanel 整体迁入，组件零改动——workspace 改由
+     * GET /config 回显的主工作区提供，面板自带 workspace 未定守卫自愈）；②并发度上限（估算上界
+     * 语义 DR-1，输入 1..99 + POST /config）；③排序偏好（config 真源回显 + 双写：localStorage
+     * 即时 + POST 静默）；④扩展位（仅 IA 文案，不做清单纪律）。头部副标题放看板指引文案（D3
+     * 反方③兜底：宿主无页面切换 API，文案代替跳转链接）。 */
+    function SettingsIcon({ size }) {
+      const s = size || 18
+      return h('svg', { width: s, height: s, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+        h('path', { d: 'M4 7h8M17.5 7H20M4 17h3M11.5 17H20' }),
+        h('circle', { cx: 15, cy: 7, r: 2.2 }), h('circle', { cx: 9, cy: 17, r: 2.2 }))
+    }
+    function SettingsPage({ tr, ctx }) {
+      const t = tr
+      const [cfg, setCfg] = useState(null) // GET /config 结果（null = 加载中）
+      const [cfgErr, setCfgErr] = useState(null)
+      const [rows, setRows] = useState(null) // WI-2026-0065 行感知（同 BoardPage：数据缺失默认全开）
+      const [concInput, setConcInput] = useState(null) // 分区②输入草稿（null = 跟随配置回显）
+      const [savingConc, setSavingConc] = useState(false)
+      const [toastMsg, setToastMsg] = useState(null)
+      const toast = useCallback((m) => { setToastMsg(m); setTimeout(() => setToastMsg(null), 3200) }, [])
+      const loadConfig = useCallback(() => api('/autowonder/config')
+        .then((d) => { setCfgErr(null); setCfg(d) })
+        .catch((e) => setCfgErr(String(e.message || e))), [])
+      const loadRows = useCallback(() => api('/autowonder/rows')
+        .then((d) => setRows(d && d.available && Array.isArray(d.rows) ? d.rows : null))
+        .catch(() => setRows(null)), [])
+      useEffect(() => { loadConfig(); loadRows() }, [loadConfig, loadRows])
+      const rowOn = useCallback((id) => !(rows && rows.some((rw) => rw && rw.id === id && rw.enabled === false)), [rows])
+      const settingsOn = rowOn('autowonder-settings')
+      // 分区① workspace = GET /config 回显的主工作区（design §2.1：来源从看板上下文改为配置回显）
+      const workspace = cfg?.workspace || ''
+      // 分区③ 当前排序值：config 命中 → 覆盖；无 → localStorage 兜底（resolveSortPref，DR-6）
+      const sortPref = useMemo(() => resolveSortPref(
+        cfg?.config?.sort,
+        (() => { try { return localStorage.getItem('aw.sortMode') || undefined } catch { return undefined } })(),
+      ), [cfg])
+      const [sortDim, sortDir] = sortPref.split('-')
+      // 分区②：客户端预检 1..99（DR-7），非法禁用保存；服务端 400 兜底最终防线
+      const concValue = concInput ?? String(cfg?.config?.concurrency ?? '')
+      const concParsed = Number(String(concValue).trim())
+      const concValid = Number.isInteger(concParsed) && concParsed >= 1 && concParsed <= 99
+      const saveConc = async () => {
+        if (!concValid || savingConc || !workspace) return
+        setSavingConc(true)
+        try {
+          await post('/autowonder/config', { workspace, concurrency: concParsed })
+          toast(t('msg.saved')); setConcInput(null); await loadConfig()
+        } catch (e) { toast(String(e.message || e)) } finally { setSavingConc(false) }
+      }
+      // 分区③ 改值双写（design §2.1 ③）：localStorage 即时 + POST /config 异步静默失败不阻断
+      const setSort = (dim, dir) => {
+        const pref = `${dim}-${dir}`
+        try { localStorage.setItem('aw.sortMode', pref) } catch { /* 隐私模式等：config 侧仍生效 */ }
+        if (!workspace) return // workspace 未定：只落本地，配置保存待回显后自愈
+        post('/autowonder/config', { workspace, sort: { dim, dir } }).then(() => loadConfig()).catch(() => {})
+      }
+
+      const sec = (title, sub, ...kids) => h('div', { className: 'aw-sec' },
+        h('div', { className: 'aw-sec-head' }, h('h3', null, title), h('p', { className: 'aw-hint' }, sub)),
+        h('div', { className: 'aw-setbody' }, ...kids))
+      const rowOff = h('div', { className: 'aw-empty' }, t('settings.rowOff'))
+
+      let body
+      if (!settingsOn) body = h('div', { className: 'aw-state-empty' },
+        h('div', { className: 'ring', 'aria-hidden': true }),
+        h('div', { className: 's' }, t('settings.rowOff')))
+      else if (cfgErr) body = h('div', { className: 'aw-state-error' },
+        h('div', { className: 't' }, t('page.error')),
+        h('div', { className: 's' }, cfgErr),
+        h('button', { type: 'button', className: 'aw-btn', onClick: loadConfig }, t('page.retry')))
+      else {
+        body = h(React.Fragment, null,
+          // 分区① 项目与模式（两面板整体迁入；分别随行——关行显示静默占位，不白屏）
+          sec(t('settings.projects.title'), t('settings.projects.sub'),
+            rowOn('autowonder-projects') ? h(ProjectsPanel, { workspace, tr: t, toast }) : rowOff),
+          sec(t('settings.modes.title'), t('settings.modes.sub'),
+            rowOn('autowonder-modes') ? h(ModesPanel, { workspace, tr: t, toast }) : rowOff),
+          // 分区② 并发度上限（文案必须标「估算上界，非硬限流」——DR-1，badge.concurrencyHint 含该语义）
+          sec(t('settings.conc.title'), t('settings.conc.sub'),
+            h('div', { className: 'aw-setrow' },
+              h('input', { className: 'aw-input', type: 'number', min: 1, max: 99, step: 1, value: concValue, 'aria-label': t('settings.conc.title'), onChange: (e) => setConcInput(e.target.value) }),
+              h('button', { type: 'button', className: 'aw-btn primary', disabled: !concValid || savingConc || !workspace, onClick: saveConc }, savingConc ? '…' : t('settings.conc.save'))),
+            !concValid && h('div', { className: 'aw-err' }, t('settings.conc.bad')),
+            h('div', { className: 'aw-hint' }, t('badge.concurrencyHint').replace('{b}', String(cfg?.config?.concurrency ?? 5)))),
+          // 分区③ 排序偏好（回显同看板键集 SORT_DIMS×SORT_DIRS；改值双写）
+          sec(t('settings.sort.title'), t('settings.sort.sub'),
+            h('div', { className: 'aw-setrow' },
+              h('span', { className: 'aw-hint' }, t('sort.dim')),
+              h('select', { className: 'aw-select', value: sortDim, 'aria-label': t('sort.dim'), onChange: (e) => setSort(e.target.value, sortDir) },
+                h('option', { value: 'id' }, t('sort.dim.id')),
+                h('option', { value: 'usage' }, t('sort.dim.usage'))),
+              h('span', { className: 'aw-hint' }, t('sort.dir')),
+              h('select', { className: 'aw-select', value: sortDir, 'aria-label': t('sort.dir'), onChange: (e) => setSort(sortDim, e.target.value) },
+                h('option', { value: 'desc' }, t('sort.dir.desc')),
+                h('option', { value: 'asc' }, t('sort.dir.asc'))))),
+          // 分区④ 扩展位（仅 IA + 文案，未排期不实现）
+          sec(t('settings.ext.title'), t('settings.ext.sub'),
+            h('div', { className: 'aw-hint' }, t('settings.ext.body'))))
+      }
+
+      // 0062 契约 §1：两行同构头部——第 1 行 nowrap（标题块左 + 页级操作右），第 2 行可换行
+      //（上下文徽章左 + 页级控件右，本页右侧留空）。
+      return h('div', { className: 'aw-page' },
+        h('style', null, STYLES),
+        h('div', { className: 'aw-header' },
+          h('div', { className: 'aw-header-title' },
+            h('h1', { className: 'aw-title' }, t('settings.title')),
+            h('p', { className: 'aw-sub' }, t('settings.subtitle'))),
+          h('div', { className: 'aw-toolbar', style: { margin: 0 } },
+            h('button', { type: 'button', className: 'aw-btn', onClick: loadConfig }, t('page.refresh')))),
+        h('div', { className: 'aw-header-row' },
+          h('div', { className: 'aw-header-left' },
+            cfg?.workspace && h('span', { className: 'aw-pill', title: cfg.file || '' }, h('i'), cfg.fileMissing ? t('settings.fileMissing') : 'autowonder.json'),
+            cfgErr && h('span', { className: 'aw-gapbadge', title: cfgErr }, t('page.error'))),
+          h('div', { className: 'aw-header-right' })),
+        body,
+        toastMsg && h('div', { className: 'aw-toast', role: 'status' }, toastMsg))
+    }
+
     function BoardPage({ tr, ctx }) {
       const t = tr
       const [data, setData] = useState(null)
@@ -1313,6 +1491,16 @@ window.__ModuleLoader__.load({
         .then((d) => setRows(d && d.available && Array.isArray(d.rows) ? d.rows : null))
         .catch(() => setRows(null)), [])
       const rowOn = useCallback((id) => !(rows && rows.some((rw) => rw && rw.id === id && rw.enabled === false)), [rows])
+      // WI-2026-0067（T-12）：排序读侧优先级（DR-6 单真源）——挂载即拉 GET /config，config 命中
+      // （dim+dir 双合法）覆盖本地；无值/拉取失败 → 现状 localStorage 兜底，看板永不被配置面打断。
+      // 覆盖后的值由既有 sortPref effect 镜像写回 localStorage（配置页下次回显一致）。
+      useEffect(() => {
+        let live = true
+        api('/autowonder/config')
+          .then((d) => { if (live && d) setSortPref((cur) => resolveSortPref(d.config?.sort, cur)) })
+          .catch(() => {})
+        return () => { live = false }
+      }, [])
       // ROADMAP 10.4 — server-sent events replace polling; fall back to 5 s polling if SSE dies.
       // WI-2026-0071 (T-A6) fixes the pre-existing defect: the poller survived a successful
       // reconnect (onerror started it, nothing ever stopped it → double refreshes forever).
@@ -1383,7 +1571,8 @@ window.__ModuleLoader__.load({
             // badge degrade contract.
             // WI-2026-0073 (AC3): global concurrency / rule-gap badges render on the tickets
             // tab only (ticketOnlyBadges guard) — they are ticket-board metrics, not tab-shared.
-            ticketOnlyBadges(activeTab) && conc && h('span', { className: 'aw-conbadge' + (conc.withinBudget ? '' : ' over'), title: t('badge.concurrencyHint') },
+            // WI-2026-0067: hint text carries the configurable budget via {b} placeholder.
+            ticketOnlyBadges(activeTab) && conc && h('span', { className: 'aw-conbadge' + (conc.withinBudget ? '' : ' over'), title: t('badge.concurrencyHint').replace('{b}', String(conc.budget)) },
               t('badge.concurrency').replace('{n}', conc.activeModelStreams).replace('{b}', conc.budget)),
             ticketOnlyBadges(activeTab) && gapTotal > 0 && h('span', { className: 'aw-gapbadge', title: t('badge.ruleGaps') }, `${gapTotal} ${t('detail.ruleGaps')}`),
             // WI-2026-0071 (AC-10): quiet degrade badge — neutral pill, no error banner. Hidden
@@ -1415,9 +1604,8 @@ window.__ModuleLoader__.load({
         ].filter(Boolean)
         return cards.length ? h('div', { className: 'aw-kpis' }, cards) : null
       })() : null
-      const body = activeTab === 'projects' ? h(ProjectsPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
-        : activeTab === 'modes' ? h(ModesPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
-        : activeTab === 'backlog' ? h(BacklogPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', active, tr: t, toast, onOpenTicket: openBacklogTicket })
+      // WI-2026-0067：projects/modes 分发移除（面板迁配置页分区①）；backlog/lessons 页签不变。
+      const body = activeTab === 'backlog' ? h(BacklogPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', active, tr: t, toast, onOpenTicket: openBacklogTicket })
         : activeTab === 'lessons' ? h(LessonsPanel, { workspace: all[0]?.workspace || '', tr: t, toast })
         // WI-2026-0071 (AC-10 five states): error → panel + retry (page.retry); loading → KPI +
         // six-lane skeleton pulse with the control row kept; empty → ring + primary new-ticket CTA.
@@ -1481,6 +1669,12 @@ window.__ModuleLoader__.load({
         // 为工单用量（21）/工单配置（22）/数字人工作台让位改 23（其 order 属 0068 票）腾位。
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 20, label: () => t('nav.title') }, NavIcon))
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, Page))
+        // WI-2026-0067（ADR-0004 D4）：「工单配置」独立侧栏入口 order 22（主行 20 不动；order 全量
+        // 收敛/命名规范归 0068 票）。行感知粒度受 A-2 记录在案：bundle 级注册不随行卸载——关
+        // settings 行后入口仍显、点入空态（SettingsPage 内 GET /rows 判定，见 settings.rowOff）。
+        const SettingsRoute = () => h(SettingsPage, { tr: t, ctx })
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: SETTINGS_PANEL_ID, order: 22, label: () => t('nav.settings') }, SettingsIcon))
+        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: SETTINGS_PANEL_ID }, SettingsRoute))
       },
       // Test surface for node --test (no React runtime needed): the inline copies of
       // lib/board-sort.js primitives, drift-checked by test/board-sort.test.js.
@@ -1488,7 +1682,10 @@ window.__ModuleLoader__.load({
       // drift-checked by test/board-sort.test.js (0021) and test/rule-gaps.test.js (0024).
       // 0059：__pure 双面——lib 镜像原语（仅供 test/board-sort.test.js 漂移守卫）+ 新的
       // dim×dir 排序原语（UI active 路径），沿用 0021 起的 __pure 测试面模式。
-      __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf, SORT_DIMS, SORT_DIRS, DEFAULT_SORT_DIM, DEFAULT_SORT_DIR, DEFAULT_SORT_PREF, normalizeSortPref, ticketIdSuffix, compareTicketIds, compareTicketsByDim, sortGroupedTicketsDimDir, LANE_DEFS, FILTER_ALL, FILTER_ENUMS, normalizeFilter, groupedLanesOf, projectSummaryOf, modesSummaryOf, ticketOnlyBadges },
+      // WI-2026-0067：追加 TABS/TAB_IDS/normalizeTab（页签收敛守卫面）与 sortPrefFromConfig/
+      // resolveSortPref（排序读侧优先级，DR-6）——test/board-tabs.test.js 消费。
+      // WI-2026-0073：追加 projectSummaryOf/modesSummaryOf/ticketOnlyBadges（汇总行+徽章收编）。
+      __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf, SORT_DIMS, SORT_DIRS, DEFAULT_SORT_DIM, DEFAULT_SORT_DIR, DEFAULT_SORT_PREF, normalizeSortPref, ticketIdSuffix, compareTicketIds, compareTicketsByDim, sortGroupedTicketsDimDir, LANE_DEFS, FILTER_ALL, FILTER_ENUMS, normalizeFilter, groupedLanesOf, projectSummaryOf, modesSummaryOf, ticketOnlyBadges, TABS, TAB_IDS, normalizeTab, sortPrefFromConfig, resolveSortPref },
     }
   },
 })

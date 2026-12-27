@@ -18,6 +18,7 @@ import {
   prepareWorkspace, previewStart, previewStop, previewStatus, validateProject,
 } from './project-store.js'
 import { loadModes, saveMode, deleteMode, validateMode } from './mode-store.js'
+import { readConfig, saveConfig } from './autowonder-config.js'
 
 const BAD = (msg) => ({ code: 400, body: { error: msg } })
 
@@ -34,7 +35,8 @@ export const ROW_SUBS = {
   projects: new Set(['/projects', '/preview', '/workspace']),
   modes: new Set(['/modes']),
   backlog: new Set(['/backlog', '/backlog/open']),
-  settings: new Set(['/concurrency']),
+  // WI-2026-0067（ADR-0004 D3）：/config = 工单配置页读写（settings 行行域内，rows/settings.js 追加挂载前缀）。
+  settings: new Set(['/concurrency', '/config']),
 }
 
 /** 主行（工单核心）的路由域：/rows 行状态 + 工单/看板/经验/规范缺口 + SSE /events（宿主层特判，域表收全）。 */
@@ -55,6 +57,11 @@ export function defaultDeps(ctx) {
     // WI-2026-0030 injection points: modes registry. `profileProbe` overrides the digital-human
     // existence probe (DR-1) for tests; production leaves it unset → the default ~/.dsh probe.
     loadModes, saveMode, deleteMode, validateMode,
+    // WI-2026-0067 injection points: 工单配置 store（workspace 根 autowonder.json，契约见该票
+    // evidence/api-contract.md §1-2）。Tests inject fakes for readConfig/saveConfig; production
+    // keeps the real defaults below. `notifyConfigChanged` 缺省不设——POST /config 成功后 typeof
+    // 判定调用（index.js 注入 ctx.emit('autowonder/config-changed')，SSE 联动看板徽章）。
+    readConfig, saveConfig,
     // WI-2026-0031 injection points: backlog markdown store (tickets/_backlog.md, 文件即状态) and
     // the open-trigger seam — initTicket + 首棒 transition with the same parameters the值守 S2
     // duty uses. Tests inject fakes for readBacklog/writeBacklog/initTicket/transition;
@@ -166,11 +173,17 @@ export function activeModelStreamsOf(payload) {
   return lists.reduce((n, ts) => n + inFlightOf(ts), 0) + RESIDENT_MODEL_STREAMS
 }
 
-/** Board view-model: { activeModelStreams, budget, withinBudget } — or null when unusable. */
-export function concurrencyOf(payload) {
+/**
+ * Board view-model: { activeModelStreams, budget, withinBudget } — or null when unusable.
+ * WI-2026-0067（ADR-0004 D3 / 契约 §3）：budget 参数化——不传 = CONCURRENCY_BUDGET（默认 5，
+ * 既有调用与测试零改动）；GET /concurrency 路由传「主工作区 autowonder.json 现读值」，估算
+ * 口径（上界=在途+常驻 1）不变，徽章/KPI 客户端零改动联动。DR-4：budget 取主工作区配置值，
+ * 聚合在途流跨工作区（单用户主工作区场景影响极小，徽章文案标「估算」）。
+ */
+export function concurrencyOf(payload, budget = CONCURRENCY_BUDGET) {
   const streams = activeModelStreamsOf(payload)
   if (streams == null) return null
-  return { activeModelStreams: streams, budget: CONCURRENCY_BUDGET, withinBudget: streams <= CONCURRENCY_BUDGET }
+  return { activeModelStreams: streams, budget, withinBudget: streams <= budget }
 }
 
 /* ───────────────────────── WI-2026-0031: backlog（tickets/_backlog.md，文件即状态） ───────────────────────── */
@@ -574,7 +587,47 @@ export async function handle(request, deps, opts = {}) {
         if (Array.isArray(b.tickets)) groups.push({ workspace: w.path, title: w.title || basename(w.path), tickets: b.tickets })
       } catch { /* workspace unreadable: skip */ }
     }
-    return r(200, concurrencyOf({ groups }))
+    // WI-2026-0067 — budget 值源 = 主工作区 autowonder.json 现读（契约 §3）：每次请求读文件，
+    // 保存即时生效。读不到（无 defaultWorkspace）/文件缺失/损坏/语义垃圾 → 回落 CONCURRENCY_
+    // BUDGET——徽章是 best-effort 数据面，配置损坏绝不把看板打成 400（静默降级契约）。
+    let budget = CONCURRENCY_BUDGET
+    try {
+      const mainWs = deps.defaultWorkspace?.()
+      if (mainWs) {
+        const cfg = await deps.readConfig(deps.resolveWorkspace(mainWs))
+        if (Number.isInteger(cfg?.config?.concurrency)) budget = cfg.config.concurrency
+      }
+    } catch { /* config 不可用 → 默认预算，徽章数据面从不阻断看板 */ }
+    return r(200, concurrencyOf({ groups }, budget))
+  }
+
+  /* ───────────────────────── WI-2026-0067: GET/POST /config（工单配置，ADR-0004 D3） ───────────────────────── */
+
+  /**
+   * WI-2026-0067 — 工单配置读写（workspace 根 autowonder.json；契约 = tickets/WI-2026-0067/
+   * evidence/api-contract.md §1-2，settings 行行域内）。归属 autowonder-settings 行：关该行 →
+   * 前缀消失落回主行 → allow 守卫 404（无假开关）。
+   * GET：workspace query 可选（缺省主工作区 deps.defaultWorkspace()）→ { workspace, file,
+   * fileMissing, config }；缺失回落默认（A-⑤ concurrency 5 + sort id-desc）；损坏 → 400
+   * ERR_CONFIG_CORRUPT（读侧拒绝，projects.json 同款）。
+   * POST：{ workspace?, concurrency?, sort? } partial 读-并-写（withLock('config:<ws>')+
+   * atomicWrite）；写侧严格白名单校验 → 400 ERR_CONFIG_BAD_*（DR-7 钳制 1..99）；成功后调
+   * deps.notifyConfigChanged()（缺省 no-op；index.js 注入 ctx.emit('autowonder/config-changed')，
+   * SSE 联动看板徽章——设计 §4 联动链第 1/4 环）。校验失败/损坏不 emit。
+   */
+  if (method === 'GET' && sub === '/config') {
+    const wsrc = query?.get('workspace') || deps.defaultWorkspace?.()
+    if (!wsrc) return BAD('workspace required')
+    return r(200, await deps.readConfig(deps.resolveWorkspace(wsrc)))
+  }
+
+  if (method === 'POST' && sub === '/config') {
+    const b = body || {}
+    const wsrc = b.workspace || deps.defaultWorkspace?.()
+    if (!wsrc) return BAD('workspace required')
+    const out = await deps.saveConfig(deps.resolveWorkspace(wsrc), b)
+    if (typeof deps.notifyConfigChanged === 'function') deps.notifyConfigChanged()
+    return r(200, out)
   }
 
   /* ───────────────────────── WI-2026-0014: projects / preview / workspace ───────────────────────── */
@@ -705,10 +758,16 @@ export async function handle(request, deps, opts = {}) {
   return { code: 404, body: { error: 'not found' } }
 }
 
-/** Catch store errors into a 400 so the adapter stays a one-liner. */
-export async function handleSafe(request, deps) {
+/**
+ * Catch store errors into a 400 so the adapter stays a one-liner.
+ * WI-2026-0067 T-5（DR-2 / 0065 遗留缺陷修复）：第三参 opts 原样透传给 handle——此前本函数
+ * 只收 2 参，index.js:452（主行 allow: mainRowSubs()）与 row-mount.js:43（各行 allow:
+ * ROW_SUBS.<row>）传入的行域守卫被整体丢弃，「关掉可选行→其路由仍可达」的假开关从未真正
+ * 生效。修复后与 handle 直调同形：传 allow → 域外 404；不传 opts → 全量路由（既有测试兼容）。
+ */
+export async function handleSafe(request, deps, opts = {}) {
   try {
-    return await handle(request, deps)
+    return await handle(request, deps, opts)
   } catch (err) {
     return { code: 400, body: { error: err instanceof Error ? err.message : String(err) } }
   }
