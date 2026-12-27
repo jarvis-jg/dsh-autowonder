@@ -44,7 +44,7 @@ intake ──▶ [pm]clarifying ──▶ [architect]design+plan ──▶ [dev]
 - `standard`：design+plan → implement → reviewing → testing → releasing（无 pm）
 - `fullchain`：全部步骤
 
-`releasing` 在“需要合并 / 打 tag / 部署”任一成立时执行；所有模式都经过 `testing`。
+`releasing` 在“需要合并 / 部署”任一成立时执行（**打 tag 为按需动作，默认不打**——需求方触发时由发布岗单独执行，ADR-0003）；所有模式都经过 `testing`。
 
 ## 2. 步骤定义
 
@@ -94,7 +94,7 @@ intake ──▶ [pm]clarifying ──▶ [architect]design+plan ──▶ [dev]
 
 **intake 时的 AC 真实性检查**（WI-0006 P-1 / WI-0007 P-5 教训）：对工单每条含"全 0 / = N / 等于 X"的 AC，先问"**如果功能没实现，这个断言会不会也通过？**"会 → 该 AC 恒真，在 design/plan 任务包里要求 dev 补一条"修复前必失败"的用例（突变验证可代证）。AC 里的数字断言（grep 计数、测试数）先在基线跑一遍核对，不一致就在 intake summary 记修正口径。
 
-0. **先调 `ticket_verify`**（不传 `checks`：工具按工单 step 自动选组——代码级步骤跑 head/red/tests/residue，产物级跑 gate/tag/residue；返回里的 `autoChecks` 会说明选了什么）：implement 后用 `checks=["head_match","red_replay","tests_green","residue"]`；releasing 后用 `["artifact_gate","tag_points","residue"]`（传 `tag`）。任一 `pass: false` → 打回，把 `detail` 贴进任务包。
+0. **先调 `ticket_verify`**（不传 `checks`：工具按工单 step 自动选组——代码级步骤跑 head/red/tests/residue，产物级跑 gate/tag/residue；返回里的 `autoChecks` 会说明选了什么）：implement 后用 `checks=["head_match","red_replay","tests_green","residue"]`；releasing 后用 `["artifact_gate","residue"]`（默认不打 tag，不传 `tag`；仅按需打 tag 的棒才传 `tag` 启用 tag_points，ADR-0003）。任一 `pass: false` → 打回，把 `detail` 贴进任务包。
 1. 约定 evidence 文件存在且非空，内容覆盖“通过条件”。
 2. 结论与内容不矛盾（写了 PASS 但列出未修复的阻塞问题 → 视为 REJECT）。
 3. **篇幅**：S 规模 evidence 单份 > 8 KB、M 规模 > 15 KB → 打回精简。
@@ -249,7 +249,7 @@ A 做成票 ｜ B 改造后做（换形态/缩范围）｜ C 暂存等触发条�
 - 别在真工单 LOG 里塞探针（工具验证另开一张工单或标注 `skipGuards`）。
 - AC 里的数字断言（grep 计数、测试数）先在基线跑一遍再派工；不符就在 intake summary 记修正口径。
 - 转交已有编号 ≠ 重开：design 的 D-n 转交 implement 时不要又登记一次（曾出现 D-1/D-2 同义重复）。
-- `ticket_verify` 不传 `checks`：按 step 自动选组（`autoChecks` 会说明）；releasing 记得传 `tag`。
+- `ticket_verify` 不传 `checks`：按 step 自动选组（`autoChecks` 会说明）；releasing 默认不传 `tag`（ADR-0003 默认不打 tag），按需打 tag 的棒才传。
 - 每步「派工前播报 → 派工 → 回来 verify → handoff → 再 transition」别跳；`canProceed:false` 就别推进。
 - verify 结果是 git 状态快照：main 若在 tag 后又有提交（docs 等），artifact_gate 会 fail，这不是误报。
 - 续轮优先跑不依赖 UI 的活；屏幕锁定（sessionLocked）时不要试 UI，直接换 root 路径并说明。

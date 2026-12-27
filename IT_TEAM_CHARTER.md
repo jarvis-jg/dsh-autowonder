@@ -54,7 +54,7 @@ tickets/WI-<年>-<序号>/           # 工单根目录（kebab，例如 tickets/
 | `repo` | 目标代码仓库路径（绝对路径或相对工作区）。**开工前 `main` 工作区必须干净**；仓库根目录若有 `CLAUDE.md` / `AGENTS.md`，其中硬约束优先于本公约 |
 | `branch` | 工作分支（默认 `wi/<id>`） |
 | `base_commit` / `head_commit` | 开发起止提交（开发交付时填写） |
-| `deploy_target` | 部署目标（空 = 不部署，止于合并打 tag） |
+| `deploy_target` | 部署目标（空 = 不部署，止于合并推送；默认不打 tag） |
 | `created` / `updated` | ISO 时间 |
 
 ## 3. 交接规范（每一棒必须满足）
@@ -86,7 +86,7 @@ tickets/WI-<年>-<序号>/           # 工单根目录（kebab，例如 tickets/
 - 测试分别报告**测试结论**和**部署状态**；测试通过但部署失败时，保留测试结论，把部署失败交回调度员处理。
 - **验证项要显式交接**：开发没实测的验收项（如需要运行时才能验证的行为）写成编号项并点名交给 QA；评审在备注里转发；QA 实测后核销。不得让任何验收项被某一棒"默认别人做了"。
 - **TDD 合规可独立复核**（调度员核验 implement 时执行）：用 `git worktree add --detach <tmp> <RED 提交>` 在隔离目录复跑测试，确认先失败后通过；用完 `git worktree remove` + `git worktree prune`。比只读 `code-delivery.md` 的自述可靠。
-- **产物一致性门禁**（发布岗合并后必检）：`git diff <head_commit> <main> --stat` 为空，且两端 `git rev-parse <ref>^{tree}` 相同 ⇒ 发布产物 == 被测产物。任一不满足不得打 tag。
+- **产物一致性门禁**（发布岗合并后必检）：`git diff <head_commit> <main> --stat` 为空，且两端 `git rev-parse <ref>^{tree}` 相同 ⇒ 发布产物 == 被测产物。**tag 是按需动作（ADR-0003，2026-12-27 需求方拍板）**：发布链默认不打 tag；需求方触发打 tag 时本门禁是前置，tag 必须等于清单版本。
 - **版本号策略**：仓库有版本清单（`package.json#version` 等）时，**开发**在 implement 最后一个提交按语义化版本升版本号；**发布**的 tag 必须等于清单版本号，不一致 → BLOCKED（发布岗不得自行改清单，那会破坏产物一致性）。没有版本清单的仓库，发布岗按 breaking/feature/fix 推断。
 
 ## 4. 质量底线（所有岗位）
@@ -149,5 +149,5 @@ intake 时把**不做的事**写出来（`## 不做清单`），每条附一句�
 
 当前策略为**全自动含上线**：
 - 流程自动推进到 `releasing`；若工单 `deploy_target` 非空，发布岗自动部署、执行冒烟检查，失败则按 `release.md` 的回滚预案回滚并标 `blocked`。
-- 若 `deploy_target` 为空，止于合并到主分支并打 tag。
+- 若 `deploy_target` 为空，止于合并到主分支并推送；**默认不打 tag**——需求方一句话触发发布岗按需打 tag（过门禁、tag=清单版本，ADR-0003）。
 - 任何岗位发现**不可逆风险**（删库、覆盖生产数据、删除受保护分支、对外发布不可撤回的内容）时，必须停止并把 `assignee` 置为 `human`，等待人工决策；这是全自动模式下唯一强制的人工门。

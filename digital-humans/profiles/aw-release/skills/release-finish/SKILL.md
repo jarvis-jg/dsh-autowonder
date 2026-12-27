@@ -1,11 +1,11 @@
 ---
 name: release-finish
-description: "分支收尾与发布：核对测试通过的 head_commit，合并/创建 MR 并核对实际状态，产物一致性门禁（diff 为空 + tree 哈希相同，不过不得打 tag），tag 打在 main 的 merge commit 且 ^{commit} == main（与 ticket_verify 口径一致），tag 跟随仓库版本清单，若 deploy_target 非空则先定回滚预案再部署、冒烟、失败回滚；输出 evidence/release.md。吸收 finishing-a-development-branch。凡收尾分支、打 tag、部署、回滚时调用。当 dispatcher 派工做 releasing 步骤时用。"
+description: "分支收尾与发布：核对测试通过的 head_commit，合并/创建 MR 并核对实际状态，产物一致性门禁（diff 为空 + tree 哈希相同），合并后推送（push 常规授权 ADR-0002）；默认不打 tag（ADR-0003）——tag 是按需动作：需求方触发时按本技能全量门禁打 tag（打在 main 的 merge commit 且 ^{commit} == main，tag 跟随仓库版本清单）；deploy_target 非空则先定回滚预案再部署、冒烟、失败回滚；输出 evidence/release.md。吸收 finishing-a-development-branch。凡收尾分支、打 tag、部署、回滚时调用。当 dispatcher 派工做 releasing 步骤时用。"
 ---
 
 # 分支收尾与发布（Release Finish）
 
-> **进入条件**：工单 step=releasing、test-report PASS　|　**退出条件**：release.md 写完、tag 与 main 对齐、门禁输出有记录
+> **进入条件**：工单 step=releasing、test-report PASS　|　**退出条件**：release.md 写完、合并推送完成（默认不打 tag；按需打 tag 的棒 tag 与 main 对齐）、门禁输出有记录
 
 吸收 superpowers `finishing-a-development-branch` 的“收尾有清单、状态要核对”，加上部署/冒烟/回滚。目标：产出 `evidence/release.md`，最终状态为 `RELEASED` / `MERGED_ONLY` / `ROLLED_BACK` / `BLOCKED` 之一。
 
@@ -22,8 +22,11 @@ description: "分支收尾与发布：核对测试通过的 head_commit，合并
 3. 合并（或创建 MR/PR 并记录链接）。**有冲突且无法自动解决 → BLOCKED**，不要硬解。
 4. 合并后核对：`git log main --oneline -5` 能看到工单提交；MR 状态为 merged。
 5. **产物一致性门禁（必检，不过不得打 tag）**：`git diff <head_commit> main --stat` 输出为空，且 `git rev-parse <head_commit>^{tree}` 与 `git rev-parse main^{tree}` 相同 ⇒ 发布产物 == 被测产物。把两条命令的输出写进 release.md。
+6. **推送**：合并后 `git push origin main <branch>`（push 常规授权 ADR-0002，逐票报备）。
 
 ## 3. 版本与 tag
+
+**默认不打 tag（ADR-0003）**：常规发布止于合并+推送，最终状态 `MERGED_ONLY`，本节不执行。**按需打 tag**：需求方一句话触发（可单独派发布棒执行），此时本节全量生效——门禁是前置、tag=清单版本、打在 main 的 merge commit、核对口径不变。
 
 - 版本号**必须与仓库版本清单一致**（`package.json#version` 等）：开发已在 implement 末尾升版本，直接读清单取版本号打 tag；若清单与已有 tag 规则冲突或未升版本 → BLOCKED 回报调度员（不要自己改清单，那会破坏产物一致性）。没有版本清单的仓库才按 breaking/feature/fix 推断。
 - 变更摘要：从 PRD/工单目标 + `git log base..head` 提炼 3–5 条。
