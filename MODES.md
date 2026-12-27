@@ -58,7 +58,7 @@
 | 产物载体 | **管理交付物**（载体类型 `management-deliverables`，中文标签见模式卡映射，ADR-0005 D1）：真实 docx/xlsx/pptx 文件落 `outputs/nurse/`（脱敏后，releasing 棒经 WPS/office 工具生成；产物目录不入 git） |
 | 隐私红线 | **患者数据零出现（V-D）**：患者一律 visit-id，不写姓名 / 病历号 / 电话（AGENTS.md 患者隐私条款；红线写进三数字人 guardrails 与全部产物模板，看板展示同规则——纪律写进载体，不靠事后提醒）；员工排班 / 培训类内部信息按需允许并标注「内部使用」 |
 | 营销合规 | **V-E**：营销点挖掘与文案不夸大疗效、不承诺治愈率、不使用未经授权的患者形象与证言；营销类产物页脚固定「供管理层决策参考，对外发布前需合规审查」（head-nurse `marketing-mining-compliance` 技能内置自查清单） |
-| 迭代纪律 | reviewing 打回迭代缺省 ≤ 2 轮，超限升级需求方人工决策（V-B 程序性纪律，写进 dental-director 技能文本与流水线注释，无机制字段） |
+| 迭代纪律 | reviewing 打回迭代缺省 ≤ 2 轮，超限升级需求方人工决策（V-B 程序性纪律，写进口腔科管理调度岗（clinic-dispatcher）技能文本与流水线注释，无机制字段） |
 | 入口 | 诊所会话 / IM——**入口人格=口腔科管理-调度员**（模式预设 dh-mode-nurse shadow，随桥自动更新；DR-8），老总直呼兜底（`dh-dental-director`）；路由见调度员技能「场景路由」段 |
 | 机器真源 | modes.json `nurse` 条目（release 经看板「模式」页签 POST /modes 登记，`squads:['nurse-mgmt']`；白名单校验由 0030 `ticket_init` 机制执行：nurse 票传 it 流水线 → ERR，it 票传 nurse-mgmt → ERR，双向防串） |
 
