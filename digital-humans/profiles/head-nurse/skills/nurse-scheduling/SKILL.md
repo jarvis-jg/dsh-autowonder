@@ -9,7 +9,7 @@ description: "口腔护士排班技能：按客流预测与手术量科学分配
 
 ## 0. 三线归属
 
-本技能产物属**团队线**（排班与人力调配）。初稿注明主线条与牵连线条；三线口径全文见共享 `skills/references/clinic-three-lines.md`。
+本技能产物属**团队线**（排班与人力调配）。初稿注明主线条与牵连线条；三线口径全文见 `references/clinic-three-lines.md`。
 
 ## 1. 环境与源表（office + 捆绑 Python）
 

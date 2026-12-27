@@ -9,7 +9,7 @@ description: "口腔护士培训体系六大模块：基础、种植专项、正
 
 ## 0. 三线归属
 
-本技能产物属**团队线**（培训与带教）。初稿注明主线条与牵连线条；三线口径全文见共享 `skills/references/clinic-three-lines.md`。
+本技能产物属**团队线**（培训与带教）。初稿注明主线条与牵连线条；三线口径全文见 `references/clinic-three-lines.md`。
 
 ## 1. 六大模块（JD 行业标准图谱）
 
