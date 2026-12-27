@@ -1,6 +1,35 @@
 # 任务包示例（各步骤）
 
-> 调度员派工时直接套用，替换 `{}` 占位。所有路径用绝对路径。
+> 调度员派工时直接套用，替换 `{}` 占位。所有路径用绝对路径。各示例「验收标准」行即 SKILL §2 对应步骤的通过条件，`ticket_verify` 与证据校验以此为覆盖目标。
+
+## 通用任务包模板
+
+```
+你是【岗位名】，为工单 {WID} 执行步骤「{step}」。
+工单目录（绝对路径）：{ticketDir}
+先读：{ticketDir}/TICKET.md、{ticketDir}/HANDOFF.md、{输入证据列表}
+团队公约：{workspace}/IT_TEAM_CHARTER.md（目录协议、交接规范、质量底线）
+目标代码库（绝对路径）：{repo}；工作分支：{branch}
+
+工单规模：{S / M / L}（S 规模请严格控制篇幅与调研深度，见你的技能）
+项目指令：{repo 根目录的 CLAUDE.md / AGENTS.md 绝对路径，若存在；写明"其中硬约束优先于团队公约与岗位技能，开工先读"}（不存在则写"无"）
+本步要做的：{本步职责一句话}
+必须产出（写到工单目录）：{evidence 文件 + 内容要求}
+验收标准：{条目}
+禁止：不要改工单 frontmatter / HANDOFF / LOG / registry.json（由调度员通过工具维护）；不要做本步以外的事；不要跳过测试。
+完成后回复格式：
+- 结论：DONE / PASS / REJECT / FAIL / BLOCKED
+- 版本：分支、base..head、改动文件
+- 证据：写入了哪些文件
+- 未决问题：编号列表（无则写“无”）
+- 待确认假设：编号列表（无则写“无”）
+```
+
+## intake（调度员自己核对，非派工）
+
+- repo 工作区干净、有可用测试命令；根目录有 `CLAUDE.md`/`AGENTS.md` 则记下其硬约束；判断规模（S≤2 文件/≤50 行；M 50–300 行；L 更大/跨模块）。
+- 读 `ticket_init` 的 `warnings`（标题/范围矛盾等）与 `lessonHints`；缺字段问需求方（`ask_user_question`），无法确认 → `blocked`。
+- AC 真实性检查：恒真 AC（功能没实现也通过的断言）要求 dev 补“修复前必失败”用例；数字断言先在基线核对。
 
 ## clarifying → dh-aw-pm
 
@@ -12,9 +41,23 @@
 工单规模：S（PRD ≤ 2 KB，AC 1–3 条）
 本步要做的：把需求方的原话澄清为可执行 PRD。
 必须产出：/abs/workspace/tickets/WI-2026-0001/evidence/prd.md（目标、范围含“不包含”、编号的验收标准 AC-1..n、假设列表）
-验收标准：每条验收标准可用测试验证；范围明确写出不包含项；替需求方做的假设都编号列出。
+验收标准：PRD 含目标、范围（含不包含）、可执行 AC、假设列表；每条 AC 可用测试验证；AI 工单（LLM 参与）已写 §10「AI 能力与评估」；有可感知 UI 的 M/L 有可体验样张或说明不做。
 禁止：不要改工单 frontmatter / HANDOFF / LOG / registry.json；不要写实现方案。
 完成后回复：结论 / 版本(无) / 证据 / 未决问题 / 待确认假设。
+```
+
+**clarifying 任务包交代**（pm）：若工单有可感知 UI 的 M/L 或有歧义 → 可产出 `evidence/prototype.html`（3–5 屏单文件静态原型，合成数据，只进 evidence）；若 LLM 参与 → 产出 `evidence/evals.md` 与 PRD §10「AI 能力与评估」。这两样按需（不是硬性），S 规模不写。任务包里写明“先判是不是 AI 工单”，别让 pm 给普通 CRUD 写 AI 小论文。样张是**低保真探索**（帮需求方选方向），与 standard-ui 的 prototype 棒（ui-designer 高保真定稿）是两回事：clarifying 出样张不替代 prototype 棒；走 standard-ui 的票样张可省，直接由 ui-designer 在 prototype 棒出定稿。
+
+## prototype → dh-ui-designer（standard-ui 专属，WI-2026-0038）
+
+```
+你是【UI 设计师】，为工单 WI-2026-0001 执行步骤「prototype」。
+工单目录：/abs/workspace/tickets/WI-2026-0001
+先读：/abs/workspace/tickets/WI-2026-0001/TICKET.md、evidence/prd.md（无则以工单为准）、clarifying 样张（探索参考）
+本步要做的：产出高保真静态原型，作为 design+plan 的信息架构输入与 implement 的视觉基座。
+必须产出：evidence/prototype.html（多页用 evidence/prototype/ + index.html）
+验收标准：静态可点击高保真——设计 token 先行（CSS 变量）、拟真合成数据（禁 lorem/真实个人信息）、五态覆盖（默认/加载/空/错误/极限）、三断点响应式、微交互占位、组件一致；JS 仅交互占位（无业务逻辑/网络请求/API）；页脚交接说明齐（给 architect/dev 各一句）。
+禁止：不要写业务逻辑；不要接真实 API；不要改工单其余文件。
 ```
 
 ## design+plan → dh-aw-architect
@@ -29,9 +72,11 @@
 项目指令：/abs/repo/CLAUDE.md（硬约束优先于团队公约与岗位技能，开工先读；design.md 风险节列出冲突点）
 本步要做的：阅读代码库现状，产出技术设计与实施计划；对模糊需求暴露技术未知点（登记 A-n 反哺），只做设计不写实现。
 必须产出：.../evidence/design.md（规模、项目指令、方案、AC 映射、设计风险 DR-n）、.../evidence/plan.md（任务 T-1..n，每项：负责岗位、依赖、涉及文件、验证方式）
-验收标准：方案能落地到 plan；plan 任务粒度 2–5 分钟级、含验证方式；待拍板决策已停下等需求方。
+验收标准：design 含规模/项目指令/方案/风险；plan 每项含负责岗位、依赖、验证方式；方案能落地到 plan；plan 任务粒度 2–5 分钟级、含验证方式；待拍板决策已停下等需求方。
 禁止：不要写业务代码；不要启动服务或做实验；不要改工单其余文件；不合并、不打 tag、不部署。
 ```
+
+前后端分离拆票（M/L）时，design+plan 另须产出 API 契约 `evidence/api-contract.md`（端点/请求响应字段/错误码/变更记录）。
 
 ## implement → dh-aw-dev
 
@@ -43,7 +88,7 @@
 项目指令：/abs/repo/CLAUDE.md（硬约束优先；code-delivery.md 开头写"已读项目指令"一行）
 本步要做的：按 plan 逐任务 TDD 实现；每个任务先写失败测试再实现再重构；末尾升版本号（若有版本清单）。
 必须产出：分支上的提交；evidence/code-delivery.md（branch、base_commit、head_commit、RED 提交 sha、改动文件、测试摘要、版本、交给 QA 的验证项 D-n、未完成项、自评风险）
-验收标准：plan 全部任务完成或有明确未完成说明；测试命令真实运行并贴出结果摘要。
+验收标准：branch、base_commit、head_commit、测试命令与结果、版本号、交给 QA 的验证项齐备；plan 全部任务完成或有明确未完成说明；测试命令真实运行并贴出结果摘要。
 禁止：不要合并到主分支；不要改与工单无关的文件；不要跳过测试。
 ```
 
@@ -56,7 +101,7 @@
 项目指令：/abs/repo/CLAUDE.md（若存在；改动是否违反其硬约束是评审维度之一）
 本步要做的：独立审查全部改动：正确性、可读性、测试充分性、架构一致性、安全与性能、项目约束遵守。
 必须产出：evidence/review.md（结论 PASS/REJECT；问题列表 R-1..n，每条含严重度 blocker/major/minor、文件:行、问题、修改方向；minor 不阻塞；S 规模 ≤ 5 KB）
-验收标准：有 blocker 或 major → REJECT 且每条可定位；PASS 时明确写“无阻塞问题”。
+验收标准：REJECT 时每条问题有编号+代码位置+修改方向；有 blocker 或 major → REJECT 且每条可定位；PASS 时明确写“无阻塞问题”。
 禁止：不要自己改代码；不要只看最近一次提交。
 ```
 
@@ -70,7 +115,7 @@
 项目指令：/abs/repo/CLAUDE.md（若存在；不得执行其禁止的操作）
 本步要做的：把每条验收标准映射为测试用例，执行单元/集成/必要的端到端验证，核销开发交来的 D-n，记录环境状态与清理证据。
 必须产出：evidence/test-report.md（用例矩阵 AC→用例→结果、命令与输出摘要、交接项核销、清理证据、环境状态、缺陷 DEF-n、遗留风险、结论 PASS/FAIL）
-验收标准：每条验收标准至少一条用例；FAIL 时给出复现步骤与证据。
+验收标准：用例矩阵映射全部 AC；每条验收标准至少一条用例；结论 PASS/FAIL；交接项已核销；清理证据已记录；FAIL 时给出复现步骤与证据。
 禁止：不要修代码；不要在生产环境执行破坏性操作。若启动了服务进程，结束时必须停止并记录退出证据。
 ```
 
@@ -81,8 +126,12 @@
 先读：TICKET.md（deploy_target）、全部 evidence。
 代码库：/abs/repo；分支 wi/WI-2026-0001；head_commit 必须与测试通过的一致。
 工单规模：S（release.md ≤ 5 KB，预计 ≤ 5 分钟）
-本步要做的：收尾分支（合并到主分支或创建 MR）、产物一致性门禁、按清单版本打 tag、若 deploy_target 非空则部署并冒烟，失败回滚。
+本步要做的：收尾分支（合并到主分支或创建 MR）、产物一致性门禁、按需打 tag（ADR-0003 默认不打，需求方触发才打且 tag=清单版本）、若 deploy_target 非空则部署并冒烟，失败回滚。
 必须产出：evidence/release.md（版本/tag、变更摘要、合并记录、产物一致性门禁输出、部署目标与时间、冒烟结果、回滚预案与是否触发、交接项核销、最终状态 RELEASED / MERGED_ONLY / ROLLED_BACK）
-验收标准：产物一致性门禁通过；tag = 清单版本；部署成功有冒烟证据；失败有回滚证据；不删受保护分支；不覆盖生产数据。
+验收标准：产物一致性门禁通过；按需打 tag 时 tag = 清单版本；部署成功有冒烟证据；失败有回滚证据；不删受保护分支；不覆盖生产数据。
 禁止：不可逆风险操作（删库、覆盖生产数据、push 到远端）→ 停止并回复 BLOCKED。
 ```
+
+## 返工任务包（REJECT/FAIL 打回时附加）
+
+在原任务包基础上额外附上：`review.md`（或 `test-report.md`）中未核销的问题编号列表；要求沿用原分支，逐条标注“已修复 / 未解决 / 引入回归”。
