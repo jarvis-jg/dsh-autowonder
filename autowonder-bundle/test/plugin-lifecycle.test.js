@@ -107,7 +107,10 @@ test('tools stay on ctx scope; effect list holds exactly the board routes plus b
   const { ctx, calls } = makeStubCtx()
   apply(ctx, {})
   assert.equal(calls.tools.length, 6, 'six tools.register calls (ctx scope, die with the context)')
-  assert.equal(calls.effects.length, 3, 'change bus + self-reload + board routes, all on ctx.effect')
+  // WI-2026-0053: mode change bus joins the effect list (ticket change bus + mode change bus
+  // + self-reload + board routes), all on ctx.effect — dies with the plugin context.
+  assert.equal(calls.effects.length, 4, 'change buses + self-reload + board routes, all on ctx.effect')
   assert.ok(calls.effects.some((e) => /ticket change bus/i.test(e.name)))
+  assert.ok(calls.effects.some((e) => /mode change bus/i.test(e.name)), 'WI-2026-0053 模式变更总线同走 ctx.effect 正门')
   assert.ok(calls.effects.some((e) => /self-reload/i.test(e.name)))
 })

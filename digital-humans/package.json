@@ -1,8 +1,11 @@
 {
   "name": "@local/dsh-digital-humans",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
