@@ -105,7 +105,7 @@ export async function validateMode(ws, input, deps = {}) {
   const id = String(src.id).trim()
   if (!MODE_ID_RE.test(id)) throw new Error(`ERR_BAD_MODE_ID: 模式 id 不合法：${id}（应为 ${MODE_ID_RE}）`)
   const name = String(src.name).trim()
-  if (name.length > 80) throw new Error(`ERR_MISSING_FIELD: name 超长（≤80 字）`)
+  if (name.length > 80) throw new Error(`ERR_BAD_NAME: name 超长（≤80 字）`) // R-2：非缺字段，独立错误码
 
   const dispatcher = bareId(src.dispatcher)
   const roles = [...new Set((Array.isArray(src.roles) ? src.roles : []).map((r) => bareId(r)).filter(Boolean))]
