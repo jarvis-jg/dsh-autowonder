@@ -47,7 +47,7 @@ test('ModesPanel 存在且 BoardPage 按页签分发（tab === modes → ModesPa
 test('ModesPanel：内置只读卡（无编辑/删除按钮）+ 自定义卡编辑/删除 + 校验按钮走 dryRun', () => {
   // builtin 卡：builtin 标记分支里不渲染 edit/delete（ ProjectsPanel 复刻结构 + builtin 分支）
   assert.match(src, /tr\('mode\.builtin'\) \+ ' · ' \+ tr\('mode\.readonly'\)/, '内置卡标「内置·只读」')
-  assert.match(src, /\(m\.builtin \? null : /, '内置卡无编辑/删除入口')
+  assert.match(src, /m\.builtin \? null : /, '内置卡无编辑/删除入口')
   assert.match(src, /dryRun: true/, '校验按钮 dryRun（不落盘）')
   assert.match(src, /method: 'DELETE'/, '删除走 DELETE /modes')
 })

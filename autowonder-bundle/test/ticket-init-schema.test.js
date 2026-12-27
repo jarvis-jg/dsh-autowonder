@@ -58,5 +58,6 @@ test('ticket_init execute 整包透传 args（无白名单过滤；0025 同批�
   const tool = ctx.registeredTools.find((t) => t.name === 'ticket_init')
   assert.equal(typeof tool.execute, 'function', 'execute 已注册')
   const index = await readFile(join(import.meta.dirname, '..', 'index.js'), 'utf8')
-  assert.match(index, /lj\(initTicket\)\(workspace, squads, args\)/, 'args 原样传给 initTicket，execute 无需改动')
+  // WI-2026-0030：execute 现把 loadModes 结果作第 4 参注入（mode 白名单校验），args 仍原样透传。
+  assert.match(index, /lj\(initTicket\)\(workspace, squads, args, modes\)/, 'args 原样传给 initTicket（第 4 参为 modes 清单）')
 })
