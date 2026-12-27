@@ -22,28 +22,30 @@ const EN = dictBlock('DICT_EN')
 
 /** design §5 键位表 21 键 + 新建表单标签 new.mode（T-9 落地用）。 */
 const MODE_KEYS = [
-  'tab.modes', 'mode.title', 'mode.subtitle', 'mode.new', 'mode.edit', 'mode.delete',
+  // WI-2026-0067：tab.modes 随页签收敛删除（模式面板迁工单配置页分区①）；mode.* 面板键全保留。
+  'mode.title', 'mode.subtitle', 'mode.new', 'mode.edit', 'mode.delete',
   'mode.builtin', 'mode.readonly', 'mode.id', 'mode.name', 'mode.dispatcher', 'mode.roles',
   'mode.bindings', 'mode.squads', 'mode.carrier', 'mode.redaction', 'mode.entry', 'mode.empty',
   'mode.invalid', 'mode.validated', 'mode.confirmDelete', 'new.mode',
 ]
 
-test('DICT_ZH / DICT_EN 逐键齐全：22 个 mode 相关键双语都在（design §5）', () => {
+test('DICT_ZH / DICT_EN 逐键齐全：21 个 mode 相关键双语都在（design §5 − tab.modes，WI-2026-0067）', () => {
   for (const key of MODE_KEYS) {
     assert.ok(ZH.includes(`'${key}':`), `DICT_ZH 缺 ${key}`)
     assert.ok(EN.includes(`'${key}':`), `DICT_EN 缺 ${key}`)
   }
-  assert.ok(/'tab\.modes':\s*'[^']*模式/.test(ZH), 'zh 页签文案含「模式」')
-  assert.ok(/'tab\.modes':\s*'Modes'/.test(EN), 'en 页签文案为 Modes')
+  assert.ok(!ZH.includes(`'tab.modes':`), 'zh 已删 tab.modes（页签收敛 5→3，ADR-0004 D3/A-④）')
+  assert.ok(!EN.includes(`'tab.modes':`), 'en 已删 tab.modes')
 })
 
-test('ModesPanel 存在且 BoardPage 按页签分发（tab === modes → ModesPanel）', () => {
+test('ModesPanel 存在且迁入 SettingsPage 分区①（rowOn 守卫）；看板页签分发已移除 modes（WI-2026-0067）', () => {
   assert.match(src, /function ModesPanel\(/, 'ModesPanel 组件')
-  // WI-2026-0071 (0062-A T-A9) × WI-2026-0065 (AC3) 融合：页签条=TABS 数据驱动数组（design §2.1），
-  // 可选行（projects/modes/backlog 带 row 字段）随 GET /rows 过滤；分发与 aria-selected 用
-  // activeTab（双守卫：TAB_IDS 白名单拦垃圾值 + rowOn 拦已关行，失效回 tickets）。
-  assert.match(src, /activeTab === 'modes' \? h\(ModesPanel/, 'body 分发：modes 页签挂 ModesPanel')
-  assert.match(src, /\{ id: 'modes', label: 'tab\.modes', row: 'autowonder-modes' \}/, 'TABS 数组含 modes 且挂 row（第四页签：tickets/projects/modes/backlog/lessons）')
+  // WI-2026-0067：面板整体迁入配置页（组件零改动，workspace=GET /config 回显主工作区）；
+  // 行感知粒度不变——modes 块随 autowonder-modes 行开关。
+  assert.match(src, /rowOn\('autowonder-modes'\) \? h\(ModesPanel/, '配置页分区①：modes 块随行挂 ModesPanel')
+  assert.match(src, /rowOn\('autowonder-projects'\) \? h\(ProjectsPanel/, '配置页分区①：projects 块随行挂 ProjectsPanel')
+  assert.ok(!src.includes("activeTab === 'modes' ? h(ModesPanel"), '看板 body 分发不再含 modes（页签收敛）')
+  assert.ok(!src.includes("id: 'modes', label: 'tab.modes'"), 'TABS 数组已无 modes（收敛 5→3）')
   assert.match(src, /TABS\.filter\(\(x\) => !x\.row \|\| rowOn\(x\.row\)\)\.map/, '页签条数据驱动渲染+行状态过滤，文案走 DICT label')
   assert.match(src, /const activeTab = TAB_IDS\.includes\(tab\) && tabOk\[tab\] !== false \? tab : 'tickets'/, 'activeTab 双守卫回退 tickets')
 })

@@ -17,10 +17,11 @@ window.__ModuleLoader__.load({
     // WI-2026-0071 (0062-A): tab strip is data-driven (design.md §2.1) — replaces the five
     // hardcoded buttons so any future tab set keeps row 1 nowrap. 升级点：0065 组件化合入后
     // 此数组接入其实际页签数据源（row 关→页签消失），T-A9 收尾，见 code-delivery。
+    // WI-2026-0067 (T-12，ADR-0004 D3/A-④)：页签收敛 5→3——projects/modes 面板整体迁入工单
+    // 配置页分区①（组件零改动）；normalizeTab 白名单自动缩窄，localStorage `aw.tab` 残留
+    // 旧值由既有守卫回退 tickets（零迁移代码）。
     const TABS = [
       { id: 'tickets', label: 'tab.tickets' },
-      { id: 'projects', label: 'tab.projects', row: 'autowonder-projects' },
-      { id: 'modes', label: 'tab.modes', row: 'autowonder-modes' },
       { id: 'backlog', label: 'tab.backlog', row: 'autowonder-backlog' },
       { id: 'lessons', label: 'tab.lessons' },
     ]
@@ -65,10 +66,11 @@ window.__ModuleLoader__.load({
       'detail.ruleGaps': '规范缺口', 'detail.noRuleGaps': '无未分流缺口', 'badge.ruleGaps': '未分流规范缺口',
       // WI-2026-0036: global concurrency budget badge (估算口径见 lib/routes.js activeModelStreamsOf).
       'badge.concurrency': '并发 {n}/{b}',
-      'badge.concurrencyHint': '活跃模型流估算（上界）：在途工单每票 1 + 常驻值守/巡检 2；预算 5，超预算转黄提示降速',
+      // WI-2026-0067（DR-5）：预算改 {b} 占位（值源=GET /concurrency budget，配置页可调）；顺带
+      // 修正常驻数失实——口径 = 在途×1 + 常驻 1（巡检并入，routes.js activeModelStreamsOf 注释）。
+      'badge.concurrencyHint': '活跃模型流估算（上界）：在途工单每票 1 + 常驻值守 1（巡检已并入）；预算 {b}，超预算转黄提示降速',
       'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain', 'squad.greenfield': 'greenfield', 'squad.decision': 'decision', 'squad.standard-ui': 'standard-ui',
       'msg.presetUnavailable': '无法发起会话：uiWorkspace 不可用', 'msg.saved': '已保存',
-      'tab.projects': '项目',
       'proj.title': '项目', 'proj.subtitle': '共 {n} 个项目：仓库、生产分支与预览四件套。命令经 sh -c 执行；start 从 AW_PORT/PORT 读端口；health 支持 http(s):// URL（{port} 占位）或命令。',
       'proj.new': '新建项目', 'proj.edit': '编辑', 'proj.delete': '删除',
       'proj.confirmDelete': '确定删除项目 {id} ？已引用它的工单会悬空（不影响工单文件本身）',
@@ -82,7 +84,6 @@ window.__ModuleLoader__.load({
       'detail.project': '项目', 'detail.codeRoot': '工作副本', 'detail.preview': '预览',
       'detail.previewRunning': '运行中 :{port}', 'detail.previewStopped': '未运行', 'detail.previewUrl': '预览地址',
       // WI-2026-0030: 「模式」第四页签（内置只读 + 自定义 CRUD）+ 新建工单表单 mode 下拉。
-      'tab.modes': '模式',
       'mode.title': '模式', 'mode.subtitle': '共 {n} 个模式：内置只读、自定义可管。调度人格 / 角色池引用数字人 id（裸 id 存盘），流水线库引用 squads；开票时按 mode.squads 校验。',
       'mode.new': '新建模式', 'mode.edit': '编辑', 'mode.delete': '删除',
       'mode.builtin': '内置', 'mode.readonly': '只读',
@@ -156,10 +157,10 @@ window.__ModuleLoader__.load({
       'detail.ruleGaps': 'Rule gaps', 'detail.noRuleGaps': 'No unrouted gaps', 'badge.ruleGaps': 'Unrouted rule gaps',
       // WI-2026-0036: global concurrency budget badge (estimation seam: lib/routes.js activeModelStreamsOf).
       'badge.concurrency': 'Concurrency {n}/{b}',
-      'badge.concurrencyHint': 'Active model streams estimate (upper bound): 1 per in-flight ticket + 2 resident duty/patrol sessions; budget 5 — amber means over, throttle new sessions',
+      // WI-2026-0067 (DR-5): budget → {b} placeholder; fixed the resident count (口径 = in-flight ×1 + resident 1).
+      'badge.concurrencyHint': 'Active model streams estimate (upper bound): 1 per in-flight ticket + 1 resident duty session (patrol merged in); budget {b} — amber means over, throttle new sessions',
       'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain', 'squad.greenfield': 'greenfield', 'squad.decision': 'decision', 'squad.standard-ui': 'standard-ui',
       'msg.presetUnavailable': 'Cannot start session: uiWorkspace unavailable', 'msg.saved': 'Saved',
-      'tab.projects': 'Projects',
       'proj.title': 'Projects', 'proj.subtitle': '{n} projects: repo, production branch and preview commands. Commands run via sh -c; start reads AW_PORT/PORT; health accepts an http(s):// URL ({port} placeholder) or a command.',
       'proj.new': 'New project', 'proj.edit': 'Edit', 'proj.delete': 'Delete',
       'proj.confirmDelete': 'Delete project {id}? Tickets referencing it will dangle (ticket files unaffected)',
@@ -172,7 +173,6 @@ window.__ModuleLoader__.load({
       'detail.project': 'Project', 'detail.codeRoot': 'Working copy', 'detail.preview': 'Preview',
       'detail.previewRunning': 'running :{port}', 'detail.previewStopped': 'not running', 'detail.previewUrl': 'Preview URL',
       // WI-2026-0030: fourth "Modes" tab (built-in read-only + custom CRUD) + form mode dropdown.
-      'tab.modes': 'Modes',
       'mode.title': 'Modes', 'mode.subtitle': '{n} modes: built-in read-only, custom editable. Dispatcher/roles reference bare digital-human ids; ticket_init validates squad against mode.squads.',
       'mode.new': 'New mode', 'mode.edit': 'Edit', 'mode.delete': 'Delete',
       'mode.builtin': 'built-in', 'mode.readonly': 'read-only',
@@ -1442,6 +1442,16 @@ window.__ModuleLoader__.load({
         .then((d) => setRows(d && d.available && Array.isArray(d.rows) ? d.rows : null))
         .catch(() => setRows(null)), [])
       const rowOn = useCallback((id) => !(rows && rows.some((rw) => rw && rw.id === id && rw.enabled === false)), [rows])
+      // WI-2026-0067（T-12）：排序读侧优先级（DR-6 单真源）——挂载即拉 GET /config，config 命中
+      // （dim+dir 双合法）覆盖本地；无值/拉取失败 → 现状 localStorage 兜底，看板永不被配置面打断。
+      // 覆盖后的值由既有 sortPref effect 镜像写回 localStorage（配置页下次回显一致）。
+      useEffect(() => {
+        let live = true
+        api('/autowonder/config')
+          .then((d) => { if (live && d) setSortPref((cur) => resolveSortPref(d.config?.sort, cur)) })
+          .catch(() => {})
+        return () => { live = false }
+      }, [])
       // ROADMAP 10.4 — server-sent events replace polling; fall back to 5 s polling if SSE dies.
       // WI-2026-0071 (T-A6) fixes the pre-existing defect: the poller survived a successful
       // reconnect (onerror started it, nothing ever stopped it → double refreshes forever).
@@ -1510,7 +1520,7 @@ window.__ModuleLoader__.load({
             // WI-2026-0036: concurrency estimate badge (normal color within budget, amber over) —
             // rendered only when /concurrency delivered a usable payload, mirroring the ruleGaps
             // badge degrade contract.
-            conc && h('span', { className: 'aw-conbadge' + (conc.withinBudget ? '' : ' over'), title: t('badge.concurrencyHint') },
+            conc && h('span', { className: 'aw-conbadge' + (conc.withinBudget ? '' : ' over'), title: t('badge.concurrencyHint').replace('{b}', String(conc.budget)) },
               t('badge.concurrency').replace('{n}', conc.activeModelStreams).replace('{b}', conc.budget)),
             gapTotal > 0 && h('span', { className: 'aw-gapbadge', title: t('badge.ruleGaps') }, `${gapTotal} ${t('detail.ruleGaps')}`),
             // WI-2026-0071 (AC-10): quiet degrade badge — neutral pill, no error banner. Hidden
@@ -1542,9 +1552,8 @@ window.__ModuleLoader__.load({
         ].filter(Boolean)
         return cards.length ? h('div', { className: 'aw-kpis' }, cards) : null
       })() : null
-      const body = activeTab === 'projects' ? h(ProjectsPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
-        : activeTab === 'modes' ? h(ModesPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
-        : activeTab === 'backlog' ? h(BacklogPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', active, tr: t, toast, onOpenTicket: openBacklogTicket })
+      // WI-2026-0067：projects/modes 分发移除（面板迁配置页分区①）；backlog/lessons 页签不变。
+      const body = activeTab === 'backlog' ? h(BacklogPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', active, tr: t, toast, onOpenTicket: openBacklogTicket })
         : activeTab === 'lessons' ? h(LessonsPanel, { workspace: all[0]?.workspace || '', tr: t, toast })
         // WI-2026-0071 (AC-10 five states): error → panel + retry (page.retry); loading → KPI +
         // six-lane skeleton pulse with the control row kept; empty → ring + primary new-ticket CTA.
