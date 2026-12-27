@@ -52,11 +52,11 @@ test('双语 DICT：20 个 backlog 键双语都在；页签文案为「待办池
 
 test('BacklogPanel 存在且 BoardPage 按页签分发（第五页签：tickets/projects/modes/backlog/lessons）', () => {
   assert.match(src, /function BacklogPanel\(/, 'BacklogPanel 组件')
-  // WI-2026-0065（AC3）：页签渲染与分发改用 activeTab——按 GET /rows 的行状态过滤后回退。
+  // WI-2026-0071 (0062-A T-A9) × WI-2026-0065 (AC3) 融合：页签条=TABS 数据驱动数组（design §2.1），
+  // backlog 挂 row 随 GET /rows 过滤；分发用 activeTab（双守卫失效回 tickets）。
   assert.match(src, /activeTab === 'backlog' \? h\(BacklogPanel/, 'body 分发：backlog 页签挂 BacklogPanel')
-  assert.match(src, /'aria-selected': activeTab === 'backlog'/, '页签按钮含 backlog')
-  assert.match(src, /tabOk\.backlog \? h\('button'/, 'backlog 页签条件渲染（行关 → 页签消失）')
-  assert.match(src, /tr\('tab\.backlog'\)/, '页签按钮用 DICT 文案')
+  assert.match(src, /\{ id: 'backlog', label: 'tab\.backlog', row: 'autowonder-backlog' \}/, 'TABS 数组含 backlog 且挂 row')
+  assert.match(src, /TABS\.filter\(\(x\) => !x\.row \|\| rowOn\(x\.row\)\)\.map/, '页签条数据驱动渲染+行状态过滤，文案走 DICT label')
 })
 
 test('面板行为：POST 加条目 + PATCH 改优先级 + DELETE 删条目（带确认）+ workspace 守卫（0040 同款）', () => {
