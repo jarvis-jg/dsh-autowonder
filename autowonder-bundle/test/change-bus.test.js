@@ -42,7 +42,7 @@ function mockCtx() {
     listeners, effects, registered,
     logger: { info() {}, warn() {}, error() {} },
     get: () => undefined,
-    effect: (fn, _label) => { effects.push(fn) },
+    effect: (fn, label) => { effects.push({ fn, label }) },
     on,
     emit: (name, ...args) => { for (const fn of listeners.get(name) || []) fn(...args) },
     tools: { register: (def, _label) => { registered.tools.push(def.name) } },
@@ -112,8 +112,13 @@ test('④ index.js apply：store 写盘 → ctx.emit 到达；SSE 端点经 ctx.
   const { ws, id, cleanup } = await world()
   const ctx = mockCtx()
   apply(ctx, {})
+  // WI-2026-0044: registration lives on ctx.effect — run ONLY the board-routes effect
+  // (by stable label); other effects (self-reload watcher) stay dormant in this test.
+  const board = ctx.effects.find((e) => e.label === 'autowonder: board-routes')
+  assert.ok(board, 'board-routes effect collected by ctx.effect')
+  board.fn()
   try {
-    assert.ok(ctx.registered.web[0]?.handler, 'apply 注册了 /autowonder webServer 处理器')
+    assert.ok(ctx.registered.web[0]?.handler, 'apply 经 ctx.effect 注册了 /autowonder webServer 处理器')
     const handler = ctx.registered.web[0].handler
 
     // SSE 端点：GET /autowonder/events，owner peer

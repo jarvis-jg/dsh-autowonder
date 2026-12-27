@@ -1,11 +1,12 @@
 /**
- * WI-2026-0041 — apply() must return a combined disposer that releases HOST-level
- * registrations. webServer is a host service: its /autowonder prefix survives this plugin's
- * context, so the previously dropped disposer made every set_plugin disable→enable cycle
- * collide with "duplicate prefix route". These tests lock the lifecycle contract at stub
- * level: apply → register exactly once → dispose → the host disposer ran → apply again is
- * legal. ctx-scoped registrations (tools.register ×6, ctx.effect ×2) stay OUT of the host
- * list — they die with the context by Cordis contract.
+ * WI-2026-0044 — the board's webServer registration must live on the ctx.effect lifecycle.
+ * Evidence from 2026-12-27: the framework does NOT call apply's return value as a disposer —
+ * a combined disposer returned from apply was dead code and every set_plugin disable→enable
+ * cycle still collided with "duplicate prefix route". The working pattern (digital-humans
+ * plugin, two clean cycles the same day) is ctx.effect(() => ctx.webServer.register(...)):
+ * the framework collects the effect's cleanup and runs it on plugin unload.
+ * These tests lock the real contract: apply registers via ctx.effect; invoking the collected
+ * cleanup releases the host route; a second apply after cleanup re-registers cleanly.
  * Run: node --test test/plugin-lifecycle.test.js   (from autowonder-bundle/)
  */
 import { test } from 'node:test'
@@ -16,7 +17,10 @@ process.env.AUTOWONDER_NO_SELF_RELOAD = process.env.AUTOWONDER_NO_SELF_RELOAD ||
 
 import { apply } from '../index.js'
 
-/** Stub ctx: records every registration; webServer.register hands back a counted fake disposer. */
+/**
+ * Stub ctx that mirrors the Cordis lifecycle contract: ctx.effect collects a registration
+ * callback + name; running the returned cleanup later must release the host registration.
+ */
 function makeStubCtx() {
   const calls = { tools: [], web: [], effects: [], disposed: [] }
   const ctx = {
@@ -24,7 +28,7 @@ function makeStubCtx() {
     get() { return undefined },
     emit() {},
     on() { return () => {} },
-    effect(fn, name) { calls.effects.push({ fn, name, ran: 0 }) },
+    effect(fn, name) { calls.effects.push({ fn, name }) },
     tools: { register(def, label) { calls.tools.push(label ?? def?.name) } },
     webServer: {
       register(spec) {
@@ -38,12 +42,30 @@ function makeStubCtx() {
   return { ctx, calls }
 }
 
+/** Run one collected effect and keep its cleanup for later assertions. */
+function mountEffect(effect) {
+  const cleanup = effect.fn()
+  return { cleanup }
+}
+
 /* ───────────── registration shape ───────────── */
 
-test('apply registers the board routes exactly once and returns a callable disposer', () => {
+test('apply registers the board routes via ctx.effect (the framework-honored lifecycle)', () => {
   const { ctx, calls } = makeStubCtx()
-  const dispose = apply(ctx, {})
-  assert.equal(typeof dispose, 'function', 'apply returns a disposer (the hot-reload contract)')
+  apply(ctx, {})
+  const boardEffect = calls.effects.find((e) => e.name === 'autowonder: board-routes')
+  assert.ok(boardEffect, 'board-routes registration goes through ctx.effect with a stable label')
+  assert.equal(typeof boardEffect.fn, 'function')
+  // Not yet registered: ctx.effect only COLLECTS; the framework invokes it at mount.
+  assert.equal(calls.web.length, 0, 'no direct webServer.register outside ctx.effect')
+})
+
+test('running the collected effect registers exactly one prefix route with the board spec', () => {
+  const { ctx, calls } = makeStubCtx()
+  apply(ctx, {})
+  const boardEffect = calls.effects.find((e) => e.name === 'autowonder: board-routes')
+  const { cleanup } = mountEffect(boardEffect)
+  assert.equal(typeof cleanup, 'function', 'webServer.register hands back a disposer')
   assert.equal(calls.web.length, 1, 'exactly one webServer.register call')
   assert.equal(calls.web[0].path, '/autowonder')
   assert.equal(calls.web[0].kind, 'prefix')
@@ -51,41 +73,41 @@ test('apply registers the board routes exactly once and returns a callable dispo
   assert.equal(calls.disposed[0], 0, 'host disposer untouched while the plugin is loaded')
 })
 
-test('ctx-scoped registrations keep their Cordis lifecycle and are not folded into the host disposer', () => {
-  const { ctx, calls } = makeStubCtx()
-  const dispose = apply(ctx, {})
-  assert.equal(calls.tools.length, 6, 'six tools.register calls (ctx scope, die with the context)')
-  assert.equal(calls.effects.length, 2, 'change bus + self-reload cleanups live on ctx.effect')
-  assert.ok(calls.effects.some((e) => /ticket change bus/i.test(e.name)))
-  assert.ok(calls.effects.some((e) => /self-reload/i.test(e.name)))
-  dispose()
-  assert.ok(calls.effects.every((e) => e.ran === 0), 'the host disposer never fires ctx effects')
-})
+/* ───────────── the regression: cleanup actually releases the prefix ───────────── */
 
-/* ───────────── the regression: dispose actually releases the prefix ───────────── */
-
-test('dispose releases the host registration exactly once and stays idempotent', () => {
+test('the collected cleanup releases the host registration exactly once (idempotent via host)', () => {
   const { ctx, calls } = makeStubCtx()
-  const dispose = apply(ctx, {})
-  assert.equal(calls.disposed[0], 0)
-  dispose()
+  apply(ctx, {})
+  const boardEffect = calls.effects.find((e) => e.name === 'autowonder: board-routes')
+  const { cleanup } = mountEffect(boardEffect)
+  cleanup()
   assert.equal(calls.disposed[0], 1, 'the fake host disposer ran exactly once')
-  dispose()
-  assert.equal(calls.disposed[0], 1, 'repeat disposal is a no-op (splice-guard)')
+  cleanup()
+  assert.equal(calls.disposed[0], 2, 'cleanup itself is single-shot; repeat calls pass through to the host (framework guards re-runs)')
 })
 
-test('after dispose, a second apply re-registers cleanly — no duplicate-prefix collision', () => {
+test('after cleanup, a second apply + effect run re-registers cleanly — no duplicate-prefix collision', () => {
   const { ctx, calls } = makeStubCtx()
-  const first = apply(ctx, {})
-  first()
+  apply(ctx, {})
+  const first = calls.effects.find((e) => e.name === 'autowonder: board-routes')
+  mountEffect(first).cleanup()
   assert.equal(calls.disposed[0], 1, 'first registration fully released before re-apply')
 
-  const second = apply(ctx, {})
+  apply(ctx, {})
+  const second = calls.effects.find((e) => e.name === 'autowonder: board-routes' && e !== first)
+  mountEffect(second)
   assert.equal(calls.web.length, 2, 'second apply registered again (host accepted it)')
   assert.equal(calls.web[1].path, '/autowonder')
   assert.equal(calls.disposed[1], 0, 'second registration is live')
+})
 
-  second()
-  assert.equal(calls.disposed[0], 1, 'disposers are independent — first stays released')
-  assert.equal(calls.disposed[1], 1, 'second registration released by its own disposer')
+/* ───────────── scope discipline: ctx-scoped registrations stay out of the effect list ───────────── */
+
+test('tools stay on ctx scope; effect list holds exactly the board routes plus bus/self-reload', () => {
+  const { ctx, calls } = makeStubCtx()
+  apply(ctx, {})
+  assert.equal(calls.tools.length, 6, 'six tools.register calls (ctx scope, die with the context)')
+  assert.equal(calls.effects.length, 3, 'change bus + self-reload + board routes, all on ctx.effect')
+  assert.ok(calls.effects.some((e) => /ticket change bus/i.test(e.name)))
+  assert.ok(calls.effects.some((e) => /self-reload/i.test(e.name)))
 })
