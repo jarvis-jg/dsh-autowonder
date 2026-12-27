@@ -172,6 +172,8 @@ window.__ModuleLoader__.load({
 .aw-panel-inner{max-width:980px;margin:0 auto}
 .aw-header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}
 .aw-header>div:first-child{flex:1 1 auto;min-width:220px}
+.aw-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px}
+.aw-toolbar .aw-title-sm{font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary);margin-right:4px}
 .aw-title{font-size:21px;font-weight:600;line-height:1.3;margin:0 0 4px}
 .aw-sub{color:var(--dsw-alias-label-secondary);margin:0;font-size:13px;line-height:1.5}
 .aw-actions{display:flex;gap:8px;align-items:center;flex:none;flex-wrap:wrap;justify-content:flex-end}
@@ -675,14 +677,13 @@ window.__ModuleLoader__.load({
       const tickets = data?.tickets || []
       const items = (data?.items || []).filter((x) => !only || x.from === only)
       const sec = only ? tickets.find((t) => t.id === only) : null
-      const head = h('div', { className: 'aw-header' },
-        h('div', null, h('h1', { className: 'aw-title' }, tr('lessons.title')), h('p', { className: 'aw-sub' }, tr('lessons.subtitle').replace('{t}', tickets.length).replace('{n}', data?.total ?? 0))),
-        h('div', { className: 'aw-actions' },
-          h('input', { className: 'aw-input', style: { width: 220 }, placeholder: tr('lessons.search'), value: q, onChange: (e) => setQ(e.target.value) }),
-          h('select', { className: 'aw-select', value: kind, onChange: (e) => setKind(e.target.value), 'aria-label': tr('lessons.kind') },
-            h('option', { value: '' }, tr('lessons.all')), h('option', { value: 'K' }, 'K · ' + tr('lessons.keep')), h('option', { value: 'P' }, 'P · ' + tr('lessons.problem'))),
-          only && h('button', { type: 'button', className: 'aw-btn', onClick: () => setOnly('') }, tr('lessons.clearFilter')),
-          h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh'))))
+      const head = h('div', { className: 'aw-toolbar' },
+        h('span', { className: 'aw-title-sm' }, tr('lessons.title')),
+        h('input', { className: 'aw-input', style: { width: 220 }, placeholder: tr('lessons.search'), value: q, onChange: (e) => setQ(e.target.value) }),
+        h('select', { className: 'aw-select', value: kind, onChange: (e) => setKind(e.target.value), 'aria-label': tr('lessons.kind') },
+          h('option', { value: '' }, tr('lessons.all')), h('option', { value: 'K' }, 'K · ' + tr('lessons.keep')), h('option', { value: 'P' }, 'P · ' + tr('lessons.problem'))),
+        only && h('button', { type: 'button', className: 'aw-btn', onClick: () => setOnly('') }, tr('lessons.clearFilter')),
+        h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')))
 
       let body
       if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
@@ -750,12 +751,11 @@ window.__ModuleLoader__.load({
         } catch (e) { toast(String(e.message || e)) }
       }
       const field = (label, control) => h('div', { className: 'aw-field' }, h('label', null, label), control)
-      const head = h('div', { className: 'aw-header' },
-        h('div', null, h('h1', { className: 'aw-title' }, tr('proj.title')), h('p', { className: 'aw-sub' }, tr('proj.subtitle').replace('{n}', data?.projects?.length ?? 0))),
-        h('div', { className: 'aw-actions' },
-          !form && h(React.Fragment, null,
-            h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
-            h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm(emptyProject()) }, tr('proj.new')))))
+      const head = h('div', { className: 'aw-toolbar' },
+        h('span', { className: 'aw-title-sm' }, tr('proj.title')),
+        !form && h(React.Fragment, null,
+          h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
+          h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm(emptyProject()) }, tr('proj.new'))))
       let body
       if (!workspace && !err) body = h('div', { className: 'aw-empty' }, tr('proj.waiting'))
       else if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
@@ -860,12 +860,11 @@ window.__ModuleLoader__.load({
         } catch (e) { toast(String(e.message || e)) }
       }
       const field = (label, control) => h('div', { className: 'aw-field' }, h('label', null, label), control)
-      const head = h('div', { className: 'aw-header' },
-        h('div', null, h('h1', { className: 'aw-title' }, tr('mode.title')), h('p', { className: 'aw-sub' }, tr('mode.subtitle').replace('{n}', data?.modes?.length ?? 0))),
-        h('div', { className: 'aw-actions' },
-          !form && h(React.Fragment, null,
-            h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
-            h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm({ id: '', name: '', dispatcher: '', rolesText: '', squadsText: '', bindings: '', carrierType: '', redaction: '', entry: '' }) }, tr('mode.new')))))
+      const head = h('div', { className: 'aw-toolbar' },
+        h('span', { className: 'aw-title-sm' }, tr('mode.title')),
+        !form && h(React.Fragment, null,
+          h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
+          h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm({ id: '', name: '', dispatcher: '', rolesText: '', squadsText: '', bindings: '', carrierType: '', redaction: '', entry: '' }) }, tr('mode.new'))))
       let body
       if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
       else if (!data) body = h('div', { className: 'aw-empty' }, tr('page.loading'))
