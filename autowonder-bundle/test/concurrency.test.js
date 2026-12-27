@@ -4,7 +4,7 @@
  * Two layers, mirroring the WI-2026-0024 rule-gaps test shape:
  * 1. Pure functions exported from lib/routes.js: activeModelStreamsOf / concurrencyOf.
  *    The estimation口径 (upper-bound approximation, over-report on purpose): in-flight
- *    tickets ×1 (S and M/L share the same weight) + RESIDENT_MODEL_STREAMS 2 (值守+巡检
+ *    tickets ×1 (S and M/L share the same weight) + RESIDENT_MODEL_STREAMS 1 (值守，巡检并入
  *    resident sessions). Three canonical cases: 0 / 3 / 6 in-flight tickets.
  * 2. HTTP route wiring: GET /concurrency aggregates boards across registered workspaces
  *    (skipping missing dirs and throwing boards) → { activeModelStreams, budget, withinBudget }.
