@@ -6,6 +6,12 @@
  * `exceeded` flag consumed by the overnight watch loop. Nothing here blocks
  * requests or mutates state — the circuit-breaker decision lives on the
  * watch side; ticket-usage only reports.
+ *
+ * WI-2026-0047 adds `budgetBanner`: the render-branch decider for the panel's
+ * over-budget warning banner (null inside budget = no banner; an object with
+ * the display message once ratio ≥ 1). client.js keeps an inline copy under
+ * `__pure` (no relative require in the DSH web module loader) and
+ * test/budget-banner.test.js drift-checks the two.
  */
 
 export const DEFAULT_DAILY_BUDGET_TOKENS = 2_000_000
@@ -53,4 +59,34 @@ export function usedTokensToday(days, key = dayKeyOf()) {
 export function budgetView(days, budget, now = new Date()) {
   const usedToday = usedTokensToday(days, dayKeyOf(now))
   return { budget, usedToday, ratio: usedToday / budget }
+}
+
+/**
+ * WI-2026-0047 — banner decision for the usage panel (pure, no DOM).
+ *
+ * Returns null while today's usage stays inside budget (ratio < 1, junk or
+ * missing view → no banner rendered), and a display object once ratio ≥ 1 —
+ * the same `>=` edge the `exceeded`/`budgetExceeded` circuit-breaker field
+ * uses, so banner and API field can never disagree. Unit note: the plugin's
+ * billing datum is the model-reported token (no CNY conversion exists), so
+ * the budget threshold is tokens/day and the message says "tokens".
+ *
+ * @param {{budget?: number, usedToday?: number, ratio?: number}|null|undefined} view
+ * @returns {null | {exceeded: true, ratio: number, usedToday: number, budget: number, pct: number|string, message: string}}
+ */
+export function budgetBanner(view) {
+  const ratio = Number(view && view.ratio)
+  if (!Number.isFinite(ratio) || ratio < 1) return null
+  const usedToday = Number(view.usedToday) || 0
+  const budget = Number(view.budget) || 0
+  const pct = budget > 0 ? Math.round(ratio * 100) : '∞'
+  const fmt = (n) => Number(n).toLocaleString('en-US')
+  return {
+    exceeded: true,
+    ratio,
+    usedToday,
+    budget,
+    pct,
+    message: `⚠️ 日预算已超：今日累计 ${fmt(usedToday)} tokens，达阈值 ${fmt(budget)} 的 ${pct}%。已触发熔断（budgetExceeded）——调度员停止开新工单，在途工单照常。`,
+  }
 }
