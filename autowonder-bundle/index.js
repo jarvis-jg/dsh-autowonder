@@ -11,9 +11,9 @@ import {
 } from './lib/ticket-store.js'
 import { verify } from './lib/verifier.js'
 import { prepareWorkspace, previewStart, previewStop, previewStatus, readProject, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX } from './lib/project-store.js'
-import { loadModes, setModeChangeBus, MODE_CHANGED } from './lib/mode-store.js'
+import { loadModes } from './lib/mode-store.js'
 import { startSelfReload } from './lib/self-reload.js'
-import { defaultDeps, handleSafe } from './lib/routes.js'
+import { defaultDeps, handleSafe, mainRowSubs } from './lib/routes.js'
 import { setChangeBus, recordRuleGaps, listRuleGaps } from './lib/ticket-store.js'
 
 const JSON_OUT = (value) => [{ type: 'text', text: JSON.stringify(value, null, 1) }]
@@ -243,11 +243,6 @@ export function apply(ctx, config) {
   const offBus = setChangeBus((e) => ctx.emit(TICKET_CHANGED, e))
   ctx.effect(() => offBus(), 'autowonder: ticket change bus')
 
-  // WI-2026-0053 — mode CRUD 上总线：digital-humans 持桥（模式→会话预设）经 ctx.on(MODE_CHANGED)
-  // 增量注册/注销，无需轮询 modes.json。定义处=mode-store.js；无 bus 时 store 行为逐字节不变。
-  const offModeBus = setModeChangeBus((e) => ctx.emit(MODE_CHANGED, e))
-  ctx.effect(() => offModeBus(), 'autowonder: mode change bus')
-
   // Linked-bundle hot reload: lib/ or index.js changes bump our patch so HMR recomposes.
   const stopReload = startSelfReload(ctx, { log: ctx.logger })
   ctx.effect(() => () => stopReload(), 'autowonder: self-reload')
@@ -451,7 +446,10 @@ ctx.tools.register(defineTool({
         req.on('close', () => { off(); clearInterval(ping) })
         return
       }
-      const { code, body: out } = await handleSafe({ method: req.method, path: url.pathname.slice('/autowonder'.length) || '/', query: url.searchParams, body }, deps)
+      // WI-2026-0065 — 主行只处理工单核心域（mainRowSubs）。可选行（projects/modes/backlog/
+      // settings）的路由由各自 insert 行的更长前缀接住（最长前缀优先匹配）；对应行被关闭时，
+      // 请求落回本前缀并被 allow 守卫拒为 404——不形成假开关（ADR-0004 D1 对抗③）。
+      const { code, body: out } = await handleSafe({ method: req.method, path: url.pathname.slice('/autowonder'.length) || '/', query: url.searchParams, body }, deps, { allow: mainRowSubs() })
       res.statusCode = code
       res.setHeader('content-type', 'application/json; charset=utf-8')
       res.setHeader('cache-control', 'no-store')

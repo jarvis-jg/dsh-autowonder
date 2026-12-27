@@ -114,13 +114,13 @@ test('① 常量锚定（design §6）：MODE_CHANGED 定义于 mode-store；DEF
   assert.equal(DEFAULT_MODE_ID, 'it')
 })
 
-test('① index.js 结构断言：apply 挂 bus → ctx.emit(MODE_CHANGED)，经 ctx.effect 正门登记', async () => {
-  const index = await readFile(join(import.meta.dirname, '..', 'index.js'), 'utf8')
+test('① rows/modes.js 结构断言：apply 挂 bus → ctx.emit(MODE_CHANGED)，经 ctx.effect 正门登记（WI-2026-0065：emit 侧随 autowonder-modes 可选行走，ADR-0004 D1/D5）', async () => {
+  const modesRow = await readFile(join(import.meta.dirname, '..', 'rows', 'modes.js'), 'utf8')
   const store = await readFile(join(import.meta.dirname, '..', 'lib', 'mode-store.js'), 'utf8')
-  // 定义处=mode-store.js（design §6 落点表）；index.js 只 import 不重复定义——单一真源。
+  // 定义处=mode-store.js（design §6 落点表）；rows/modes.js 只 import 不重复定义——单一真源。
   assert.match(store, /MODE_CHANGED = 'autowonder\/mode-changed'/, '常量定义于 mode-store.js')
-  assert.match(index, /import \{[^}]*MODE_CHANGED[^}]*\} from '\.\/lib\/mode-store\.js'/, 'index.js 从 store import 常量，不复制字面量')
-  assert.match(index, /ctx\.emit\(MODE_CHANGED/, 'apply 把模式变更桥到 ctx.emit')
-  assert.match(index, /setModeChangeBus/, 'apply 挂总线钩子')
-  assert.match(index, /ctx\.effect\(\(\) => offModeBus\(\)/, '总线钩子随插件上下文卸载（0044 正门）')
+  assert.match(modesRow, /import \{[^}]*MODE_CHANGED[^}]*\} from '\.\.\/lib\/mode-store\.js'/, 'modes 行从 store import 常量，不复制字面量')
+  assert.match(modesRow, /ctx\.emit\(MODE_CHANGED/, 'apply 把模式变更桥到 ctx.emit')
+  assert.match(modesRow, /setModeChangeBus/, 'apply 挂总线钩子')
+  assert.match(modesRow, /ctx\.effect\(\(\) => offModeBus\(\)/, '总线钩子随插件上下文卸载（0044 正门）')
 })

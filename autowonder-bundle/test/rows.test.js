@@ -1,0 +1,194 @@
+/**
+ * WI-2026-0065（ADR-0004 D1）——「一 bundle 多 row」矩阵锁定。
+ *
+ * 锁三层真源：
+ * 1. cordis.patch.yml：5 行 insert（主行 + projects/modes/backlog/settings），全部默认开
+ *    （无 disabled 字段），主行结构必开；name = 子路径导出（ppt-studio 单包多行先例）。
+ * 2. package.json exports：每行的 name 有对应导出且文件存在（patch↔manifest↔文件三方对账）。
+ * 3. 路由域划分：mainRowSubs 不含可选行域（关可选行后落回主行 = 404，无假开关）；
+ *    ROW_SUBS 各域覆盖 client 实际消费的每条子路径（漏一条 = 关行后该路由仍由主行兜底）。
+ * 另锁 4 个行入口的挂载形状（ctx.effect 正门 + prefix kind/path）与 modes 行的桥 emit 侧。
+ * Run: node --test test/rows.test.js   (from autowonder-bundle/)
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { join, dirname } from 'node:path'
+
+process.env.AUTOWONDER_NO_SELF_RELOAD = process.env.AUTOWONDER_NO_SELF_RELOAD || '1'
+
+import { apply as applyMain } from '../index.js'
+import { ROW_SUBS, mainRowSubs, handle } from '../lib/routes.js'
+import { mountRowRoutes } from '../lib/row-mount.js'
+import * as projectsRow from '../rows/projects.js'
+import * as modesRow from '../rows/modes.js'
+import * as backlogRow from '../rows/backlog.js'
+import * as settingsRow from '../rows/settings.js'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+/* ───────────── 1. patch 行矩阵（开关真源） ───────────── */
+
+const PATCH_ROWS = [
+  ['autowonder', '@local/dsh-autowonder'],
+  ['autowonder-projects', '@local/dsh-autowonder/projects'],
+  ['autowonder-modes', '@local/dsh-autowonder/modes'],
+  ['autowonder-backlog', '@local/dsh-autowonder/backlog'],
+  ['autowonder-settings', '@local/dsh-autowonder/settings'],
+]
+
+function parsePatchRows() {
+  const lines = readFileSync(join(ROOT, 'cordis.patch.yml'), 'utf8').split('\n')
+  const rows = []
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^\s+- id: (\S+)\s*$/)
+    if (!m) continue
+    const name = (lines[i + 1] || '').match(/^\s+name: '([^']+)'\s*$/)
+    // 行级 disabled：本条目块内（到下一个 - id 或文件尾）出现的裸 `disabled:` 键。
+    let j = i + 1
+    let disabled = false
+    while (j < lines.length && !/^\s+- id:/.test(lines[j])) {
+      if (/^\s+disabled:/.test(lines[j])) disabled = true
+      j++
+    }
+    rows.push({ id: m[1], name: name?.[1], disabled })
+  }
+  return rows
+}
+
+test('patch declares exactly the five D1 rows in order, all default-on (no disabled field)', () => {
+  const rows = parsePatchRows()
+  assert.deepEqual(rows.map((r) => r.id), PATCH_ROWS.map(([id]) => id), 'row id 序列 = D1 组件矩阵')
+  assert.deepEqual(rows.map((r) => r.name), PATCH_ROWS.map(([, name]) => name), '每行 name = 包子路径导出（ppt-studio 模型）')
+  assert.ok(rows.every((r) => !r.disabled), '五行全部默认开；主行不带 disabled（结构必开）')
+})
+
+test('every row name resolves through package.json exports to an existing entry file', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+  assert.equal(pkg.version, '3.6.0', '结构变化按 minor 升级')
+  for (const [, name] of PATCH_ROWS.slice(1)) {
+    const sub = '.' + name.slice('@local/dsh-autowonder'.length) // './projects'
+    const entry = pkg.exports[sub]
+    assert.ok(entry, `exports['${sub}'] 存在（行 name 可解析）`)
+    assert.ok(existsSync(join(ROOT, entry)), `导出文件存在：${entry}`)
+  }
+  assert.equal(pkg.exports['.'], './index.js', '主行仍指向包根入口')
+})
+
+/* ───────────── 2. 路由域划分（无假开关） ───────────── */
+
+test('main row allow-list excludes every optional-row domain', () => {
+  const main = mainRowSubs()
+  for (const [row, subs] of Object.entries(ROW_SUBS)) {
+    for (const sub of subs) {
+      assert.ok(!main.has(sub), `主行不得兜底可选行路由：${row} 域的 ${sub}（关行后必须 404）`)
+    }
+  }
+  assert.ok(main.has('/rows'), '行状态路由 /rows 归主行（主行必开 → 客户端总能探测行矩阵）')
+})
+
+test('optional-row domains cover every subpath the board client consumes', () => {
+  // client.js 的全部 /autowonder/<sub> 消费点（grep 口径）：漏一条 = 关对应行后主行 404 而页签仍在调它。
+  const client = readFileSync(join(ROOT, 'client.js'), 'utf8')
+  const subs = new Set([...client.matchAll(/\/autowonder\/([a-z-]+)/g)].map((m) => `/${m[1]}`))
+  const served = new Set([...mainRowSubs(), ...Object.values(ROW_SUBS).flatMap((s) => [...s])])
+  const unserved = [...subs].filter((s) => !served.has(s))
+  assert.deepEqual(unserved, [], `client 消费的子路径必须全部落进某个行域：缺 ${unserved.join(', ')}`)
+})
+
+test('handle honours the allow guard: optional-row subpaths 404 on the main row, pass on their own row', async () => {
+  const deps = { rowsState: () => ({ available: true, rows: [] }) }
+  // 主行视角：/projects 是 autowonder-projects 域 → 404（不兜底）；/rows 放行。
+  const blocked = await handle({ method: 'GET', path: '/projects', query: new URLSearchParams() }, deps, { allow: mainRowSubs() })
+  assert.equal(blocked.code, 404)
+  const rowsOut = await handle({ method: 'GET', path: '/rows', query: new URLSearchParams() }, deps, { allow: mainRowSubs() })
+  assert.equal(rowsOut.code, 200)
+  assert.equal(rowsOut.body.available, true)
+  // 自行视角：/backlog/open 属 backlog 域 → 通过守卫（后续 handler 语义由既有 routes 测试覆盖）。
+  const open = await handle({ method: 'POST', path: '/backlog/open', query: new URLSearchParams(), body: {} }, {}, { allow: ROW_SUBS.backlog })
+  assert.notEqual(open.code, 404, '域内路径不得被 allow 守卫拦截')
+  // 不传 opts = 全量（既有 290 测试的行为，锁住防回归）。
+  const legacy = await handle({ method: 'GET', path: '/projects', query: new URLSearchParams() }, {})
+  assert.notEqual(legacy.code, 404, '无 allow 时保持全量路由（兼容口径）')
+})
+
+/* ───────────── 3. 行入口挂载形状 ───────────── */
+
+function makeStubCtx() {
+  const calls = { web: [], effects: [], disposed: [] }
+  const ctx = {
+    logger: { info() {}, warn() {}, error() {} },
+    get() { return undefined },
+    emit() {},
+    on() { return () => {} },
+    effect(fn, name) { calls.effects.push({ fn, name }) },
+    webServer: {
+      register(spec) {
+        calls.web.push(spec)
+        const i = calls.web.length - 1
+        calls.disposed[i] = 0
+        return () => { calls.disposed[i] += 1 }
+      },
+    },
+  }
+  return { ctx, calls }
+}
+
+const ROW_SPECS = [
+  [projectsRow, 'autowonder-projects', ['/autowonder/projects', '/autowonder/preview', '/autowonder/workspace']],
+  [modesRow, 'autowonder-modes', ['/autowonder/modes']],
+  [backlogRow, 'autowonder-backlog', ['/autowonder/backlog']],
+  [settingsRow, 'autowonder-settings', ['/autowonder/concurrency']],
+]
+
+test('each optional row registers its prefixes via ctx.effect with the live prefix kind', () => {
+  for (const [row, label, prefixes] of ROW_SPECS) {
+    assert.equal(typeof row.apply, 'function', `${label}: apply 导出`)
+    assert.deepEqual(row.inject, ['webServer'], `${label}: inject webServer`)
+    const { ctx, calls } = makeStubCtx()
+    row.apply(ctx, {})
+    assert.equal(calls.web.length, 0, `${label}: 无 ctx.effect 之外的直接注册（0044 契约）`)
+    for (const effect of calls.effects) {
+      assert.ok(effect.name.startsWith(label), `${label}: effect 归属本行（${effect.name}）`)
+      effect.fn()
+    }
+    const paths = calls.web.map((s) => s.path).sort()
+    assert.deepEqual(paths, [...prefixes].sort(), `${label}: prefix 集合正确`)
+    assert.ok(calls.web.every((s) => s.kind === 'prefix' && s.auth === 'required'), `${label}: prefix+auth required`)
+  }
+})
+
+test('modes row owns the MODE_CHANGED bridge emit side; other rows do not touch it', () => {
+  const { ctx, calls } = makeStubCtx()
+  modesRow.apply(ctx, {})
+  assert.ok(calls.effects.some((e) => /mode change bus/i.test(e.name)), '桥 emit 侧在 modes 行（D5：关 modes row ⇒ 无事件）')
+  for (const [row] of ROW_SPECS.filter(([r]) => r !== modesRow)) {
+    const c = makeStubCtx()
+    row.apply(c.ctx, {})
+    assert.ok(!c.calls.effects.some((e) => /mode change bus/i.test(e.name)), '非 modes 行不挂桥')
+  }
+})
+
+test('row-mount remaps prefixed requests onto the global subpath namespace', async () => {
+  // 用 settings 行做端到端：/autowonder/concurrency → handle sub=/concurrency（域内放行，
+  // 空平台仍 200（估算=常驻 1，WI-2026-0036 口径）。
+  const { ctx, calls } = makeStubCtx()
+  settingsRow.apply(ctx, {})
+  const effect = calls.effects.find((e) => /concurrency-routes/.test(e.name))
+  effect.fn()
+  const spec = calls.web[0]
+  const req = { method: 'GET', url: '/autowonder/concurrency' }
+  const res = { statusCode: 0, headers: {}, body: '', setHeader(k, v) { this.headers[k] = v }, end(s) { this.body = s } }
+  const peer = { principal: { kind: 'owner' } }
+  // ctx.get 全部 undefined → deps.listWorkspaces()=[] → 空平台 200。
+  await spec.handler(req, res, peer)
+  assert.equal(res.statusCode, 200, '空平台仍 200（WI-2026-0036 口径）')
+  const out = JSON.parse(res.body)
+  assert.equal(out.budget, 5, '并发度估算归 settings 行（D1），口径不变')
+  assert.equal(res.headers['content-type'], 'application/json; charset=utf-8')
+  // 非 owner 拒绝：与主行同款 403。
+  const res403 = { statusCode: 0, headers: {}, body: '', setHeader() {}, end() { this.statusCode = 403 } }
+  await spec.handler(req, res403, { principal: { kind: 'other' } })
+  assert.equal(res403.statusCode, 403)
+})

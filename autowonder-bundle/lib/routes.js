@@ -21,6 +21,26 @@ import { loadModes, saveMode, deleteMode, validateMode } from './mode-store.js'
 
 const BAD = (msg) => ({ code: 400, body: { error: msg } })
 
+/* ───────────────────────── WI-2026-0065 (ADR-0004 D1): row domains ───────────────────────── */
+
+/**
+ * 路由子路径 → 所属 row 的域划分（一 bundle 多 row 的挂载真源）。
+ * - 主行挂载传 `allow: mainRowSubs()`，可选行域不进主行 handler——关掉可选行后请求落回主行
+ *   前缀（最长前缀匹配回退）时得到 404，不形成假开关；
+ * - 可选行挂载传 `allow: ROW_SUBS.<row>`，各自只处理自己域内的子路径；
+ * - `handle(request, deps)` 不传 opts 时行为与拆分前逐字节一致（全量路由，既有测试零改动）。
+ */
+export const ROW_SUBS = {
+  projects: new Set(['/projects', '/preview', '/workspace']),
+  modes: new Set(['/modes']),
+  backlog: new Set(['/backlog', '/backlog/open']),
+  settings: new Set(['/concurrency']),
+}
+
+/** 主行（工单核心）的路由域：/rows 行状态 + 工单/看板/经验/规范缺口 + SSE /events（宿主层特判，域表收全）。 */
+const MAIN_SUBS = new Set(['/rows', '/events', '/assumption', '/ticket', '/board-all', '/lessons', '/board', '/rule-gaps'])
+export const mainRowSubs = () => MAIN_SUBS
+
 /** Default deps bound to the real store; tests pass their own. */
 export function defaultDeps(ctx) {
   return {
@@ -62,6 +82,22 @@ export function defaultDeps(ctx) {
         }
       }
       return [...byPath.values()]
+    },
+    // WI-2026-0065 — row 状态快照（GET /rows）：读 Cordis Loader 的当前行树，只披露 autowonder
+    // 域的行。loader 服务由宿主根作用域 provide（cordis-plugin-loader），ctx.get 沿树向上解析，
+    // 机会式读取（不进 inject：loader 未就绪时挂载会被 Intercept.await 拖住）。看板页据此过滤
+    // 可选行页签（AC3：关行 → 页签消失，开行恢复）。
+    rowsState: () => {
+      const loader = ctx?.get?.('loader')
+      if (!loader || typeof loader.entries !== 'function') return { available: false, rows: [] }
+      const rows = []
+      for (const entry of loader.entries()) {
+        const id = entry?.options?.id
+        if (typeof id !== 'string' || !(id === 'autowonder' || id.startsWith('autowonder-'))) continue
+        if (entry.options.group) continue
+        rows.push({ id, name: entry.options.name, enabled: !entry.disabled })
+      }
+      return { available: true, rows }
     },
   }
 }
@@ -420,11 +456,23 @@ async function backlogOpen(ws, id, deps) {
 /**
  * @param {{method:string, path:string, query:URLSearchParams, body?:any}} request
  * @param {ReturnType<typeof defaultDeps>} deps
+ * @param {{allow?: Set<string>, rows?: () => any}} [opts] — allow: 本挂载点的路由域（不传 =
+ *   全量，兼容既有测试与直调）；rows: rowsState 注入点（缺省用 deps.rowsState）。
  * @returns {Promise<{code:number, body:any}>}
  */
-export async function handle(request, deps) {
+export async function handle(request, deps, opts = {}) {
   const { method, path: sub, query, body } = request
   const r = (code, body) => ({ code, body: lossless(body) })
+
+  // WI-2026-0065 — 行域守卫：本挂载点只处理自己域内的子路径。放在最前，域外一律 404
+  //（与原尾部 not found 同形），既不泄漏其他行的路由，也不给关掉的行留兜底实现。
+  const allow = opts.allow
+  if (allow && !allow.has(sub)) return { code: 404, body: { error: 'not found' } }
+
+  if (method === 'GET' && sub === '/rows') {
+    const read = opts.rows || deps.rowsState
+    return r(200, typeof read === 'function' ? await read() : { available: false, rows: [] })
+  }
 
   if (method === 'POST' && sub === '/assumption') {
     const b = body || {}

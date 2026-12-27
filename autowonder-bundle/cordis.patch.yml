@@ -1,4 +1,25 @@
+# AutoWonder「一 bundle 多 row」（ADR-0004 D1 / WI-2026-0065）。
+# 本文件是行集合的唯一真源（wallpaper-engine 语义 A）：每条 insert 条目 = 插件管理页的一行，
+# 开关载体一律 row（插件管理页原生开关 + profile HMR），不做运行时 config 开关。
+# 关一行只移除它自己的路由与注册面——各行注册自己的子前缀，webServer 按最长前缀优先匹配；
+# 关行后请求落回主行前缀，主行的路由域不含可选行域 → 404，不形成「看起来关了其实还在」的假开关。
+#   · autowonder（主行）：工单核心——6 工具、看板路由+SSE、行状态路由。结构必开（不拆行即不可关）：
+#     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
+#   · autowonder-projects / -modes / -backlog / -settings：可选 insert 行，默认开。
+#     各行 name 指向本包子路径导出（ppt-studio 单包多行先例），宿主按行独立加载/卸载。
 - insert:
     - id: autowonder
       name: '@local/dsh-autowonder'
+    # 项目配置：project-store 面板路由（/projects · /preview · /workspace）
+    - id: autowonder-projects
+      name: '@local/dsh-autowonder/projects'
+    # 模式管理 + 桥 emit 侧（MODE_CHANGED；关则桥静默，digital-humans 恢复扫描兜底——ADR-0004 D5）
+    - id: autowonder-modes
+      name: '@local/dsh-autowonder/modes'
+    # 待办池 + 值守联动（/backlog CRUD · /backlog/open 立即开票）
+    - id: autowonder-backlog
+      name: '@local/dsh-autowonder/backlog'
+    # 配置页 + 并发度估算（/concurrency；配置页功能按工单不做清单另票实现，本票只拆 row）
+    - id: autowonder-settings
+      name: '@local/dsh-autowonder/settings'
 # self-reload 2026-12-26T03:42:21.357Z

@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-autowonder",
-  "version": "3.5.1",
+  "version": "3.6.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,12 +8,17 @@
   },
   "exports": {
     ".": "./index.js",
+    "./projects": "./rows/projects.js",
+    "./modes": "./rows/modes.js",
+    "./backlog": "./rows/backlog.js",
+    "./settings": "./rows/settings.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
+    "rows",
     "lib",
     "client.js",
     "cordis.patch.yml",

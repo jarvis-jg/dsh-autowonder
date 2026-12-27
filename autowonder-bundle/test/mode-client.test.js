@@ -39,8 +39,10 @@ test('DICT_ZH / DICT_EN 逐键齐全：22 个 mode 相关键双语都在（desig
 
 test('ModesPanel 存在且 BoardPage 按页签分发（tab === modes → ModesPanel）', () => {
   assert.match(src, /function ModesPanel\(/, 'ModesPanel 组件')
-  assert.match(src, /tab === 'modes' \? h\(ModesPanel/, 'body 分发：modes 页签挂 ModesPanel')
-  assert.match(src, /'aria-selected': tab === 'modes'/, '页签按钮含 modes（第四页签：tickets/projects/modes/lessons）')
+  // WI-2026-0065（AC3）：页签渲染与分发改用 activeTab——按 GET /rows 的行状态过滤后回退。
+  assert.match(src, /activeTab === 'modes' \? h\(ModesPanel/, 'body 分发：modes 页签挂 ModesPanel')
+  assert.match(src, /'aria-selected': activeTab === 'modes'/, '页签按钮含 modes（第四页签：tickets/projects/modes/lessons）')
+  assert.match(src, /tabOk\.modes \? h\('button'/, 'modes 页签条件渲染（行关 → 页签消失）')
   assert.match(src, /tr\('tab\.modes'\)/, '页签按钮用 DICT 文案')
 })
 
