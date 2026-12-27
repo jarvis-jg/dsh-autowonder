@@ -11,7 +11,7 @@
 import { readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { withLock, atomicWrite, nowLocal, loadSquads } from './ticket-store.js'
+import { withLock, atomicWrite, nowLocal, loadSquads, SIZE_BASES } from './ticket-store.js'
 
 export const MODE_ID_RE = /^[a-z][a-z0-9-]{0,31}$/
 export const BUILTIN_MODE_ID = 'it'
@@ -116,6 +116,14 @@ export async function validateMode(ws, input, deps = {}) {
     roleBindings[String(k).trim()] = bareId(v)
   }
   const squads = (Array.isArray(src.squads) ? src.squads : []).map((s) => String(s).trim()).filter(Boolean)
+
+  // WI-2026-0051 — carrier.sizeBasis（规模口径：bytes | lines）保存时硬校验，与 initTicket 的
+  // ERR_BAD_SIZE_BASIS 同码；缺省/空串不写键（向后兼容，既有 modes.json 逐字节不变）。
+  if (src.carrier && typeof src.carrier === 'object' && !Array.isArray(src.carrier)
+    && src.carrier.sizeBasis != null && String(src.carrier.sizeBasis).trim() !== ''
+    && !SIZE_BASES.includes(src.carrier.sizeBasis)) {
+    throw new Error(`ERR_BAD_SIZE_BASIS: carrier.sizeBasis 不合法：${src.carrier.sizeBasis}（可用：${SIZE_BASES.join(' / ')}）`)
+  }
 
   const warnings = []
   // DEC-3 — squads 侧引用必须真实存在（modes.json 是 mode→squads 白名单的唯一权威）
