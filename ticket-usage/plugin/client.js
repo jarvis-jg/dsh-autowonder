@@ -118,13 +118,6 @@ window.__ModuleLoader__.load({
   border: 1px solid var(--dsw-alias-state-error-primary); color: var(--dsw-alias-state-error-primary);
   background: var(--dsw-alias-bg-module-platform);
 }
-.tu-banner--budget {
-  /* WI-2026-0047: over-budget warning — token styles follow the 0045 aw-warn
-     precedent (state-warn-primary + color-mix), class names stay tu-*. */
-  border-color: var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-state-warn-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
-  font-weight: 600;
-}
 .tu-foot {
   font-size: 12px; color: var(--dsw-alias-label-secondary); margin-top: 8px;
   display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between;
@@ -187,27 +180,6 @@ window.__ModuleLoader__.load({
     function sortTicketRows(list, sortKey) {
       const src = Array.isArray(list) ? list : []
       return [...src].sort((x, y) => compareTicketUsage(x, y, sortKey))
-    }
-
-    /* ───────── WI-2026-0047 — budget banner copy (inline, drift-checked) ─────────
-     * Same V-f pattern as the sort copy: lib/budget.js budgetBanner is the
-     * single source of truth; this browser copy must stay in sync
-     * (test/budget-banner.test.js asserts identical behaviour). */
-    function budgetBanner(view) {
-      const ratio = Number(view && view.ratio)
-      if (!Number.isFinite(ratio) || ratio < 1) return null
-      const usedToday = Number(view.usedToday) || 0
-      const budget = Number(view.budget) || 0
-      const pct = budget > 0 ? Math.round(ratio * 100) : '∞'
-      const fmt = (n) => Number(n).toLocaleString('en-US')
-      return {
-        exceeded: true,
-        ratio,
-        usedToday,
-        budget,
-        pct,
-        message: `⚠️ 日预算已超：今日累计 ${fmt(usedToday)} tokens，达阈值 ${fmt(budget)} 的 ${pct}%。已触发熔断（budgetExceeded）——调度员停止开新工单，在途工单照常。`,
-      }
     }
 
     async function apiGet(path) {
@@ -304,8 +276,6 @@ window.__ModuleLoader__.load({
       const todayRow = (data?.days || []).find((d) => d.date === todayKey)
       const totalTicketTokens = (s.ticketInputTokens || 0) + (s.ticketOutputTokens || 0)
       const ticketCount = (data?.tickets || []).filter((t) => t.runs.length > 0).length
-      const budgetAlert = budgetBanner(data?.budget) // WI-2026-0047: null inside budget → no banner
-
       return h('div', { className: 'tu-page' },
         h('style', null, STYLES),
         h('div', { className: 'tu-container' },
@@ -318,8 +288,6 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'tu-btn', onClick: () => load(true) }, '刷新'))),
 
           error && h('div', { className: 'tu-banner' }, `刷新失败：${error}`),
-
-          budgetAlert && h('div', { className: 'tu-banner tu-banner--budget' }, budgetAlert.message),
 
           h('div', { className: 'tu-kpis' },
             h('div', { className: 'tu-kpi' },
@@ -465,9 +433,8 @@ window.__ModuleLoader__.load({
         }, TicketUsageFootCard))
       },
       // Test surface for node --test (no React runtime needed): the inline copies of
-      // lib/sort.js primitives (sort.test.js) and lib/budget.js budgetBanner
-      // (budget-banner.test.js), drift-checked against the lib originals.
-      __pure: { SORT_KEYS, DEFAULT_SORT_KEY, normalizeSortKey, usageTotal, compareTicketUsage, sortTicketRows, budgetBanner },
+      // lib/sort.js primitives (sort.test.js), drift-checked against the lib originals.
+      __pure: { SORT_KEYS, DEFAULT_SORT_KEY, normalizeSortKey, usageTotal, compareTicketUsage, sortTicketRows },
     }
   },
 })
