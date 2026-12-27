@@ -10,14 +10,9 @@ window.__ModuleLoader__.load({
     const DISPATCHER_PRESET = 'dh-aw-dispatcher'
     const SQUADS = ['solo', 'quickfix', 'dev-review', 'standard', 'fullchain']
     const SIZES = ['S', 'M', 'L']
-    const STEP_PROGRESS = {
-      solo: ['implement', 'testing', 'releasing'],
-      quickfix: ['implement', 'testing', 'releasing'],
-      'dev-review': ['implement', 'reviewing', 'testing', 'releasing'],
-      standard: ['design+plan', 'implement', 'reviewing', 'testing', 'releasing'],
-      fullchain: ['clarifying', 'design+plan', 'implement', 'reviewing', 'testing', 'releasing'],
-    }
-    const STEP_OF_STATUS = { implementing: 'implement', planning: 'design+plan', clarifying: 'clarifying' }
+    // WI-2026-0071: lane-card status badge tint classes (prototype board.html STATUS_CLS;
+    // pre-work statuses keep their real status text on a neutral badge — design.md DR-1).
+    const STATUS_CLS = { intake: 'st-muted', clarifying: 'st-muted', planning: 'st-muted', implementing: 'st-active', reviewing: 'st-active', testing: 'st-active', releasing: 'st-active', blocked: 'st-blocked', done: 'st-done', cancelled: 'st-muted' }
 
     const DICT_ZH = {
       'nav.title': '工单看板', 'tab.tickets': '工单', 'tab.lessons': '经验',
@@ -189,12 +184,16 @@ window.__ModuleLoader__.load({
 /* WI-2026-0058: deterministic two-row header skeleton. Row 1 (.aw-header) is nowrap so the
    tab strip stays on the title row at any sane width; row 2 (.aw-header-row) holds badges +
    current-tab controls and may wrap internally without ever moving the tab strip. */
-.aw-header{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:14px;min-width:0}
-.aw-header-title{flex:1 1 auto;min-width:0}
+.aw-header{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:14px;min-width:0;min-height:44px}
+/* contract §1: title block = page title (18px/600) + subtitle (13px) on one baseline row;
+   narrow widths shrink the subtitle first (flex-shrink:2), then ellipsis the title. */
+.aw-header-title{display:flex;flex-wrap:nowrap;align-items:baseline;gap:10px;flex:0 1 auto;min-width:0}
 .aw-header-title .aw-title,.aw-header-title .aw-sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aw-header-title .aw-title{min-width:0}
+.aw-header-title .aw-sub{flex-shrink:2;min-width:0}
 .aw-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px}
 .aw-toolbar .aw-title-sm{font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary);margin-right:4px}
-.aw-title{font-size:21px;font-weight:600;line-height:1.3;margin:0 0 4px}
+.aw-title{font-size:18px;font-weight:600;line-height:1.3;margin:0}
 .aw-sub{color:var(--dsw-alias-label-secondary);margin:0;font-size:13px;line-height:1.5}
 .aw-header-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;margin-bottom:16px}
 .aw-header-left{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
@@ -203,45 +202,35 @@ window.__ModuleLoader__.load({
 .aw-btn:hover{background:var(--dsw-alias-bg-layer-2)}
 .aw-btn:disabled{opacity:.55;cursor:default}
 .aw-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
-.aw-btn.primary{background:var(--dsw-alias-state-business-primary);color:#fff;border-color:transparent}
-.aw-btn.primary:hover{filter:brightness(1.08)}
+.aw-btn.primary{background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-bg-base);border-color:transparent}
+.aw-btn.primary:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 86%,var(--dsw-alias-bg-base))}
 .aw-btn.danger{color:var(--dsw-alias-state-error-primary)}
 .aw-btn.sm{height:26px;padding:0 8px;font-size:12px}
-.aw-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
-.aw-kpi{padding:13px 16px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1)}
-.aw-kpi-label{font-size:12px;color:var(--dsw-alias-label-secondary);margin-bottom:6px}
-.aw-kpi-value{font-size:24px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
-.aw-kpi-sub{font-size:12px;color:var(--dsw-alias-label-secondary);margin-top:3px}
+/* AC-4: compressed KPI row — ≥1280 one row ≤96px total, <1280 turns 2×2 (breakpoint below). */
+.aw-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.aw-kpi{padding:9px 14px 10px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);min-width:0}
+.aw-kpi-label{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aw-kpi-value{font-size:24px;font-weight:600;line-height:1.2;margin-top:3px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aw-kpi-sub{font-size:12px;color:var(--dsw-alias-label-tertiary);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aw-kpi-sub.over{color:var(--dsw-alias-state-error-primary)}
 .aw-tabs{display:inline-flex;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;overflow:hidden;background:var(--dsw-alias-bg-layer-1);flex:none}
 .aw-tab{border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:6px 14px;font-size:13px;cursor:pointer}
 .aw-tab.on{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:600}
 .aw-check{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none}
-.aw-select{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-radius:8px;padding:4px 8px;font-size:12px}
+.aw-select{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-radius:8px;height:30px;padding:0 8px;font-size:12px;cursor:pointer}
 .aw-group{margin:16px 0 8px;font-size:12px;color:var(--dsw-alias-label-secondary);display:flex;align-items:center;gap:8px}
 .aw-group code{font-size:11px;background:var(--dsw-alias-bg-layer-2);padding:2px 7px;border-radius:5px;color:var(--dsw-alias-label-secondary)}
 .aw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px}
 .aw-card{border:1px solid var(--dsw-alias-border-l2);border-radius:12px;padding:12px 14px;background:var(--dsw-alias-bg-layer-1);cursor:pointer;display:flex;flex-direction:column;gap:8px;transition:border-color .15s, box-shadow .15s}
 .aw-card:hover,.aw-card:focus{border-color:var(--dsw-alias-state-business-primary);outline:none}
-.aw-card.is-blocked{border-color:var(--dsw-alias-state-error-primary)}
-.aw-card.is-done{opacity:.72}
-.aw-card.is-selected{box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary)}
-.aw-card.is-stale{border-color:var(--dsw-alias-state-warn-primary);background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 6%, var(--dsw-alias-bg-layer-1))}
-.aw-tag.stale{background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent);color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, transparent)}
-.aw-card.is-act-stale{border-color:var(--dsw-alias-state-idle-primary)}
-.aw-tag.act-stale{background:color-mix(in srgb, var(--dsw-alias-state-idle-primary) 14%, transparent);color:var(--dsw-alias-state-idle-primary);border-color:color-mix(in srgb, var(--dsw-alias-state-idle-primary) 40%, transparent)}
 .aw-card-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .aw-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .aw-title-line{font-weight:600;font-size:13px;line-height:1.35;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .aw-tags{display:flex;flex-wrap:wrap;gap:4px}
 .aw-tag{font-size:10.5px;padding:1px 7px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2)}
-.aw-tag.block{background:color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent);color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent)}
-.aw-progress{height:5px;border-radius:3px;background:var(--dsw-alias-bg-layer-2);overflow:hidden;display:flex}
-.aw-progress i{display:block;height:100%;background:var(--dsw-alias-state-business-primary)}
-.aw-progress i.b{background:var(--dsw-alias-state-error-primary)}
-.aw-meta{display:flex;justify-content:space-between;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .aw-pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}
 .aw-pill i{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}
-.aw-pill.running i{background:var(--dsw-alias-state-business-primary)}.aw-pill.blocked i{background:var(--dsw-alias-state-error-primary)}.aw-pill.done i{background:var(--dsw-alias-state-success-primary)}
+.aw-pill.running i{background:var(--dsw-alias-state-business-primary)}
 .aw-badge{position:fixed;right:0;top:0;bottom:0;width:min(760px,94vw);background:var(--dsw-alias-bg-layer-1);border-left:1px solid var(--dsw-alias-border-l2);box-shadow:-8px 0 32px color-mix(in srgb, var(--dsw-alias-state-idle-primary) 22%, transparent);z-index:50;display:flex;flex-direction:column}
 .aw-backdrop{position:fixed;inset:0;background:color-mix(in srgb, var(--dsw-alias-label-primary) 26%, transparent);z-index:49}
 .aw-badge-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--dsw-alias-border-l1);gap:10px}
@@ -274,7 +263,7 @@ window.__ModuleLoader__.load({
 /* projects/modes/lessons/backlog panels reuse these shared classes */
 .aw-sec{border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
 .aw-sec .aw-group{margin:0;padding:10px 14px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}
-.aw-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);padding:8px 14px;border-radius:8px;font-size:12px;z-index:60;box-shadow:0 4px 16px rgba(0,0,0,.24)}
+.aw-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);padding:8px 14px;border-radius:8px;font-size:12px;z-index:60;box-shadow:0 4px 16px color-mix(in srgb, var(--dsw-alias-state-idle-primary) 24%, transparent)}
 .aw-modal{position:fixed;inset:0;background:color-mix(in srgb, var(--dsw-alias-label-primary) 26%, transparent);z-index:55;display:flex;align-items:center;justify-content:center;padding:20px}
 .aw-modal-box{width:min(640px,100%);max-height:90vh;overflow:auto;background:var(--dsw-alias-bg-layer-1);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;gap:12px;border:1px solid var(--dsw-alias-border-l1)}
 .aw-modal-box h3{margin:0;font-size:15px}
@@ -286,7 +275,88 @@ window.__ModuleLoader__.load({
 .aw-gapbadge{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, transparent);background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);color:var(--dsw-alias-state-warn-primary);font-weight:600}
 .aw-conbadge{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-weight:600}
 .aw-conbadge.over{border-color:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, transparent);background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);color:var(--dsw-alias-state-warn-primary)}
-@media (max-width: 860px){.aw-page{padding:calc(16px + var(--dsh-frame-top-clearance, 0px)) 16px 32px}.aw-badge{width:100vw}}
+/* WI-2026-0071 (0062-A): kanban swimlanes (AC-2) + right-hand fold (46px vertical on desktop,
+   default collapsed) — done/cancelled are NOT a seventh lane. Derived colors are color-mix only. */
+.aw-lanes{display:flex;gap:10px;align-items:stretch}
+.aw-lane{flex:1 1 0;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);display:flex;flex-direction:column;overflow:hidden}
+.aw-lane-head{display:flex;align-items:center;gap:7px;padding:9px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);min-height:38px;flex:none}
+.aw-lane-dot{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-idle-primary);flex:none}
+.aw-lane-dot.brand{background:var(--dsw-alias-state-business-primary)}
+.aw-lane-dot.err{background:var(--dsw-alias-state-error-primary)}
+.aw-lane-name{font-size:13px;font-weight:600;white-space:nowrap}
+.aw-lane-count{font-size:12px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:999px;padding:0 8px;line-height:20px;flex:none}
+.aw-lane-fold{margin-left:auto;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;font-size:12px;line-height:1;padding:4px;border-radius:6px;flex:none}
+.aw-lane-fold:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}
+.aw-lane-fold:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.aw-lane-body{padding:8px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:520px;min-height:76px}
+.aw-lane-empty{font-size:12px;color:var(--dsw-alias-label-caption);text-align:center;padding:14px 0}
+.aw-lane-card{border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 40%,var(--dsw-alias-bg-layer-1));padding:9px 11px;display:flex;flex-direction:column;gap:6px;cursor:pointer;min-width:0}
+.aw-lane-card:hover{border-color:var(--dsw-alias-state-business-primary);outline:none}
+.aw-lane-card:focus-visible{border-color:var(--dsw-alias-state-business-primary);outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.aw-lane-card.is-blocked{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 55%,transparent)}
+.aw-lane-card.is-done{opacity:.78}
+.aw-lane-card.is-selected{box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary)}
+.aw-lane-card-top{display:flex;align-items:center;gap:8px}
+.aw-lane-card-top .aw-stbadge{margin-left:auto}
+.aw-lane-card-title{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aw-lane-card-badges{display:flex;gap:4px;flex-wrap:wrap;min-height:20px;align-items:flex-start}
+.aw-lane-card-usage{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--dsw-alias-label-tertiary)}
+.aw-lane-card-usage .u-left{display:flex;gap:6px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aw-stbadge{font-size:12px;line-height:18px;padding:0 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);background:transparent;white-space:nowrap}
+.aw-stbadge.st-active{color:var(--dsw-alias-state-business-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 40%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent)}
+.aw-stbadge.st-blocked{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent)}
+.aw-stbadge.st-done{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 40%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 10%,transparent)}
+.aw-stbadge.st-muted{color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2)}
+.aw-fold{flex:none;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.aw-fold-head{display:flex;align-items:center;gap:8px;width:100%;padding:9px 12px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;font-weight:600;cursor:pointer;justify-content:flex-start;text-align:left;white-space:nowrap}
+.aw-fold-head:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+.aw-fold-arrow{display:inline-block;transition:transform .15s}
+.aw-fold.open .aw-fold-arrow{transform:rotate(90deg)}
+.aw-fold-body{display:none;padding:8px;gap:6px;flex-direction:column;overflow-y:auto;max-height:520px}
+.aw-fold.open .aw-fold-body{display:flex}
+.aw-fold-group-title{font-size:12px;color:var(--dsw-alias-label-tertiary);margin:4px 2px 2px}
+/* AC-10 state styles (loading skeleton / empty / error+retry / quiet degrade badge — wired in T-A6). */
+.aw-skl{border-radius:12px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);animation:aw-pulse 1.2s ease-in-out infinite}
+.aw-skl.kpi{height:64px}
+.aw-skl.short{height:52px}
+.aw-skl-lane{flex:1 1 0;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:8px;background:var(--dsw-alias-bg-layer-1)}
+.aw-skl-head{height:24px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);animation:aw-pulse 1.2s ease-in-out infinite}
+@keyframes aw-pulse{0%,100%{opacity:.5}50%{opacity:.95}}
+.aw-state-empty{text-align:center;padding:56px 20px;color:var(--dsw-alias-label-secondary)}
+.aw-state-empty .ring{width:44px;height:44px;border-radius:50%;border:2px dashed var(--dsw-alias-border-l2);margin:0 auto 14px}
+.aw-state-empty .s{font-size:12px;color:var(--dsw-alias-label-tertiary);line-height:1.7}
+.aw-state-empty .aw-btn{margin-top:16px}
+.aw-state-error{margin-top:16px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 7%,transparent);border-radius:12px;padding:26px 20px;text-align:center}
+.aw-state-error .t{font-size:13px;color:var(--dsw-alias-label-primary)}
+.aw-state-error .s{font-size:12px;color:var(--dsw-alias-label-tertiary);margin-top:6px;word-break:break-all}
+.aw-state-error .aw-btn{margin-top:14px}
+.aw-quietbadge{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}
+.aw-quietbadge i{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}
+/* AC-11: three breakpoints unified at 1280/767 (board's legacy 860 retired; contract §3). */
+@media (min-width:1280px){
+  .aw-fold{flex:0 0 46px}
+  .aw-fold.open{flex:1 1 0}
+  .aw-fold:not(.open) .aw-fold-head{writing-mode:vertical-rl;justify-content:flex-start;gap:10px;padding:12px 0;height:100%}
+  .aw-fold:not(.open) .aw-fold-arrow{display:none}
+  .aw-lane.is-collapsed{flex:0 0 46px}
+  .aw-lane.is-collapsed .aw-lane-head{writing-mode:vertical-rl;height:100%;border-bottom:0;padding:12px 0;gap:10px}
+  .aw-lane.is-collapsed .aw-lane-fold{margin-top:auto;margin-left:0}
+  .aw-lane.is-collapsed .aw-lane-body{display:none}
+}
+@media (max-width:1279px){
+  .aw-lanes{display:grid;grid-template-columns:repeat(3,1fr)}
+  .aw-lane-fold{display:none}
+  .aw-fold{grid-column:1/-1}
+  .aw-kpis{grid-template-columns:repeat(2,1fr)}
+  .aw-lane.is-collapsed .aw-lane-body{display:none}
+}
+@media (max-width:767px){
+  .aw-lanes{grid-template-columns:1fr}
+  .aw-kpis{grid-template-columns:repeat(2,1fr)}
+  .aw-tab{padding:6px 9px}
+  .aw-page{padding:calc(16px + var(--dsh-frame-top-clearance, 0px)) 16px 32px}
+  .aw-badge{width:100vw}
+}
 `
 
 
@@ -500,12 +570,6 @@ window.__ModuleLoader__.load({
       flushPara(); flushList(); flushTable()
       return out
     }
-    function progressOf(t) {
-      const seq = STEP_PROGRESS[t.squad] || []
-      if (t.status === 'done') return 100
-      const idx = seq.indexOf(STEP_OF_STATUS[t.status] || t.step)
-      return seq.length ? Math.max(0, Math.round((idx / seq.length) * 100)) : 0
-    }
     function NavIcon({ size }) {
       const s = size || 18
       return h('svg', { width: s, height: s, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
@@ -520,39 +584,32 @@ window.__ModuleLoader__.load({
     const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) })
     const patch = (path, body) => api(path, { method: 'PATCH', body: JSON.stringify(body) }) // WI-2026-0031: backlog 改优先级/标题
 
-    /* ───────── cards ───────── */
-    function TicketCard({ t, tr, usage, selected, onOpen }) {
-      const pct = progressOf(t)
-      const dot = t.status === 'done' ? 'done' : t.status === 'blocked' ? 'blocked' : t.status === 'intake' ? '' : 'running'
-      const cls = 'aw-card' + (t.status === 'blocked' ? ' is-blocked' : '') + (t.status === 'done' ? ' is-done' : '') + (t.stale ? ' is-stale' : '') + (t.activityStale ? ' is-act-stale' : '') + (selected ? ' is-selected' : '')
-      const tags = [h('span', { key: 'sq', className: 'aw-tag' }, tr('squad.' + t.squad) || t.squad)]
-      if (t.size) tags.push(h('span', { key: 'sz', className: 'aw-tag' }, t.size))
-      if (t.project) tags.push(h('span', { key: 'pj', className: 'aw-tag', title: t.project }, t.project))
-      if (t.branch && !String(t.branch).startsWith('wi/')) tags.push(h('span', { key: 'br', className: 'aw-tag' }, t.branch))
-      // WI-2026-0021 V-c — usage badge only when /ticket-usage/summary delivered data for this ticket.
-      if (usage && Number.isFinite(usage.tokens)) tags.push(h('span', { key: 'us', className: 'aw-tag', title: `${tr('card.usage')}: ${usage.tokens.toLocaleString('en-US')} tokens · ${usage.runs} runs` }, `${tr('card.usage')} ${abbrevTokens(usage.tokens)}`))
-      if (t.blockingOpen > 0) tags.push(h('span', { key: 'bl', className: 'aw-tag block' }, `${t.blockingOpen} ${tr('col.blocking')}`))
-      if (t.openItems > t.blockingOpen) tags.push(h('span', { key: 'as', className: 'aw-tag', title: tr('detail.assumptions') }, `A×${t.openItems - t.blockingOpen}`))
-      if (t.stale) tags.push(h('span', { key: 'st', className: 'aw-tag stale', title: `${tr('card.staleHint')}（${t.stepMinutes}/${t.expectedMinutes} min）` }, `${tr('card.stale')} ${t.stepMinutes}m`))
-      // WI-2026-0020: output-stall tag, visually distinct from the amber wall-clock stale tag.
-      if (t.activityStale && t.lastActivity != null) {
-        const ago = Math.max(0, Math.round((Date.now() - t.lastActivity * 1000) / 60000))
-        tags.push(h('span', { key: 'ac', className: 'aw-tag act-stale', title: `${tr('card.activityStaleHint')}（lastActivity=${t.lastActivity}）` }, `${tr('card.activityStale')} ${ago}m`))
-      }
-      const meta = h('div', { className: 'aw-meta' },
-        h('span', { key: 'a' }, `${tr('col.step')}: ${t.step}`),
-        h('span', { key: 'b' }, `${t.assignee ? (tr('role.' + t.assignee) || t.assignee) : ''} · ${fmtMinutes(t.minutes)}${t.stepMinutes != null && !['done', 'intake'].includes(t.status) ? ` (本步 ${t.stepMinutes}m/${t.expectedMinutes ?? '—'})` : ''}`))
-      const blocked = t.blocked_reason ? h('div', { className: 'aw-meta', style: { color: '#e5484d' } }, t.blocked_reason.slice(0, 140)) : null
-      return h('div', { className: cls, onClick: () => onOpen(t), role: 'button', tabIndex: 0, 'aria-pressed': selected,
-        onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(t) } } },
-        h('div', { className: 'aw-card-top' }, h('span', { className: 'aw-id' }, t.id), h('span', { className: 'aw-pill ' + dot }, h('i'), tr('status.' + t.status) || t.status)),
-        h('p', { className: 'aw-title-line', title: t.title }, t.title || '(untitled)'),
-        h('div', { className: 'aw-tags' }, tags),
-        h('div', { className: 'aw-progress', title: `${tr('col.step')}: ${t.step}` }, h('i', { className: t.status === 'blocked' ? 'b' : '', style: { width: pct + '%' } })),
-        meta, blocked)
+    /* ───────── detail drawer ───────── */
+    /* WI-2026-0071: kanban lane card (AC-3 minimal info set): id + title (ellipsis) + size +
+       squad + REAL status badge + usage summary (or quiet placeholder when /ticket-usage/summary
+       is unavailable) + spent time. Card hover title keeps the workspace full path (design.md:
+       lanes aggregate across workspaces, zero info loss). Keyboard: Enter/space opens the drawer. */
+    function LaneCard({ tk, tr, usage, usageAvailable, selected, onOpen }) {
+      return h('div', { className: 'aw-lane-card' + (tk.status === 'blocked' ? ' is-blocked' : '') + (tk.status === 'done' ? ' is-done' : '') + (selected ? ' is-selected' : ''),
+        onClick: () => onOpen(tk), role: 'button', tabIndex: 0, 'aria-pressed': selected, title: `${tk.workspace}/${tk.id}`,
+        onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(tk) } } },
+        h('div', { className: 'aw-lane-card-top' },
+          h('span', { className: 'aw-id' }, tk.id),
+          tk.size ? h('span', { className: 'aw-stbadge' }, tk.size) : null),
+        h('div', { className: 'aw-lane-card-title', title: tk.title }, tk.title || '(untitled)'),
+        h('div', { className: 'aw-lane-card-badges' },
+          h('span', { className: 'aw-tag' }, tr('squad.' + tk.squad) || tk.squad),
+          h('span', { className: 'aw-stbadge ' + (STATUS_CLS[tk.status] || 'st-muted') }, tr('status.' + tk.status) || tk.status)),
+        h('div', { className: 'aw-lane-card-usage' },
+          h('span', { className: 'u-left' },
+            usageAvailable
+              ? (usage && Number.isFinite(usage.tokens)
+                ? h('span', { title: `${usage.tokens.toLocaleString('en-US')} tokens · ${usage.runs} runs` }, `${tr('card.usage')} ${abbrevTokens(usage.tokens)}`)
+                : h('span', null, '—'))
+              : h('span', { className: 'u-ph' }, tr('card.usageUnavailable'))),
+          h('span', null, `${tr('col.time')} ${fmtMinutes(tk.minutes)}`)))
     }
 
-    /* ───────── detail drawer ───────── */
     function AssumptionRow({ r, tr, busy, onDecide }) {
       const [rejecting, setRejecting] = useState(false)
       const [note, setNote] = useState('')
@@ -1152,6 +1209,10 @@ window.__ModuleLoader__.load({
       useEffect(() => { if (usageMap === null && sortDim === 'usage') setSortPref(DEFAULT_SORT_PREF) }, [usageMap, sortDim])
       const [selected, setSelected] = useState(() => { try { return JSON.parse(localStorage.getItem('aw.selected') || 'null') } catch { return null } })
       const [showNew, setShowNew] = useState(false)
+      // WI-2026-0071: per-lane collapse + fold-group toggle. Session-only by design (design.md
+      // §2.1: 折叠不持久化) — defaults are all-expanded lanes with the fold collapsed.
+      const [collapsedLanes, setCollapsedLanes] = useState({})
+      const [foldOpen, setFoldOpen] = useState(false)
       const [tab, setTab] = useState(() => { try { return localStorage.getItem('aw.tab') || 'tickets' } catch { return 'tickets' } })
       useEffect(() => { try { localStorage.setItem('aw.tab', tab) } catch {} }, [tab])
       const [toastMsg, setToastMsg] = useState(null)
@@ -1192,15 +1253,16 @@ window.__ModuleLoader__.load({
       useEffect(() => { if (!toastMsg) return; const id = setTimeout(() => setToastMsg(null), 3200); return () => clearTimeout(id) }, [toastMsg])
 
       const all = useMemo(() => (data?.groups || []).flatMap((g) => g.tickets.map((x) => ({ ...x, workspace: g.workspace }))), [data])
-      // WI-2026-0059: 默认顺序=工单号降序（新票在前）；创建时间维度已撤。V-e 语义不变：
-      // 排序发生在分组内——分组结构与组间顺序不动。
-      const shown = useMemo(() => all.filter((x) => filter === 'all' || x.status === filter), [all, filter])
-      const groups = useMemo(() => {
-        const m = new Map()
-        for (const x of shown) { if (!m.has(x.workspace)) m.set(x.workspace, []); m.get(x.workspace).push(x) }
-        return sortGroupedTicketsDimDir(m, sortDim, sortDir, usageMap)
-      }, [shown, sortDim, sortDir, usageMap])
+      // WI-2026-0071 (0062-A): the main view is the status swimlane board. groupedLanesOf owns
+      // card-level filtering (lane STRUCTURE constant — the old pre-lane empty-state branch that
+      // misused page.filterAll is gone), lane mapping (DR-1: intake+clarifying+planning → pending)
+      // and dim×dir sorting INSIDE each lane (V-e, 0059 semantics unchanged). Lanes aggregate
+      // across workspaces; LaneCard hover title keeps the workspace full path (zero info loss).
+      const lanesView = useMemo(() => groupedLanesOf(all, sortDim, sortDir, usageMap, filter), [all, sortDim, sortDir, usageMap, filter])
       const active = all.filter((x) => !['done', 'cancelled'].includes(x.status)).length
+      const blockedCount = all.filter((x) => x.status === 'blocked').length
+      const doneCount = all.filter((x) => x.status === 'done').length
+      const cancelledCount = all.filter((x) => x.status === 'cancelled').length
       const openInDispatcher = (id) => {
         const uiWorkspace = ctx.get('uiWorkspace')
         if (!uiWorkspace) { toast(t('msg.presetUnavailable')); return }
@@ -1264,10 +1326,36 @@ window.__ModuleLoader__.load({
         : err ? h('div', { className: 'aw-empty' }, `${t('page.error')}: ${err}`)
         : !data ? h('div', { className: 'aw-empty' }, t('page.loading'))
         : all.length === 0 ? h('div', { className: 'aw-empty' }, t('page.empty'))
-        : shown.length === 0 ? h('div', { className: 'aw-empty' }, t('page.filterAll'))
-        : groups.map(([ws, list]) => h(React.Fragment, { key: ws },
-            h('div', { className: 'aw-group' }, h('code', null, ws), h('span', null, `${list.length}`)),
-            h('div', { className: 'aw-grid' }, list.map((tk) => h(TicketCard, { key: tk.id, t: tk, tr: t, usage: usageMap ? usageMap.get(tk.id) : undefined, selected: selected?.id === tk.id, onOpen: (x) => setSelected({ workspace: x.workspace, id: x.id }) })))))
+        : h('div', { className: 'aw-lanes' },
+            lanesView.lanes.map((lane) => {
+              const collapsed = !!collapsedLanes[lane.key]
+              const laneName = lane.key === 'pending' ? t('status.intake') : t('status.' + lane.key)
+              return h('div', { key: lane.key, className: 'aw-lane' + (collapsed ? ' is-collapsed' : '') },
+                h('div', { className: 'aw-lane-head' },
+                  h('span', { className: 'aw-lane-dot ' + lane.dot }),
+                  h('span', { className: 'aw-lane-name' }, laneName),
+                  h('span', { className: 'aw-lane-count' }, String(lane.tickets.length)),
+                  h('button', { type: 'button', className: 'aw-lane-fold', 'aria-expanded': String(!collapsed), 'aria-label': laneName, onClick: () => setCollapsedLanes((m) => ({ ...m, [lane.key]: !m[lane.key] })) }, collapsed ? '▸' : '▾')),
+                h('div', { className: 'aw-lane-body' },
+                  lane.tickets.length === 0
+                    ? h('div', { className: 'aw-lane-empty' }, t('lanes.empty'))
+                    : lane.tickets.map((tk) => h(LaneCard, { key: `${tk.workspace}/${tk.id}`, tk, tr: t, usage: usageMap ? usageMap.get(tk.id) : undefined, usageAvailable, selected: selected?.id === tk.id && selected?.workspace === tk.workspace, onOpen: (x) => setSelected({ workspace: x.workspace, id: x.id }) }))))
+            }),
+            (() => {
+              const foldCount = lanesView.fold.done.length + lanesView.fold.cancelled.length
+              const foldCard = (tk) => h(LaneCard, { key: `${tk.workspace}/${tk.id}`, tk, tr: t, usage: usageMap ? usageMap.get(tk.id) : undefined, usageAvailable, selected: selected?.id === tk.id && selected?.workspace === tk.workspace, onOpen: (x) => setSelected({ workspace: x.workspace, id: x.id }) })
+              return h('div', { className: 'aw-fold' + (foldOpen ? ' open' : '') },
+                h('button', { type: 'button', className: 'aw-fold-head', 'aria-expanded': String(foldOpen), onClick: () => setFoldOpen((v) => !v) },
+                  h('span', null, t('lanes.fold.title')),
+                  h('span', { className: 'aw-lane-count' }, String(foldCount)),
+                  h('span', { className: 'aw-fold-arrow', 'aria-hidden': true }, '▸')),
+                h('div', { className: 'aw-fold-body' },
+                  foldCount === 0 ? h('div', { className: 'aw-lane-empty' }, t('lanes.empty')) : null,
+                  lanesView.fold.done.length > 0 && h('div', { className: 'aw-fold-group-title' }, `${t('status.done')} · ${lanesView.fold.done.length}`),
+                  lanesView.fold.done.map(foldCard),
+                  lanesView.fold.cancelled.length > 0 && h('div', { className: 'aw-fold-group-title' }, `${t('status.cancelled')} · ${lanesView.fold.cancelled.length}`),
+                  lanesView.fold.cancelled.map(foldCard)))
+            })())
 
       return h('div', { className: 'aw-page' },
         h('style', null, STYLES), header, kpis, body,
