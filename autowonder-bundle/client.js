@@ -2,7 +2,7 @@ window.__ModuleLoader__.load({
   id: '@local/dsh-autowonder',
   factory(require) {
     const React = require('react')
-    const { useState, useEffect, useMemo, useCallback } = React
+    const { useState, useEffect, useMemo, useCallback, useRef } = React
     const h = React.createElement
 
     const PANEL_ID = 'autowonder'
@@ -1313,21 +1313,36 @@ window.__ModuleLoader__.load({
       const [cfg, setCfg] = useState(null) // GET /config 结果（null = 加载中）
       const [cfgErr, setCfgErr] = useState(null)
       const [rows, setRows] = useState(null) // WI-2026-0065 行感知（同 BoardPage：数据缺失默认全开）
+      // WI-2026-0074 — workspace 显式来源与看板面板同源：board-all groups[0].workspace（BacklogPanel/
+      // LessonsPanel 的 all[0]?.workspace 同款）。修复前唯一来源是 GET /config 回显，而裸调 /config 落进
+      // 服务端默认解析——运行服务器语境下解析错工作区（根因见 lib/routes.js defaultWorkspace 注释）→
+      // 回显错 → 分区①项目/模式两面板同空显 + POST 把配置落错目录。ref 供 loadConfig 读取（不因按钮
+      // onClick 的 event 实参误判），state 驱动 UI。
+      const wsRef = useRef('')
+      const [wsSrc, setWsSrc] = useState('')
       const [concInput, setConcInput] = useState(null) // 分区②输入草稿（null = 跟随配置回显）
       const [savingConc, setSavingConc] = useState(false)
       const [toastMsg, setToastMsg] = useState(null)
       const toast = useCallback((m) => { setToastMsg(m); setTimeout(() => setToastMsg(null), 3200) }, [])
-      const loadConfig = useCallback(() => api('/autowonder/config')
+      const loadConfig = useCallback(() => api(wsRef.current ? `/autowonder/config?workspace=${encodeURIComponent(wsRef.current)}` : '/autowonder/config')
         .then((d) => { setCfgErr(null); setCfg(d) })
         .catch((e) => setCfgErr(String(e.message || e))), [])
       const loadRows = useCallback(() => api('/autowonder/rows')
         .then((d) => setRows(d && d.available && Array.isArray(d.rows) ? d.rows : null))
         .catch(() => setRows(null)), [])
       useEffect(() => { loadConfig(); loadRows() }, [loadConfig, loadRows])
+      // WI-2026-0074：board-all 同源 workspace 到位后显式带参重拉——cfg 回显正确主工作区，分区①两面板
+      // 同治（AC：项目卡与 nurse 模式卡同时渲染）。board-all 失败/空 groups → 维持首拉结果（宽容降级：
+      // 后端 defaultWorkspace 锚定注册表为第二重保障，两面任一成立即正确）。
+      useEffect(() => {
+        api('/autowonder/board-all')
+          .then((d) => { const ws = d?.groups?.[0]?.workspace || ''; wsRef.current = ws; setWsSrc(ws); if (ws) loadConfig() })
+          .catch(() => {})
+      }, [loadConfig])
       const rowOn = useCallback((id) => !(rows && rows.some((rw) => rw && rw.id === id && rw.enabled === false)), [rows])
       const settingsOn = rowOn('autowonder-settings')
-      // 分区① workspace = GET /config 回显的主工作区（design §2.1：来源从看板上下文改为配置回显）
-      const workspace = cfg?.workspace || ''
+      // 分区① workspace：同源优先（WI-2026-0074 board-all groups[0]），config 回显兜底（同一路径两个观察者，一致时等值）
+      const workspace = wsSrc || cfg?.workspace || ''
       // 分区③ 当前排序值：config 命中 → 覆盖；无 → localStorage 兜底（resolveSortPref，DR-6）
       const sortPref = useMemo(() => resolveSortPref(
         cfg?.config?.sort,
@@ -1494,6 +1509,9 @@ window.__ModuleLoader__.load({
       // WI-2026-0067（T-12）：排序读侧优先级（DR-6 单真源）——挂载即拉 GET /config，config 命中
       // （dim+dir 双合法）覆盖本地；无值/拉取失败 → 现状 localStorage 兜底，看板永不被配置面打断。
       // 覆盖后的值由既有 sortPref effect 镜像写回 localStorage（配置页下次回显一致）。
+      // WI-2026-0074：挂载首拉不带参（宽容降级，后端锚定注册表）；data 到位后再按 board-all
+      // groups[0].workspace 同源显式带参拉一次（ref 防重复），两面任一成立排序读侧即正确。
+      const cfgWsRef = useRef('')
       useEffect(() => {
         let live = true
         api('/autowonder/config')
@@ -1501,6 +1519,16 @@ window.__ModuleLoader__.load({
           .catch(() => {})
         return () => { live = false }
       }, [])
+      useEffect(() => {
+        const ws = data?.groups?.[0]?.workspace || ''
+        if (!ws || cfgWsRef.current === ws) return
+        cfgWsRef.current = ws
+        let live = true
+        api(`/autowonder/config?workspace=${encodeURIComponent(ws)}`)
+          .then((d) => { if (live && d) setSortPref((cur) => resolveSortPref(d.config?.sort, cur)) })
+          .catch(() => {})
+        return () => { live = false }
+      }, [data])
       // ROADMAP 10.4 — server-sent events replace polling; fall back to 5 s polling if SSE dies.
       // WI-2026-0071 (T-A6) fixes the pre-existing defect: the poller survived a successful
       // reconnect (onerror started it, nothing ever stopped it → double refreshes forever).

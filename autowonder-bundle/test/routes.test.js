@@ -307,3 +307,57 @@ test('GET/POST /config: workspace 缺省主工作区 + CRUD + partial 合并 + �
     assert.equal(noWs.code, 400)
   } finally { await rm(ws0, { recursive: true, force: true }) }
 })
+
+/* ───────────── WI-2026-0074: defaultWorkspace 锚定 v3 注册表（cwd 降为最终 fallback） ─────────────
+ * 根因实锤（本票 evidence/code-delivery.md）：ctx.get('workingDirectory') 是 dsh-working-directory 的
+ * WorkingDirectoryService 实例——只有 defaultDirectory 属性与 get(session)/set/ensure/host 方法，没有
+ * cwd 字段（cordis Service 基类亦无）→ 旧写法 ?.cwd 恒 undefined，恒走 process.cwd()；运行服务器语境下
+ * 进程 cwd 是宿主启动目录而非注册工作区 → /config 缺省解析错工作区（配置页分区①空显 + 配置落错目录）。
+ * 修复口径：锚定 workspaceRegistry v3（主工作区 mainDirectory，legacy 字段兜底），解析不到注册表时
+ * 宽容降级 process.cwd()（与旧实现行为等价——?.cwd 那半截从未生效过）。 */
+
+test('defaultWorkspace 锚定 workspaceRegistry v3：返回首个注册工作区的 mainDirectory（优先于 legacy 字段）', () => {
+  const reg = {
+    list: () => [{ id: 'w-main', title: '主工作区', defaultEnvironmentId: 'env-1', path: '/legacy/spelling' }],
+    environments: { mainDirectory: (id) => (id === 'env-1' ? '/registered/main' : undefined) },
+  }
+  const ctx = { get: (id) => (id === 'workspaceRegistry' ? reg : undefined) }
+  assert.equal(defaultDeps(ctx).defaultWorkspace(), '/registered/main',
+    '锚定注册表 environments.mainDirectory(envId)（v3 canonical 源，与 listWorkspaces WI-2026-0043 同源）')
+})
+
+test('defaultWorkspace：mainDirectory 缺失 → legacy path/directory/cwd 字段兜底（listWorkspaces 同序）', () => {
+  const mk = (w) => ({ get: (id) => (id === 'workspaceRegistry' ? { list: () => [w] } : undefined) })
+  assert.equal(defaultDeps(mk({ id: 'w', path: '/via-path' })).defaultWorkspace(), '/via-path', '无 envId → legacy path')
+  assert.equal(defaultDeps(mk({ id: 'w', defaultEnvironmentId: 'gone', directory: '/via-directory' })).defaultWorkspace(), '/via-directory',
+    'envId 无主目录 → legacy directory')
+  assert.equal(defaultDeps(mk({ id: 'w', defaultEnvironmentId: 'gone', cwd: '/via-cwd' })).defaultWorkspace(), '/via-cwd',
+    'legacy cwd 字段（注册表实体的，非进程 cwd）')
+})
+
+test('defaultWorkspace：无注册表 / 空列表 / 抛异常 → 宽容降级 process.cwd()（现有行为保持，绝不炸）', () => {
+  assert.equal(defaultDeps({ get: () => undefined }).defaultWorkspace(), process.cwd(), '无注册表服务')
+  assert.equal(defaultDeps({ get: (id) => (id === 'workspaceRegistry' ? { list: () => [] } : undefined) }).defaultWorkspace(), process.cwd(), '空列表')
+  assert.equal(defaultDeps({ get: () => { throw new Error('ctx.get boom') } }).defaultWorkspace(), process.cwd(), 'ctx.get 抛异常')
+  const reg = { list: () => { throw new Error('storage down') } }
+  assert.equal(defaultDeps({ get: (id) => (id === 'workspaceRegistry' ? reg : undefined) }).defaultWorkspace(), process.cwd(), 'list() 抛异常')
+  const junk = { get: (id) => (id === 'workspaceRegistry' ? { list: () => [null, 42, { title: '无路径' }] } : undefined) }
+  assert.equal(defaultDeps(junk).defaultWorkspace(), process.cwd(), '垃圾条目（无任何路径字段）→ 降级')
+})
+
+test('GET /config 缺省 workspace：经锚定 defaultWorkspace 读注册表主工作区（运行服务器语境修复口径）', async () => {
+  const ws0 = await mkdtemp(join(tmpdir(), 'aw-config-anchored-'))
+  try {
+    await writeFile(join(ws0, 'autowonder.json'), JSON.stringify({ concurrency: 11 }))
+    const reg = {
+      list: () => [{ id: 'w-main', title: '主', defaultEnvironmentId: 'env-x', path: '/not/a/real/dir' }],
+      environments: { mainDirectory: (id) => (id === 'env-x' ? ws0 : undefined) },
+    }
+    // 不注入 defaultWorkspace：走 defaultDeps(ctx) 的真实锚定实现（旧实现此场景返回 process.cwd() → RED）。
+    const deps = { ...defaultDeps({ get: (id) => (id === 'workspaceRegistry' ? reg : undefined) }) }
+    const out = await handle({ method: 'GET', path: '/config', query: q({}) }, deps)
+    assert.equal(out.code, 200)
+    assert.equal(out.body.workspace, ws0, '缺省解析 = 注册表主工作区 mainDirectory（而非进程 cwd / legacy 误导字段）')
+    assert.equal(out.body.config.concurrency, 11, '读到的是主工作区真实配置')
+  } finally { await rm(ws0, { recursive: true, force: true }) }
+})

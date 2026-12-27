@@ -67,7 +67,30 @@ export function defaultDeps(ctx) {
     // duty uses. Tests inject fakes for readBacklog/writeBacklog/initTicket/transition;
     // production keeps the defaults below.
     readBacklog, writeBacklog, transition,
-    defaultWorkspace: () => ctx?.get?.('workingDirectory')?.cwd || process.cwd(),
+    // WI-2026-0074 — defaultWorkspace 锚定 v3 注册表（workspaceRegistry → 主工作区 mainDirectory），
+    // cwd 降为最终 fallback；解析不到注册表时宽容降级（与旧实现行为等价）。根因实锤：ctx.get
+    // ('workingDirectory') 是 @deepseek-ai/dsh-working-directory 的 WorkingDirectoryService 实例——
+    // 只有 defaultDirectory 属性与 get(session)/set/ensure/host 方法，没有 cwd 字段（cordis Service
+    // 基类亦无）→ 旧写法 `?.cwd` 恒 undefined，恒走 process.cwd()；运行服务器语境下进程 cwd 是宿主
+    // 启动目录而非注册工作区根 → /config、/lessons 等缺省解析错工作区（0067 配置页分区①空显 +
+    // 配置落错目录的「项目/模式配置丢失」表象）。HTTP 路由无 session 语境（workingDirectory.get
+    // (session) 是会话级语义），故锚定注册表是正解；legacy path/directory/cwd 字段兜底顺序与
+    // listWorkspaces（WI-2026-0043）一致。mainDirectory 不做 existsSync 过滤——注册表是权威源，
+    // 不可读时由各路由的读侧行为兜底（/board-all 式 skip 或 readConfig 报错），不在此吞错。
+    defaultWorkspace: () => {
+      try {
+        const reg = ctx?.get?.('workspaceRegistry')
+        const list = typeof reg?.list === 'function' ? reg.list() : []
+        for (const w of Array.isArray(list) ? list : []) {
+          const envId = w?.defaultEnvironmentId
+          const main = envId ? reg?.environments?.mainDirectory?.(envId) : undefined
+          for (const p of [main, w?.path, w?.directory, w?.cwd]) {
+            if (typeof p === 'string' && p) return p
+          }
+        }
+      } catch { /* 注册表不可用/抛异常：宽容降级，绝不把缺省解析变成 500 */ }
+      return process.cwd()
+    },
     // WI-2026-0043 — workspace storage v3 (DSH 0.4.0): Workspace.path is gone; the main
     // directory lives in the registry's environments table. Read the v3 canonical source
     // first, keep the legacy fields as fallbacks, and dedupe by path across workspaces

@@ -123,3 +123,26 @@ test('漂移守卫：client.js inline SORT_DIMS/SORT_DIRS ↔ lib 常量一致�
   assert.deepEqual(arrOf('SORT_DIMS'), SORT_DIMS, '排序维度白名单两侧同步')
   assert.deepEqual(arrOf('SORT_DIRS'), SORT_DIRS, '排序方向白名单两侧同步')
 })
+
+/* ── 4. WI-2026-0074 前端面守卫：配置页 /config 调用显式携带 workspace ──
+ * 背景：运行服务器语境下服务端 defaultWorkspace 解析错目录（根因见 test/routes.test.js 同票节），
+ * 前端裸调 GET /config 拿回错误 workspace → 分区①面板空显 + POST 把错 workspace 落盘。
+ * 口径：workspace 来源与看板其他面板同源（board-all groups[0].workspace = BacklogPanel/LessonsPanel
+ * 的 all[0]?.workspace 同款），GET/POST 一律显式携带。 */
+
+test('WI-2026-0074 守卫：/config 调用必须有 board-all 同源显式带参路径（首拉宽容降级 + 到位重拉自愈）', async () => {
+  const src = await readFile(join(import.meta.dirname, '..', 'client.js'), 'utf8')
+  // 显式带参调用至少两处：SettingsPage（wsSrc 到位后重拉）+ BoardPage 排序读侧（data 到位后重拉）。
+  const explicit = [...src.matchAll(/\/autowonder\/config\?workspace=\$\{encodeURIComponent\(/g)]
+  assert.ok(explicit.length >= 2, `显式 ?workspace= 调用至少两处，实测 ${explicit.length}`)
+  // 同源口径锁定：workspace 一律取 board-all groups[0].workspace（与 BacklogPanel/LessonsPanel 的
+  // all[0]?.workspace 同源——修复前 SettingsPage 唯一来源是 GET /config 回显，恰好是错显链的起点）。
+  const sameSource = [...src.matchAll(/(?:data\?)?\.groups\?\.\[0\]\?\.workspace/g)]
+  assert.ok(sameSource.length >= 2, `board-all groups[0].workspace 同源接线至少两处（SettingsPage + BoardPage），实测 ${sameSource.length}`)
+})
+
+test('WI-2026-0074 守卫：POST /autowonder/config 的调用体首键必须是 workspace（同源显式传参，锁定既有行为）', async () => {
+  const src = await readFile(join(import.meta.dirname, '..', 'client.js'), 'utf8')
+  const posts = [...src.matchAll(/post\('\/autowonder\/config',\s*\{\s*workspace/g)]
+  assert.ok(posts.length >= 2, `saveConc 与 setSort 两处 POST 都必须带 workspace 键，实测 ${posts.length}`)
+})
