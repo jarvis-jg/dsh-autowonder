@@ -51,7 +51,7 @@ test('init → transition → handoff → board lifecycle', async () => {
     })
     assert.equal(r.action, 'created')
     assert.equal(r.squad.steps.length, 5)
-    assert.equal(r.squad.roles[0], 'dev')
+    assert.equal(r.squad.roles[0], 'architect')
     assert.ok(existsSync(join(r.dir, 'evidence')))
 
     const t0 = await readTicket(ws, 'WI-2099-0001')

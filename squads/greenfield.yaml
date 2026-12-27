@@ -9,6 +9,7 @@ steps:
   - testing
   - releasing
 roles:
+  - architect
   - dev
   - reviewer
   - qa
