@@ -13,6 +13,18 @@ window.__ModuleLoader__.load({
     // WI-2026-0071: lane-card status badge tint classes (prototype board.html STATUS_CLS;
     // pre-work statuses keep their real status text on a neutral badge — design.md DR-1).
     const STATUS_CLS = { intake: 'st-muted', clarifying: 'st-muted', planning: 'st-muted', implementing: 'st-active', reviewing: 'st-active', testing: 'st-active', releasing: 'st-active', blocked: 'st-blocked', done: 'st-done', cancelled: 'st-muted' }
+    // WI-2026-0071 (0062-A): tab strip is data-driven (design.md §2.1) — replaces the five
+    // hardcoded buttons so any future tab set keeps row 1 nowrap. 升级点：0065 组件化合入后
+    // 此数组接入其实际页签数据源（row 关→页签消失），T-A9 收尾，见 code-delivery。
+    const TABS = [
+      { id: 'tickets', label: 'tab.tickets' },
+      { id: 'projects', label: 'tab.projects' },
+      { id: 'modes', label: 'tab.modes' },
+      { id: 'backlog', label: 'tab.backlog' },
+      { id: 'lessons', label: 'tab.lessons' },
+    ]
+    const TAB_IDS = TABS.map((x) => x.id)
+    function normalizeTab(v, fallback = 'tickets') { return TAB_IDS.includes(v) ? v : fallback }
 
     const DICT_ZH = {
       'nav.title': '工单看板', 'tab.tickets': '工单', 'tab.lessons': '经验',
@@ -1181,7 +1193,11 @@ window.__ModuleLoader__.load({
       const [data, setData] = useState(null)
       const [err, setErr] = useState(null)
       const [auto, setAuto] = useState(true)
-      const [filter, setFilter] = useState('all')
+      // WI-2026-0071 (T-A7): filter persists in aw.filter — read guard: 'all' or a pipeline
+      // status, junk → 'all' (design.md §10-C; PRD: 筛选刷新后保持). The dropdown itself keeps
+      // the prototype's 8 options; the guard whitelist accepts all 10 statuses.
+      const [filter, setFilter] = useState(() => { try { return normalizeFilter(localStorage.getItem('aw.filter') || undefined) } catch { return FILTER_ALL } })
+      useEffect(() => { try { localStorage.setItem('aw.filter', normalizeFilter(filter)) } catch {} }, [filter])
       // WI-2026-0059 — sort = { dim, dir }：维度与方向两个独立下拉；默认 id-desc（工单号降序，
       // 新票在前）。持久化沿用现状：同一 localStorage 键 aw.sortMode 存合并值 'dim-dir'；
       // 旧值（created-desc 等）不在新键集 → 按垃圾值回默认，不新增持久化行为。
@@ -1216,7 +1232,9 @@ window.__ModuleLoader__.load({
       // WI-2026-0071 (T-A6): SSE down detection for the quiet degrade badge (AC-10). auto=false
       // keeps the badge hidden (no SSE, no polling — nothing is down from the user's viewpoint).
       const [sseDown, setSseDown] = useState(false)
-      const [tab, setTab] = useState(() => { try { return localStorage.getItem('aw.tab') || 'tickets' } catch { return 'tickets' } })
+      // WI-2026-0071 (T-A7): aw.tab read guard — a stored value outside the current TABS set
+      // falls back to 'tickets', so a tab removed by 0065 can never blank the page.
+      const [tab, setTab] = useState(() => { try { return normalizeTab(localStorage.getItem('aw.tab') || undefined) } catch { return 'tickets' } })
       useEffect(() => { try { localStorage.setItem('aw.tab', tab) } catch {} }, [tab])
       const [toastMsg, setToastMsg] = useState(null)
       const toast = useCallback((m) => { setToastMsg(m); setTimeout(() => setToastMsg(null), 3200) }, [])
@@ -1290,12 +1308,8 @@ window.__ModuleLoader__.load({
           h('div', { className: 'aw-header-title' },
             h('h1', { className: 'aw-title' }, t('page.title')),
             h('p', { className: 'aw-sub' }, `${t('page.subtitle')} · ${t('page.active').replace('{a}', active).replace('{b}', all.length)}`)),
-          h('div', { className: 'aw-tabs', role: 'tablist' },
-            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'tickets', className: 'aw-tab' + (tab === 'tickets' ? ' on' : ''), onClick: () => setTab('tickets') }, tr('tab.tickets')),
-            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'projects', className: 'aw-tab' + (tab === 'projects' ? ' on' : ''), onClick: () => setTab('projects') }, tr('tab.projects')),
-            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'modes', className: 'aw-tab' + (tab === 'modes' ? ' on' : ''), onClick: () => setTab('modes') }, tr('tab.modes')),
-            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'backlog', className: 'aw-tab' + (tab === 'backlog' ? ' on' : ''), onClick: () => setTab('backlog') }, tr('tab.backlog')),
-            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'lessons', className: 'aw-tab' + (tab === 'lessons' ? ' on' : ''), onClick: () => setTab('lessons') }, tr('tab.lessons')))),
+          h('div', { className: 'aw-tabs', role: 'tablist', 'aria-label': t('page.title') },
+            TABS.map((x) => h('button', { key: x.id, type: 'button', role: 'tab', 'aria-selected': tab === x.id, className: 'aw-tab' + (tab === x.id ? ' on' : ''), onClick: () => setTab(x.id) }, tr(x.label))))),
         h('div', { className: 'aw-header-row' },
           h('div', { className: 'aw-header-left' },
             // WI-2026-0036: concurrency estimate badge (normal color within budget, amber over) —
