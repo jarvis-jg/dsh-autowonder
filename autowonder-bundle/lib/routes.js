@@ -98,9 +98,9 @@ export function openGapTotalOf(payload) {
 
 /**
  * WI-2026-0036 — 活跃模型流估算口径（**上界近似**，宁可高估不低报）：
- *   activeModelStreams = S 规模在途票数×1 + M/L 规模在途票数×1 + 常驻 2（值守+巡检会话）。
+ *   activeModelStreams = S 规模在途票数×1 + M/L 规模在途票数×1 + 常驻 1（值守会话，巡检已并入）。
  * 背景：DSH 的子代理树跨会话不可见——每个数字人会话看不到其他会话进程内的真实模型流，
- * 精确点数不可得；「票面在途票 + 常驻会话」是唯一可得的近似。偏保守是刻意的：已完成/取消
+ * 精确点数不可得；「票面在途票 + 常驻值守」是唯一可得的近似。偏保守是刻意的：已完成/取消
  * 的票不占流、票间存在排队等待，真实流数大概率低于该估计，所以绝不能低报。
  * 在途判定：status ≠ done 且 ≠ cancelled（含 intake/blocked，乃至缺 status 的错误行——同样
  * 的高估偏向）。S 与 M/L 同权重 1：SKILL 预算规则未按规模区分占流，口径里分开写只为保留
@@ -108,7 +108,7 @@ export function openGapTotalOf(payload) {
  * 会话同时活跃 ≤2，withinBudget 取 ≤（贴线 5/5 算在预算内）。
  */
 export const CONCURRENCY_BUDGET = 5
-export const RESIDENT_MODEL_STREAMS = 2
+export const RESIDENT_MODEL_STREAMS = 1
 
 /** In-flight ticket count from one ticket list: status ≠ done/cancelled; junk entries skipped. */
 export function inFlightOf(tickets) {
