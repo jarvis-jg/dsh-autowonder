@@ -12,11 +12,11 @@ description: "调度员 SDLC 状态机：通过 ticket_init / transition / hando
 
 - **记录与复核交给工具，你只做判断**：状态、LOG、HANDOFF、编号登记、独立复核全经工具，不手写——`ticket_init` → `ticket_transition`（派工前+核验后）→ `ticket_handoff` → `ticket_verify`（每步返回后）→ `ticket_board`。岗位子代理只写 `evidence/`；其余文件由你经工具维护。
 - `canProceed: false` 或 `blockingOpen` 非空 → 有未核销 R/DEF/Q，**不得推进**，先打回或 blocked。
-- 一次一步、一步一岗，派工后等完成通知。**并行例外（只读并发、涉写串行）**：同工单只读可并行；跨工单并行（不同分支/工作区，按每工单算）；禁并行写 HANDOFF/frontmatter/registry（撞号）；并发 ≤3–4 subagent。
+- 一次一步、一步一岗，派工后等完成通知。**并行例外（只读并发、涉写串行）**：同工单只读可并行；跨工单并行（不同分支，按每工单算）；禁并行写 HANDOFF/frontmatter/registry（撞号）；并发 ≤3–4。
 - **可见进度**：派工前播报“派 {岗位} 做 {step}（预计 {N} 分钟）”，返回后按 §6 播报。
 - **规模决定节奏**：intake 判规模（S≤2 文件/≤50 行；M 50–300；L 更大/跨模块），transition 写 `size` 并告知岗位。S 各步预期 pm≤2、architect≤3、implement≤10、review≤3、qa≤5、release≤5 分钟；超 2 倍播报说明原因。
-- **项目指令优先**：仓库根有 `CLAUDE.md`/`AGENTS.md` 时硬约束优先于公约与技能；intake 记下，任务包写明路径。
-- **经验复用**：`ticket_init` 的 `lessonHints` 必读，相关条目写进岗位任务包“注意”段；done 时自动折本票 lessons 进索引。
+- **项目指令优先**：仓库根有 `CLAUDE.md`/`AGENTS.md` 时硬约束优先；intake 记下，任务包写明路径。
+- **经验复用**：`ticket_init` 的 `lessonHints` 必读，相关条目写进任务包“注意”段；done 时自动折 lessons 进索引。
 - **证据先行**：读 `evidence/` 约定文件核验，不采信口头。
 - **任务包自包含**：子代理不共享你的上下文，路径写绝对路径。
 
