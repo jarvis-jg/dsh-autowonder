@@ -96,6 +96,11 @@ window.__ModuleLoader__.load({
       'backlog.open': '立即开票', 'backlog.openHint': '单次单条：ticket_init + 首棒 transition（值守 S2 同款开票路径）；P0/授权类不自动开',
       'backlog.openDone': '已开票 {id}（首棒已记录）',
       'backlog.statusPending': '待开票', 'backlog.statusOpened': '已开票', 'backlog.viewTicket': '查看工单',
+      // WI-2026-0071 (0062-A): kanban redesign — design.md §10-A key list (zh). 列头/折叠组题复用既有 status.*。
+      'lanes.fold.title': '已完成 / 已关闭', 'lanes.empty': '无匹配工单',
+      'badge.sseDown': '实时连接断开 · 5 秒轮询', 'card.usageUnavailable': '用量不可用',
+      'kpi.activeSub': '含阻塞 {n} 张', 'kpi.totalSub': '完成 {d} · 取消 {c}', 'kpi.concSub': '并发估算 · 上限 {b}',
+      'page.retry': '重试',
     }
     const DICT_EN = {
       'nav.title': 'Tickets', 'page.title': 'IT delivery ticket board',
@@ -168,6 +173,11 @@ window.__ModuleLoader__.load({
       'backlog.open': 'Open now', 'backlog.openHint': 'One item per click: ticket_init + first transition (same path as duty S2); P0/authorization items never auto-open',
       'backlog.openDone': 'Opened {id} (first transition recorded)',
       'backlog.statusPending': 'pending', 'backlog.statusOpened': 'opened', 'backlog.viewTicket': 'View ticket',
+      // WI-2026-0071 (0062-A): kanban redesign — design.md §10-A key list (en, kept short per DR-6).
+      'lanes.fold.title': 'Done & closed', 'lanes.empty': 'No matching tickets',
+      'badge.sseDown': 'Live connection lost · 5 s polling', 'card.usageUnavailable': 'Usage unavailable',
+      'kpi.activeSub': '{n} blocked', 'kpi.totalSub': '{d} done · {c} cancelled', 'kpi.concSub': 'estimate · cap {b}',
+      'page.retry': 'Retry',
     }
 
     const STYLES = `
