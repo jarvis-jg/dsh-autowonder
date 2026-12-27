@@ -10,6 +10,7 @@ import {
 } from './lib/ticket-store.js'
 import { verify } from './lib/verifier.js'
 import { prepareWorkspace, previewStart, previewStop, previewStatus, readProject, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX } from './lib/project-store.js'
+import { loadModes } from './lib/mode-store.js'
 import { startSelfReload } from './lib/self-reload.js'
 import { defaultDeps, handleSafe } from './lib/routes.js'
 import { setChangeBus, recordRuleGaps, listRuleGaps } from './lib/ticket-store.js'
@@ -128,6 +129,7 @@ export function apply(ctx, config) {
       title: { type: 'string', description: '一句话标题（创建时必填）' },
       type: { type: 'string', description: 'feature | bug | task | spike' },
       squad: { type: 'string', description: 'solo | dev-review | standard | fullchain（创建时必填）' },
+      mode: { type: 'string', description: '可选。工单模式 id（工作区根 modes.json 清单；内置 it 兜底）——缺省 it；开票时按 mode 的 squads 白名单校验 squad，越界报错' },
       size: { type: 'string', description: 'S | M | L；省略由调度员在 intake 判定后写入' },
       priority: { type: 'string', description: 'P0–P3，默认 P2' },
       repo: { type: 'string', description: '目标代码仓库绝对路径（创建时必填）' },
@@ -154,7 +156,8 @@ export function apply(ctx, config) {
         args = { ...args, repo: project.repo }
       }
       const squads = await squadsFor(workspace)
-      return lj(initTicket)(workspace, squads, args)
+      const modes = await loadModes(workspace)
+      return lj(initTicket)(workspace, squads, args, modes)
     },
   }), 'autowonder: ticket_init')
 

@@ -156,7 +156,8 @@ export function serializeFrontmatter(fm, order, body) {
 
 // WI-2026-0014: `project`/`code_root` slot in right after `branch` (design §4.2). serializeFrontmatter
 // only emits keys present in fm, so old tickets without them serialize byte-for-byte unchanged.
-export const FM_ORDER = ['id', 'title', 'type', 'squad', 'size', 'status', 'assignee', 'step', 'priority', 'repo', 'branch',
+// WI-2026-0030: `mode` slots in right after `squad` — same mechanism, same byte-compat guarantee.
+export const FM_ORDER = ['id', 'title', 'type', 'squad', 'mode', 'size', 'status', 'assignee', 'step', 'priority', 'repo', 'branch',
   'project', 'code_root', 'base_commit', 'head_commit', 'review_round', 'test_round', 'deploy_target', 'blocked_reason',
   'blocked_from', 'created', 'updated']
 
@@ -449,13 +450,19 @@ const coerce = (v) => (/^\d+$/.test(v) ? Number(v) : v === 'true' ? true : v ===
  */
 const judgementSection = (md) => `## 需求特性判定\n\n${String(md).trim()}\n`
 
-export async function initTicket(ws, squads, args) {
+export async function initTicket(ws, squads, args, modes) {
   // Auto-number when id is omitted (board form leaves it blank): WI-<year>-NNNN.
   if (!args.id && !args.reset) args = { ...args, id: nextTicketId(ws, args.likeId) }
   const { id } = args
   const dir = ticketDir(ws, id)
   return withLock(dir, async () => {
     const exists = existsSync(join(dir, 'TICKET.md'))
+    // WI-2026-0030 DEC-3 — mode whitelist. `modes` is caller-injected (routes / ticket_init both
+    // pass loadModes(ws)); when omitted the check is skipped entirely so legacy callers keep
+    // byte-identical behavior. Default mode = it; unknown mode → ERR; squad outside the mode's
+    // squads whitelist → ERR listing the available ones. fm.mode is written only for a non-it
+    // mode (缺省 it 不写键 — old tickets stay byte-for-byte unchanged).
+    let fmMode
     if (exists && !args.reset) {
       const t = await readTicket(ws, id)
       return { action: 'exists', id, dir, status: t.fm.status, step: t.fm.step, hint: '已存在；要重置请传 reset:true' }
@@ -469,6 +476,15 @@ export async function initTicket(ws, squads, args) {
       if (missing.length) throw new Error(`ERR_MISSING_FIELD: 创建工单缺少必填项：${missing.join('、')}`)
       const repo = resolve(args.repo)
       if (!existsSync(repo)) throw new Error(`ERR_REPO_MISSING: repo 不存在：${repo}`)
+      if (Array.isArray(modes)) {
+        const modeId = String(args.mode || 'it').trim() || 'it'
+        const entry = modes.find((m) => m && m.id === modeId)
+        if (!entry) throw new Error(`ERR_UNKNOWN_MODE: 未知模式 "${modeId}"（modes 配置里没有；可用：${modes.map((m) => m?.id).filter(Boolean).join(' / ')}）`)
+        if (!(Array.isArray(entry.squads) && entry.squads.includes(args.squad))) {
+          throw new Error(`ERR_MODE_SQUAD: squad "${args.squad}" 不在模式 "${modeId}" 的可用流水线里（可用：${(entry.squads || []).join(' / ')}）`)
+        }
+        if (modeId !== 'it') fmMode = modeId
+      }
     }
     const ts = nowLocal()
     let fm, body
@@ -497,6 +513,7 @@ export async function initTicket(ws, squads, args) {
     } else {
       fm = {
         id, title: args.title, type: args.type || 'feature', squad: args.squad,
+        ...(fmMode ? { mode: fmMode } : {}),
         ...(args.size ? { size: args.size } : {}),
         status: 'intake', assignee: 'dispatcher', step: 'intake',
         priority: args.priority || 'P2', repo: resolve(args.repo),

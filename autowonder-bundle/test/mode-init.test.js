@@ -77,7 +77,7 @@ test('mode=ghost → ERR_UNKNOWN_MODE，报错列出可用 mode id（含兜底 i
     ws2 = join(ws, 'repo')
     await mkdir(ws2, { recursive: true })
     await assert.rejects(
-      async () => initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ mode: 'ghost' }), await loadModes(ws)),
+      async () => initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ mode: 'ghost' }), [BUILTIN_MODES.it, NURSE_MODE]),
       (e) => {
         assert.match(e.message, /ERR_UNKNOWN_MODE/)
         assert.match(e.message, /it/, '可用清单含兜底缺省 it')
