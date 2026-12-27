@@ -88,6 +88,10 @@ export async function apply(ctx, config) {
       ...result,
       budget,
       exceeded: budget.ratio >= 1,
+      // WI-2026-0047: explicit circuit-breaker field for the dispatcher side
+      // (SKILL reads this name; same >= edge as `exceeded`, kept for the
+      // WI-2026-0032 watch-loop consumers).
+      budgetExceeded: budget.ratio >= 1,
     }
     snapshotAt = Date.now()
     lastError = null
