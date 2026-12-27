@@ -7,8 +7,10 @@
  */
 import { basename, join } from 'node:path'
 import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import {
-  board, readTicket, initTicket, loadSquads, resolveWorkspace, resolveAssumption, readLessonsIndex, lossless,
+  board, readTicket, initTicket, transition, loadSquads, resolveWorkspace, resolveAssumption, readLessonsIndex, lossless,
+  atomicWrite, withLock, nowLocal,
   listRuleGaps,
 } from './ticket-store.js'
 import {
@@ -33,6 +35,11 @@ export function defaultDeps(ctx) {
     // WI-2026-0030 injection points: modes registry. `profileProbe` overrides the digital-human
     // existence probe (DR-1) for tests; production leaves it unset → the default ~/.dsh probe.
     loadModes, saveMode, deleteMode, validateMode,
+    // WI-2026-0031 injection points: backlog markdown store (tickets/_backlog.md, 文件即状态) and
+    // the open-trigger seam — initTicket + 首棒 transition with the same parameters the值守 S2
+    // duty uses. Tests inject fakes for readBacklog/writeBacklog/initTicket/transition;
+    // production keeps the defaults below.
+    readBacklog, writeBacklog, transition,
     defaultWorkspace: () => ctx?.get?.('workingDirectory')?.cwd || process.cwd(),
     listWorkspaces: () => {
       const list = ctx?.get?.('workspaceRegistry')?.list?.() || []
@@ -110,6 +117,286 @@ export function concurrencyOf(payload) {
   const streams = activeModelStreamsOf(payload)
   if (streams == null) return null
   return { activeModelStreams: streams, budget: CONCURRENCY_BUDGET, withinBudget: streams <= CONCURRENCY_BUDGET }
+}
+
+/* ───────────────────────── WI-2026-0031: backlog（tickets/_backlog.md，文件即状态） ───────────────────────── */
+
+/**
+ * 待办池是值守循环 S2 引擎的数据源（需求方往池里加需求=主要供给渠道）。格式契约：现有
+ * markdown 表格解析与回写——两个受管区块（「## 待消化」S 条目表、「## 待专票会话」M 条目表）
+ * 之外的所有行（标题/维护规则/暂存条件票/已完成归档）逐字保留；受管表格按原表头重排，
+ * 缺表头/分隔行时补规范形。条目 id 是解析期位置号（S-1、M-1…），不落盘——单用户
+ * owner-only 页面 + withLock 串行下，增删后 id 顺移是可接受取舍（evidence/QA 清单已注明）。
+ * 「## 已开票」区是本票新增的格式扩展：`- ~~标题~~ → WI-xxxx（时间 开票）`，与文末归档区
+ * 同款写法——「待开票/已开票→工单链接」的状态映射进文件本身，值守的维护习惯不变。
+ */
+export const backlogPath = (ws) => join(ws, 'tickets', '_backlog.md')
+const BACKLOG_PRIOS = ['P0', 'P1', 'P2', 'P3']
+const backlogPrio = (v) => (BACKLOG_PRIOS.includes(v) ? v : 'P2')
+const BACKLOG_P_RANK = { P0: 0, P1: 1, P2: 2, P3: 3 }
+const BACKLOG_HEADER_S = '| 优先级 | 规模 | squad | 标题 | 来源 |'
+const BACKLOG_SEP_S = '|---|---|---|---|---|'
+const BACKLOG_HEADER_M = '| 优先级 | 规模 | 标题 | 说明 |'
+const BACKLOG_SEP_M = '|---|---|---|---|'
+/** 值守 S2 同款判定：P0 与授权类不自动开票（手动点击也守这条——票体约束）。 */
+const BACKLOG_AUTH_RE = /授权/
+
+const backlogSectionOf = (h) =>
+  /^##\s*待消化/.test(h) ? 'S'
+    : /^##\s*待专票会话/.test(h) ? 'M'
+      : /^##\s*已开票/.test(h) ? 'opened' : null // 暂存/归档等区块不解析、不改写
+const isTableRow = (line) => /^\s*\|/.test(line)
+const isTableSep = (line) => /^\s*\|[\s:|-]+\|\s*$/.test(line)
+const rowCells = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim())
+const unpipe = (s) => String(s ?? '').replace(/\\\|/g, '|')
+const pipe = (s) => String(s ?? '').replace(/\|/g, '\\|')
+
+/** 解析一条「已开票」登记行：`- ~~标题~~ → WI-2026-0000（… 开票）`；不匹配 → null。 */
+function parseOpenedLine(line) {
+  const m = line.match(/^\s*-\s+~~(.+?)~~\s*→\s*(WI-\d{4}-\d+)\s*(?:（(.*?)）)?\s*$/)
+  return m ? { title: unpipe(m[1]), ticketId: m[2], at: m[3] || '' } : null
+}
+
+/**
+ * Pure parser: markdown text → { lines, sections, entries, opened }。
+ * entries：S/M 两表条目（id=区块内 1 起位置号，缺列容错）；opened：已开票登记行；
+ * sections：受管区块行号区间（回写定位用）。未知区块（暂存/归档）不进任何输出。
+ */
+export function parseBacklog(text) {
+  const lines = String(text ?? '').replace(/\r\n/g, '\n').split('\n')
+  const headerIdx = []
+  lines.forEach((l, i) => { if (/^##\s/.test(l)) headerIdx.push(i) })
+  const sections = []
+  headerIdx.forEach((start, k) => {
+    const key = backlogSectionOf(lines[start])
+    if (key) sections.push({ key, header: lines[start], start, end: (k + 1 < headerIdx.length ? headerIdx[k + 1] - 1 : lines.length - 1) })
+  })
+  const entries = []
+  const opened = []
+  let s = 0, m = 0
+  for (const sec of sections) {
+    for (let i = sec.start + 1; i <= sec.end; i++) {
+      if (sec.key === 'opened') {
+        const o = parseOpenedLine(lines[i])
+        if (o) opened.push(o)
+        continue
+      }
+      const line = lines[i]
+      if (!isTableRow(line) || isTableSep(line)) continue
+      const c = rowCells(line)
+      if (c[0] === '优先级') continue // 表头行（容错：缺分隔行的表格）
+      if (c.every((x) => x === '')) continue
+      if (sec.key === 'S') entries.push({ id: `S-${++s}`, section: 'S', priority: backlogPrio(c[0]), size: c[1] || 'S', squad: c[2] || 'solo', title: unpipe(c[3]), source: unpipe(c[4] || ''), status: 'open' })
+      else entries.push({ id: `M-${++m}`, section: 'M', priority: backlogPrio(c[0]), size: c[1] || 'M', title: unpipe(c[2]), note: unpipe(c[3] || ''), status: 'open' })
+    }
+  }
+  return { lines, sections, entries, opened }
+}
+
+const backlogRowS = (e) => `| ${pipe(e.priority)} | ${pipe(e.size)} | ${pipe(e.squad)} | ${pipe(e.title)} | ${pipe(e.source)} |`
+const backlogRowM = (e) => `| ${pipe(e.priority)} | ${pipe(e.size)} | ${pipe(e.title)} | ${pipe(e.note)} |`
+
+/** 一个受管区块的规范形：原区块头 + 原表头（缺则补规范表头）+ 原分隔行（缺则补）+ 新数据行。 */
+function rebuildBlock(lines, sec, rows) {
+  const body = lines.slice(sec.start + 1, sec.end + 1)
+  const oldHeader = body.find((l) => isTableRow(l) && rowCells(l)[0] === '优先级')
+  const oldSep = body.find(isTableSep)
+  return [
+    lines[sec.start], '',
+    oldHeader || (sec.key === 'S' ? BACKLOG_HEADER_S : BACKLOG_HEADER_M),
+    oldSep || (sec.key === 'S' ? BACKLOG_SEP_S : BACKLOG_SEP_M),
+    ...rows,
+  ]
+}
+
+/**
+ * 回写（pure）：S/M 受管区块原地重排；openedAppend 的登记行追加进「已开票」区（区块内最后
+ * 一个非空行之后）——无该区时建在「## 已完成归档」前，连归档区也没有就追加文末。
+ * 其余每一行逐字保留。sEntries/mEntries 缺省 = 沿用 parsed.entries（原位改写的场景）。
+ */
+export function serializeBacklog(parsed, { sEntries, mEntries, openedAppend = [] } = {}) {
+  const lines = parsed.lines
+  const managed = parsed.sections.filter((x) => x.key === 'S' || x.key === 'M').sort((a, b) => a.start - b.start)
+  const openedSec = parsed.sections.find((x) => x.key === 'opened')
+  const openedLines = openedAppend.map((o) => `- ~~${pipe(o.title)}~~ → ${o.ticketId}（${o.at} 开票）`)
+  const out = []
+  let cur = 0
+  const emitTo = (i) => { while (cur < i) out.push(lines[cur++]) }
+  for (const sec of managed) {
+    emitTo(sec.start)
+    const rows = sec.key === 'S'
+      ? (sEntries ?? parsed.entries.filter((e) => e.section === 'S')).map(backlogRowS)
+      : (mEntries ?? parsed.entries.filter((e) => e.section === 'M')).map(backlogRowM)
+    out.push(...rebuildBlock(lines, sec, rows))
+    // 保留区块尾部的空行（区块与下一标题之间的视觉分隔）
+    let tail = sec.end
+    while (tail > sec.start && lines[tail].trim() === '') out.push(lines[tail--])
+    cur = sec.end + 1
+  }
+  if (openedLines.length && openedSec) {
+    emitTo(openedSec.start)
+    let insert = openedSec.start
+    for (let i = openedSec.start + 1; i <= openedSec.end; i++) if (lines[i].trim() !== '') insert = i + 1
+    emitTo(insert)
+    out.push(...openedLines)
+    cur = insert
+  } else if (openedLines.length) {
+    const archiveIdx = lines.findIndex((l) => /^##\s*已完成归档/.test(l))
+    const at = archiveIdx >= 0 ? archiveIdx : lines.length
+    emitTo(at)
+    out.push('', '## 已开票', ...openedLines)
+    cur = at
+  }
+  emitTo(lines.length)
+  return out.join('\n')
+}
+
+const BACKLOG_SKELETON = `# 待办池（AutoWonder 看板维护）
+
+> 维护规则：值守循环每轮按优先级取 S 条目自动开票（判定表齐备）全链推进；M 条目待需求方专票会话；【条件票】四出口 C 暂存；已完成条目移至文末归档。
+
+## 待消化（S 条目，值守按序自动开票）
+
+${BACKLOG_HEADER_S}
+${BACKLOG_SEP_S}
+
+## 待专票会话（M 条目，需求方看板按钮开启）
+
+${BACKLOG_HEADER_M}
+${BACKLOG_SEP_M}
+
+## 已开票
+
+## 已完成归档
+`
+
+/** 默认文件 IO：读不到 → null；写走 atomicWrite（tmp+rename）。测试可整对注入替换。 */
+async function readBacklog(ws) {
+  const f = backlogPath(ws)
+  return existsSync(f) ? readFile(f, 'utf8') : null
+}
+function writeBacklog(ws, text) { return atomicWrite(backlogPath(ws), text) }
+
+/** 写路径统一锁+解析+回写：mutate 原位改 parsed 并返回 serialize 计划与响应体；skip 则只读返回。 */
+async function backlogWrite(ws, deps, mutate) {
+  return withLock(`backlog:${ws}`, async () => {
+    const raw = await deps.readBacklog(ws)
+    const created = raw == null
+    const parsed = parseBacklog(created ? BACKLOG_SKELETON : raw)
+    const plan = mutate(parsed) || {}
+    if (plan.skip) return plan.skip
+    await deps.writeBacklog(ws, serializeBacklog(parsed, plan))
+    return plan.out
+  })
+}
+
+/** GET 视图：条目带状态（待开票/已开票→工单链接）+ 值守联动计数（在途/待消化）。 */
+async function backlogView(ws, deps) {
+  const raw = await deps.readBacklog(ws)
+  const parsed = parseBacklog(raw ?? '')
+  const openedByTitle = new Map(parsed.opened.map((o) => [o.title.trim(), o]))
+  let tickets = []
+  if (raw != null) { try { tickets = (await deps.board(ws)).tickets || [] } catch { /* board 不可用：状态降级为已开票登记行为准 */ } }
+  const boardByTitle = new Map(tickets.filter((t) => t && t.title).map((t) => [t.title, t.id]))
+  const entries = parsed.entries
+    .map((e) => {
+      const hit = openedByTitle.get(e.title.trim())
+      if (hit) return { ...e, status: 'opened', ticketId: hit.ticketId }
+      const bid = boardByTitle.get(e.title) // 值守/调度员在页面外开的同题票：也标已开票（best-effort）
+      if (bid) return { ...e, status: 'opened', ticketId: bid, viaBoard: true }
+      return e
+    })
+    .sort((a, b) => (a.section === b.section ? BACKLOG_P_RANK[a.priority] - BACKLOG_P_RANK[b.priority] : a.section === 'S' ? -1 : 1))
+  return {
+    workspace: ws, file: backlogPath(ws), fileMissing: raw == null,
+    entries,
+    counts: {
+      total: entries.length,
+      open: entries.filter((e) => e.status === 'open').length,
+      digest: entries.filter((e) => e.section === 'S' && e.status === 'open').length,
+      opened: entries.filter((e) => e.status === 'opened').length,
+    },
+    inFlight: inFlightOf(tickets),
+  }
+}
+
+/** POST：加 S 条目（description 必填在路由层；priority/squad 缺省 P2/solo）。 */
+async function backlogAdd(ws, { title, priority, squad, source }, deps) {
+  const squadMap = await deps.squadsFor(ws)
+  if (!squadMap[squad]) throw new Error(`ERR_UNKNOWN_SQUAD: 未知 squad：${squad}（可用：${Object.keys(squadMap).join(' / ')}）`)
+  return backlogWrite(ws, deps, (parsed) => {
+    const sEntries = parsed.entries.filter((e) => e.section === 'S')
+    const entry = { id: `S-${sEntries.length + 1}`, section: 'S', priority, size: 'S', squad, title, source, status: 'open' }
+    return { sEntries: [...sEntries, entry], out: { action: 'created', entry, total: sEntries.length + 1 + parsed.entries.filter((e) => e.section === 'M').length } }
+  })
+}
+
+/** PATCH：改优先级/标题（至少一项在路由层；条目 id 不存在 → ERR_BACKLOG_UNKNOWN）。 */
+async function backlogPatch(ws, id, patch, deps) {
+  return backlogWrite(ws, deps, (parsed) => {
+    const entry = parsed.entries.find((e) => e.id === id)
+    if (!entry) throw new Error(`ERR_BACKLOG_UNKNOWN: 待办条目不存在：${id}（先 GET /backlog 看当前 id——增删后位置号会顺移）`)
+    if (patch.priority != null) {
+      const p = String(patch.priority)
+      if (!BACKLOG_PRIOS.includes(p)) throw new Error(`ERR_BACKLOG_BAD_PRIORITY: 优先级不合法：${p}（${BACKLOG_PRIOS.join(' / ')}）`)
+      entry.priority = p
+    }
+    if (patch.title != null) {
+      const t = String(patch.title).trim()
+      if (!t) throw new Error('ERR_BACKLOG_BAD_TITLE: 标题不能为空')
+      entry.title = t
+    }
+    return { out: { action: 'updated', entry, total: parsed.entries.length } }
+  })
+}
+
+/** DELETE：从池中移除一条（不影响已开的工单）。 */
+async function backlogDelete(ws, id, deps) {
+  return backlogWrite(ws, deps, (parsed) => {
+    const idx = parsed.entries.findIndex((e) => e.id === id)
+    if (idx < 0) throw new Error(`ERR_BACKLOG_UNKNOWN: 待办条目不存在：${id}（先 GET /backlog 看当前 id——增删后位置号会顺移）`)
+    const [entry] = parsed.entries.splice(idx, 1)
+    return { out: { action: 'deleted', id, total: parsed.entries.length } }
+  })
+}
+
+/**
+ * 「立即开票」（单次单条明确意图）：值守 S2 同参数开票路径——initTicket（auto 编号、repo=工作区、
+ * squad/size/priority 取自条目、modes 注入同 POST /ticket）+ 首棒 transition（intake/intake/
+ * dispatcher）。护栏（票体约束，手动点击也守）：P0/授权类拒绝（ERR_BACKLOG_AUTH_REQUIRED，走
+ * 调度员专票）；已在「已开票」区的条目拒绝（ERR_BACKLOG_ALREADY_OPENED，防双击双开）。
+ * M 条目 squad 缺省 fullchain（调度员 SKILL 惯例：squad 不确定 → fullchain）。开票成功后把
+ * 登记行落进「已开票」区；登记落盘失败不吞票——带 marked:false 警告返回（避免重复开票）。
+ */
+async function backlogOpen(ws, id, deps) {
+  return withLock(`backlog:${ws}`, async () => {
+    const raw = await deps.readBacklog(ws)
+    const parsed = parseBacklog(raw ?? BACKLOG_SKELETON)
+    const entry = parsed.entries.find((e) => e.id === id)
+    if (!entry) throw new Error(`ERR_BACKLOG_UNKNOWN: 待办条目不存在：${id}（先 GET /backlog 看当前 id——增删后位置号会顺移）`)
+    const hit = parsed.opened.find((o) => o.title.trim() === entry.title.trim())
+    if (hit) throw new Error(`ERR_BACKLOG_ALREADY_OPENED: 条目已开过票：${hit.ticketId}（单次单条，不重复开）`)
+    if (entry.priority === 'P0' || BACKLOG_AUTH_RE.test(`${entry.title} ${entry.source || ''} ${entry.note || ''}`)) {
+      throw new Error('ERR_BACKLOG_AUTH_REQUIRED: P0/授权类条目不自动开票（值守 S2 同款判定）——请在「交付调度员」会话里专票处理')
+    }
+    const squad = entry.section === 'M' ? 'fullchain' : (entry.squad || 'solo')
+    const size = ['S', 'M', 'L'].includes(entry.size) ? entry.size : (entry.section === 'M' ? 'M' : 'S')
+    const origin = entry.section === 'M' ? (entry.note || '') : (entry.source || '')
+    const args = {
+      title: entry.title, type: 'feature', squad, size, priority: entry.priority,
+      repo: ws, // S2 同款：工作区即目标仓
+      body: `# ${entry.title}\n\n## 背景\n- 来源：待办池 ${entry.id}（优先级 ${entry.priority}${origin ? `，${origin}` : ''}）\n\n## 目标\n- ${entry.title}\n`,
+    }
+    const created = await deps.initTicket(ws, await deps.squadsFor(ws), args, await deps.loadModes(ws))
+    const first = await deps.transition(ws, { id: created.id, status: 'intake', step: 'intake', assignee: 'dispatcher', size, summary: `看板「立即开票」（值守 S2 同款）：来自待办池 ${entry.id}` })
+    let marked = true, markError
+    try {
+      await deps.writeBacklog(ws, serializeBacklog(parsed, { openedAppend: [{ title: entry.title, ticketId: created.id, at: nowLocal() }] }))
+    } catch (e) { marked = false; markError = e instanceof Error ? e.message : String(e) }
+    const out = { action: 'opened', ticket: { id: created.id, title: entry.title }, squad, size, warnings: created.warnings || [], transition: { to: first.to, at: first.at } }
+    if (!marked) { out.marked = false; out.warning = `开票成功但「已开票」登记落盘失败（请人工在 _backlog.md 补一行，否则页面仍显示待开票）：${markError}` }
+    return out
+  })
 }
 
 /**
@@ -277,6 +564,52 @@ export async function handle(request, deps) {
     if (!workspace || !id) return BAD('workspace and id required')
     const wsx = deps.resolveWorkspace(workspace)
     return r(200, await deps.deleteMode(wsx, id))
+  }
+
+  /* ───────────────────────── WI-2026-0031: backlog（待办池） ───────────────────────── */
+
+  if (method === 'GET' && sub === '/backlog') {
+    const workspace = query?.get('workspace')
+    if (!workspace) return BAD('workspace required')
+    const wsx = deps.resolveWorkspace(workspace)
+    return r(200, await backlogView(wsx, deps))
+  }
+
+  if (method === 'POST' && sub === '/backlog') {
+    const b = body || {}
+    if (!b.workspace || !b.title || !String(b.title).trim()) return BAD('workspace, title required')
+    const wsx = deps.resolveWorkspace(b.workspace)
+    return r(200, await backlogAdd(wsx, {
+      title: String(b.title).trim(),
+      priority: backlogPrio(b.priority),
+      squad: typeof b.squad === 'string' && b.squad.trim() ? b.squad.trim() : 'solo',
+      source: String(b.source ?? '').trim(),
+    }, deps))
+  }
+
+  if (method === 'PATCH' && sub === '/backlog') {
+    const b = body || {}
+    if (!b.workspace || !b.id) return BAD('workspace, id required')
+    if (b.priority == null && b.title == null) return BAD('priority or title required')
+    const wsx = deps.resolveWorkspace(b.workspace)
+    return r(200, await backlogPatch(wsx, String(b.id), b, deps))
+  }
+
+  if (method === 'DELETE' && sub === '/backlog') {
+    const workspace = query?.get('workspace')
+    const id = query?.get('id')
+    if (!workspace || !id) return BAD('workspace and id required')
+    const wsx = deps.resolveWorkspace(workspace)
+    return r(200, await backlogDelete(wsx, String(id), deps))
+  }
+
+  // 「立即开票」：单次单条明确意图，值守 S2 同参数开票路径（ticket_init + 首棒 transition）。
+  // 护栏在 backlogOpen 内：P0/授权类拒绝、已开票防重（同 backlog 区块注释）。
+  if (method === 'POST' && sub === '/backlog/open') {
+    const b = body || {}
+    if (!b.workspace || !b.id) return BAD('workspace, id required')
+    const wsx = deps.resolveWorkspace(b.workspace)
+    return r(200, await backlogOpen(wsx, String(b.id), deps))
   }
 
   if (method === 'POST' && sub === '/preview') {

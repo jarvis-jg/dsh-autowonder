@@ -81,6 +81,18 @@ window.__ModuleLoader__.load({
       'mode.id': '模式 ID', 'mode.name': '显示名', 'mode.dispatcher': '调度人格（数字人 id，可填 dh- 前缀）', 'mode.roles': '角色池（逗号分隔数字人 id）', 'mode.bindings': '选角表（每行 绑定键=数字人id，如 dev=aw-dev）', 'mode.squads': '流水线库（逗号分隔 squad id）', 'mode.carrier': '载体类型', 'mode.redaction': '脱敏标识', 'mode.entry': '入口话术（可选）',
       'mode.empty': '还没有自定义模式。内置 IT 交付模式只读展示；点「新建模式」注册自定义模式。', 'mode.invalid': '校验未通过', 'mode.validated': '校验通过', 'mode.confirmDelete': '确定删除模式 {id} ？引用它的工单不再按此模式校验',
       'new.mode': '模式',
+      // WI-2026-0031: 「待办池」第五页签（backlog CRUD + 立即开票，值守 S2 联动）。
+      'tab.backlog': '待办池',
+      'backlog.title': '待办池', 'backlog.subtitle': '共 {n} 条：S 条目由值守按优先级自动开票，M 条目待专票会话；暂存条件票与归档只在文件里。开票=单次单条（值守 S2 同款），P0/授权类不自动开。',
+      'backlog.waiting': '看板数据尚未就绪：待办池按工作区存放（tickets/_backlog.md），需要看板先加载出工单才能确定工作区；就绪后会自动加载',
+      'backlog.count.inflight': '在途 {n} 张', 'backlog.count.pending': '待消化 {n} 条',
+      'backlog.sectionS': '待消化（S 条目，值守按序自动开票）', 'backlog.sectionM': '待专票会话（M 条目，看板按钮开启）',
+      'backlog.add': '加条目', 'backlog.desc': '一句话描述', 'backlog.priority': '优先级', 'backlog.source': '来源（可选）',
+      'backlog.empty': '待办池是空的。点「加条目」把下一个需求放进池子；值守会在无在途工单时按优先级自动开票。',
+      'backlog.confirmDelete': '确定删除条目 {id} ？仅从池子里移除，不影响已开的工单',
+      'backlog.open': '立即开票', 'backlog.openHint': '单次单条：ticket_init + 首棒 transition（值守 S2 同款开票路径）；P0/授权类不自动开',
+      'backlog.openDone': '已开票 {id}（首棒已记录）',
+      'backlog.statusPending': '待开票', 'backlog.statusOpened': '已开票', 'backlog.viewTicket': '查看工单',
     }
     const DICT_EN = {
       'nav.title': 'Tickets', 'page.title': 'IT delivery ticket board',
@@ -138,6 +150,18 @@ window.__ModuleLoader__.load({
       'mode.id': 'Mode ID', 'mode.name': 'Name', 'mode.dispatcher': 'Dispatcher (digital-human id, dh- prefix accepted)', 'mode.roles': 'Role pool (comma-separated ids)', 'mode.bindings': 'Bindings (one per line: key=digital-human id, e.g. dev=aw-dev)', 'mode.squads': 'Pipeline pool (comma-separated squad ids)', 'mode.carrier': 'Carrier type', 'mode.redaction': 'Redaction marker', 'mode.entry': 'Entry note (optional)',
       'mode.empty': 'No custom modes yet. The built-in IT mode is read-only; use "New mode" to register one.', 'mode.invalid': 'Validation failed', 'mode.validated': 'Validation passed', 'mode.confirmDelete': 'Delete mode {id}? Tickets created with it will no longer validate against it',
       'new.mode': 'Mode',
+      // WI-2026-0031: fifth "Backlog" tab (backlog CRUD + open-now, duty S2 linkage).
+      'tab.backlog': 'Backlog',
+      'backlog.title': 'Backlog', 'backlog.subtitle': '{n} items: S entries are auto-opened by the duty loop by priority, M entries wait for a dedicated session; staged conditional tickets and the archive stay file-only. Open = one item per click (same path as duty S2); P0/authorization items never auto-open.',
+      'backlog.waiting': 'Board data is not ready yet: the backlog is stored per workspace (tickets/_backlog.md), which is determined once tickets load — it will load automatically.',
+      'backlog.count.inflight': '{n} in flight', 'backlog.count.pending': '{n} pending',
+      'backlog.sectionS': 'To digest (S entries, duty auto-opens in order)', 'backlog.sectionM': 'Dedicated session (M entries, opened from the board)',
+      'backlog.add': 'Add item', 'backlog.desc': 'One-line description', 'backlog.priority': 'Priority', 'backlog.source': 'Source (optional)',
+      'backlog.empty': 'The backlog is empty. Use "Add item" to drop the next need into the pool; the duty loop auto-opens by priority when nothing is in flight.',
+      'backlog.confirmDelete': 'Delete item {id}? Only removes it from the pool — tickets already opened are unaffected',
+      'backlog.open': 'Open now', 'backlog.openHint': 'One item per click: ticket_init + first transition (same path as duty S2); P0/authorization items never auto-open',
+      'backlog.openDone': 'Opened {id} (first transition recorded)',
+      'backlog.statusPending': 'pending', 'backlog.statusOpened': 'opened', 'backlog.viewTicket': 'View ticket',
     }
 
     const STYLES = `
@@ -373,6 +397,7 @@ window.__ModuleLoader__.load({
       return data
     }
     const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) })
+    const patch = (path, body) => api(path, { method: 'PATCH', body: JSON.stringify(body) }) // WI-2026-0031: backlog 改优先级/标题
 
     /* ───────── cards ───────── */
     function TicketCard({ t, tr, usage, selected, onOpen }) {
@@ -864,7 +889,109 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'aw-page' }, head, body)
     }
 
-    /* ───────── page ───────── */
+    /* ───────── backlog tab (WI-2026-0031): 待办池 CRUD + 立即开票（值守 S2 联动） ───────── */
+    /* 第六次面板复用（projects/rule-gaps/concurrency/modes 先例）。列表 P 排序（服务端）+ 加条目
+     * 表单（一句话描述+优先级+squad 下拉）+ 删/改优先级 + 「立即开票」（POST /backlog/open，
+     * 单次单条、值守 S2 同款开票路径）+ 值守联动展示（在途 N 张 / 待消化 M 条）。 */
+    function BacklogPanel({ workspace, active, tr, toast, onOpenTicket }) {
+      const [data, setData] = useState(null)
+      const [err, setErr] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [form, setForm] = useState(null) // null = 列表模式；{title, priority, squad, source} = 加条目表单
+      const load = useCallback(() => {
+        // WI-2026-0040 同款守卫：workspace 未定不发请求（后端会答 400），就绪后自动自愈。
+        if (!workspace) { setErr(null); setData(null); return Promise.resolve() }
+        return api(`/autowonder/backlog?workspace=${encodeURIComponent(workspace)}`)
+          .then((d) => { setErr(null); setData(d) }) // 成功清 err（不挂常驻错误条）
+          .catch((e) => setErr(String(e.message || e)))
+      }, [workspace])
+      useEffect(() => { setForm(null); load() }, [load])
+      const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+      const add = async () => {
+        setBusy(true)
+        try {
+          await post('/autowonder/backlog', { workspace, title: form.title?.trim(), priority: form.priority, squad: form.squad, source: form.source?.trim() || undefined })
+          toast(tr('msg.saved')); setForm(null); await load()
+        } catch (e) { toast(String(e.message || e)) } finally { setBusy(false) }
+      }
+      const patchPrio = async (id, priority) => {
+        setBusy(true)
+        try { await patch('/autowonder/backlog', { workspace, id, priority }); toast(tr('msg.saved')); await load() }
+        catch (e) { toast(String(e.message || e)) } finally { setBusy(false) }
+      }
+      const del = async (id) => {
+        if (!window.confirm(tr('backlog.confirmDelete').replace('{id}', id))) return
+        try {
+          await api(`/autowonder/backlog?workspace=${encodeURIComponent(workspace)}&id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+          toast(tr('msg.saved')); await load()
+        } catch (e) { toast(String(e.message || e)) }
+      }
+      const openNow = async (entry) => {
+        setBusy(true)
+        try {
+          const res = await post('/autowonder/backlog/open', { workspace, id: entry.id })
+          toast(tr('backlog.openDone').replace('{id}', res.ticket?.id || ''))
+          await load()
+        } catch (e) { toast(String(e.message || e)) } finally { setBusy(false) }
+      }
+      // 票体约束的客户端护栏（服务端同款硬校验兜底）：P0/授权类与已开票条目禁用「立即开票」。
+      const authBlocked = (e) => e.priority === 'P0' || /授权/.test(`${e.title} ${e.source || ''} ${e.note || ''}`)
+      const field = (label, control) => h('div', { className: 'aw-field' }, h('label', null, label), control)
+      const head = h('div', { className: 'aw-header' },
+        h('div', null, h('h1', { className: 'aw-title' }, tr('backlog.title')), h('p', { className: 'aw-sub' }, tr('backlog.subtitle').replace('{n}', data?.counts?.total ?? 0))),
+        h('div', { className: 'aw-actions' },
+          h('span', { className: 'aw-conbadge', title: tr('backlog.openHint') }, tr('backlog.count.inflight').replace('{n}', active ?? 0)),
+          data?.counts && h('span', { className: 'aw-gapbadge', title: tr('backlog.subtitle') }, tr('backlog.count.pending').replace('{n}', data.counts.digest)),
+          !form && h(React.Fragment, null,
+            h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
+            h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm({ title: '', priority: 'P2', squad: 'solo', source: '' }) }, tr('backlog.add')))))
+      const formBox = form && h('div', { className: 'aw-card', style: { marginBottom: 12, cursor: 'default' } },
+        h('div', { className: 'aw-row' },
+          field(tr('backlog.desc'), h('input', { className: 'aw-input', value: form.title, onChange: set('title') })),
+          field(tr('backlog.priority'), h('select', { className: 'aw-select', value: form.priority, onChange: set('priority') }, ['P0', 'P1', 'P2', 'P3'].map((p) => h('option', { key: p, value: p }, p)))),
+          field(tr('new.squad'), h('select', { className: 'aw-select', value: form.squad, onChange: set('squad') }, SQUADS.map((s) => h('option', { key: s, value: s }, tr('squad.' + s) || s))))),
+        h('div', { className: 'aw-row', style: { gridTemplateColumns: '1fr auto auto' } },
+          field(tr('backlog.source'), h('input', { className: 'aw-input', value: form.source, onChange: set('source') })),
+          h('button', { type: 'button', className: 'aw-btn', onClick: () => setForm(null) }, tr('detail.cancel')),
+          h('button', { type: 'button', className: 'aw-btn primary', disabled: busy || !form.title?.trim(), onClick: add }, tr('new.create'))))
+      const row = (e) => h('li', { key: e.id, className: 'assumption' },
+        h('span', { className: 'id' }, e.id),
+        h('span', { className: 'aw-tags' },
+          h('span', { className: 'aw-tag' }, e.priority),
+          h('span', { className: 'aw-tag' }, e.size || ''),
+          e.section === 'S' && e.squad ? h('span', { className: 'aw-tag' }, tr('squad.' + e.squad) || e.squad) : null,
+          e.status === 'opened'
+            ? h('span', { className: 'aw-tag' }, `${tr('backlog.statusOpened')}${e.ticketId ? ` · ${e.ticketId}` : ''}`)
+            : h('span', { className: 'aw-tag' }, tr('backlog.statusPending'))),
+        h('div', { className: 'desc', style: { flex: 1, minWidth: 220 } },
+          h('div', { style: { fontWeight: 600 } }, e.title),
+          (e.source || e.note) && h('div', { className: 'aw-hint', style: { marginTop: 2 } }, e.source || e.note)),
+        h('span', { className: 'acts' },
+          h('select', { className: 'aw-select', value: e.priority, disabled: busy, 'aria-label': tr('backlog.priority'), onChange: (ev) => patchPrio(e.id, ev.target.value) },
+            ['P0', 'P1', 'P2', 'P3'].map((p) => h('option', { key: p, value: p }, p))),
+          e.status !== 'opened' && h('button', { type: 'button', className: 'aw-btn sm primary', disabled: busy || authBlocked(e), title: tr('backlog.openHint'), onClick: () => openNow(e) }, tr('backlog.open')),
+          e.status === 'opened' && e.ticketId && h('button', { type: 'button', className: 'aw-btn sm', onClick: () => onOpenTicket?.(data.workspace, e.ticketId) }, tr('backlog.viewTicket')),
+          h('button', { type: 'button', className: 'aw-btn sm danger', disabled: busy, onClick: () => del(e.id) }, tr('proj.delete'))))
+      let body
+      if (!workspace && !err) body = h('div', { className: 'aw-empty' }, tr('backlog.waiting'))
+      else if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
+      else if (!data) body = h('div', { className: 'aw-empty' }, tr('page.loading'))
+      else {
+        const entries = data.entries || []
+        const groups = [['S', tr('backlog.sectionS')], ['M', tr('backlog.sectionM')]]
+        body = h(React.Fragment, null,
+          formBox,
+          entries.length === 0 ? h('div', { className: 'aw-empty' }, tr('backlog.empty')) : null,
+          groups.map(([sec, label]) => {
+            const list = entries.filter((e) => e.section === sec)
+            if (!list.length) return null
+            return h(React.Fragment, { key: sec },
+              h('div', { className: 'aw-group' }, h('code', null, label), h('span', null, `${list.length}`)),
+              h('ul', { className: 'aw-list' }, list.map(row)))
+          }))
+      }
+      return h('div', { className: 'aw-page' }, head, body)
+    }
     function BoardPage({ tr, ctx }) {
       const t = tr
       const [data, setData] = useState(null)
@@ -950,6 +1077,9 @@ window.__ModuleLoader__.load({
         if (!uiWorkspace) { toast(t('msg.presetUnavailable')); return }
         uiWorkspace.startSession(undefined, { clearPreviousDraft: false, agentPreset: DISPATCHER_PRESET, prompt: `处理工单 tickets/${id}`, whenDraftExists: 'replace' })
       }
+      // WI-2026-0031: 待办池「查看工单」——切回工单页签并打开该票详情抽屉；先刷新看板，
+      // 新票可能还没进 board-all 缓存（刷新后 selectedTicket 命中，抽屉才挂载）。
+      const openBacklogTicket = (wsx, id) => { setSelected({ workspace: wsx, id }); setTab('tickets'); load() }
       const selectedTicket = selected && all.find((x) => x.id === selected.id && x.workspace === selected.workspace)
 
       const header = h('div', { className: 'aw-header' },
@@ -965,6 +1095,7 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'tickets', className: 'aw-tab' + (tab === 'tickets' ? ' on' : ''), onClick: () => setTab('tickets') }, tr('tab.tickets')),
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'projects', className: 'aw-tab' + (tab === 'projects' ? ' on' : ''), onClick: () => setTab('projects') }, tr('tab.projects')),
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'modes', className: 'aw-tab' + (tab === 'modes' ? ' on' : ''), onClick: () => setTab('modes') }, tr('tab.modes')),
+            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'backlog', className: 'aw-tab' + (tab === 'backlog' ? ' on' : ''), onClick: () => setTab('backlog') }, tr('tab.backlog')),
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'lessons', className: 'aw-tab' + (tab === 'lessons' ? ' on' : ''), onClick: () => setTab('lessons') }, tr('tab.lessons'))),
           tab === 'tickets' && h('select', { className: 'aw-select', value: filter, onChange: (e) => setFilter(e.target.value), 'aria-label': t('page.filterAll') },
             h('option', { value: 'all' }, t('page.filterAll')), ...['intake', 'implementing', 'reviewing', 'testing', 'releasing', 'blocked', 'done'].map((s) => h('option', { key: s, value: s }, t('status.' + s)))),
@@ -980,6 +1111,7 @@ window.__ModuleLoader__.load({
 
       const body = tab === 'projects' ? h(ProjectsPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
         : tab === 'modes' ? h(ModesPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, toast })
+        : tab === 'backlog' ? h(BacklogPanel, { workspace: selectedTicket?.workspace || all[0]?.workspace || '', active, tr: t, toast, onOpenTicket: openBacklogTicket })
         : tab === 'lessons' ? h(LessonsPanel, { workspace: all[0]?.workspace || '', tr: t, toast })
         : err ? h('div', { className: 'aw-empty' }, `${t('page.error')}: ${err}`)
         : !data ? h('div', { className: 'aw-empty' }, t('page.loading'))
