@@ -283,6 +283,7 @@ window.__ModuleLoader__.load({
 .aw-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
 .aw-hint{font-size:11px;color:var(--dsw-alias-label-secondary)}
 .aw-err{font-size:11px;color:var(--dsw-alias-state-error-primary)}
+.aw-danger-text{color:var(--dsw-alias-state-error-primary)}
 .aw-warn{font-size:12px;color:var(--dsw-alias-state-warn-primary);background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);border:1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 32%, transparent);border-radius:7px;padding:6px 10px}
 .aw-gapbadge{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, transparent);background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);color:var(--dsw-alias-state-warn-primary);font-weight:600}
 .aw-conbadge{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-weight:600}
@@ -702,7 +703,7 @@ window.__ModuleLoader__.load({
         const openLis = openActions.map((r) => h('li', { key: r.id, className: ['R', 'DEF', 'Q'].includes(r.prefix) ? 'b' : '' },
           h('span', { className: 'id' }, r.id), h('span', null, r.desc), h('span', { className: 'id' }, `${r.by}·${r.step}`)))
         body = h(React.Fragment, null,
-          fm.blocked_reason && sec(tr('detail.blocked'), h('div', { className: 'aw-md', style: { color: '#e5484d' } }, fm.blocked_reason)),
+          fm.blocked_reason && sec(tr('detail.blocked'), h('div', { className: 'aw-md aw-danger-text' }, fm.blocked_reason)),
           sec(tr('detail.openItems'), openActions.length === 0 ? h('div', { className: 'aw-hint' }, tr('detail.noOpen')) : h('ul', { className: 'aw-list' }, openLis)),
           sec(tr('detail.assumptions'), openAssumptions.length === 0 ? h('div', { className: 'aw-hint' }, tr('detail.noAssumptions'))
             : h('ul', { className: 'aw-list' }, openAssumptions.map((r) => h(AssumptionRow, { key: r.id, r, tr, busy, onDecide: decide })))),
