@@ -28,6 +28,7 @@ window.__ModuleLoader__.load({
 
     const DICT_ZH = {
       'nav.title': '工单看板', 'tab.tickets': '工单', 'tab.lessons': '经验',
+      'lessons.summary': '共 {n} 条经验',
       'lessons.title': '经验库', 'lessons.subtitle': '{t} 张工单沉淀 {n} 条经验：K 可复用，P 改进建议（已解决的不再注入新工单）', 'lessons.search': '搜标题 / 正文 / 工单', 'lessons.kind': '类型', 'lessons.all': 'K + P', 'lessons.keep': '可复用', 'lessons.problem': '改进建议', 'lessons.clearFilter': '显示全部工单', 'lessons.none': '没有匹配的经验', 'page.title': 'IT 交付工单看板',
       'page.subtitle': 'AutoWonder on DSH · 工单为入口，数字人小队按流水线交付。',
       'page.refresh': '刷新', 'page.loading': '正在加载工单…',
@@ -68,6 +69,7 @@ window.__ModuleLoader__.load({
       'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain', 'squad.greenfield': 'greenfield', 'squad.decision': 'decision', 'squad.standard-ui': 'standard-ui',
       'msg.presetUnavailable': '无法发起会话：uiWorkspace 不可用', 'msg.saved': '已保存',
       'tab.projects': '项目',
+      'proj.summary': '共 {n} 个项目 · {c} 个命令配齐',
       'proj.title': '项目', 'proj.subtitle': '共 {n} 个项目：仓库、生产分支与预览四件套。命令经 sh -c 执行；start 从 AW_PORT/PORT 读端口；health 支持 http(s):// URL（{port} 占位）或命令。',
       'proj.new': '新建项目', 'proj.edit': '编辑', 'proj.delete': '删除',
       'proj.confirmDelete': '确定删除项目 {id} ？已引用它的工单会悬空（不影响工单文件本身）',
@@ -82,6 +84,7 @@ window.__ModuleLoader__.load({
       'detail.previewRunning': '运行中 :{port}', 'detail.previewStopped': '未运行', 'detail.previewUrl': '预览地址',
       // WI-2026-0030: 「模式」第四页签（内置只读 + 自定义 CRUD）+ 新建工单表单 mode 下拉。
       'tab.modes': '模式',
+      'mode.summary': '共 {n} 个模式：内置 {b} + 自定义 {c}',
       'mode.title': '模式', 'mode.subtitle': '共 {n} 个模式：内置只读、自定义可管。调度人格 / 角色池引用数字人 id（裸 id 存盘），流水线库引用 squads；开票时按 mode.squads 校验。',
       'mode.new': '新建模式', 'mode.edit': '编辑', 'mode.delete': '删除',
       'mode.builtin': '内置', 'mode.readonly': '只读',
@@ -111,6 +114,7 @@ window.__ModuleLoader__.load({
     }
     const DICT_EN = {
       'nav.title': 'Tickets', 'page.title': 'IT delivery ticket board',
+      'lessons.summary': '{n} lessons in total',
       'page.subtitle': 'AutoWonder on DSH · tickets in, squads deliver.',
       'tab.tickets': 'Tickets', 'tab.lessons': 'Lessons', 'lessons.title': 'Lessons', 'lessons.subtitle': '{n} lessons from {t} tickets: K = reusable, P = improvement notes (resolved ones are no longer injected)', 'lessons.search': 'Search title / body / ticket', 'lessons.kind': 'Kind', 'lessons.all': 'K + P', 'lessons.keep': 'Keep', 'lessons.problem': 'Problem', 'lessons.clearFilter': 'Show all tickets', 'lessons.none': 'No matching lessons', 'page.refresh': 'Refresh', 'page.loading': 'Loading tickets…',
       'page.empty': 'No tickets yet. Use "New ticket", or tell the dispatcher: 新建工单：<requirement>，模式 standard，仓库 <path>',
@@ -146,6 +150,7 @@ window.__ModuleLoader__.load({
       'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain', 'squad.greenfield': 'greenfield', 'squad.decision': 'decision', 'squad.standard-ui': 'standard-ui',
       'msg.presetUnavailable': 'Cannot start session: uiWorkspace unavailable', 'msg.saved': 'Saved',
       'tab.projects': 'Projects',
+      'proj.summary': '{n} projects · {c} fully configured',
       'proj.title': 'Projects', 'proj.subtitle': '{n} projects: repo, production branch and preview commands. Commands run via sh -c; start reads AW_PORT/PORT; health accepts an http(s):// URL ({port} placeholder) or a command.',
       'proj.new': 'New project', 'proj.edit': 'Edit', 'proj.delete': 'Delete',
       'proj.confirmDelete': 'Delete project {id}? Tickets referencing it will dangle (ticket files unaffected)',
@@ -159,6 +164,7 @@ window.__ModuleLoader__.load({
       'detail.previewRunning': 'running :{port}', 'detail.previewStopped': 'not running', 'detail.previewUrl': 'Preview URL',
       // WI-2026-0030: fourth "Modes" tab (built-in read-only + custom CRUD) + form mode dropdown.
       'tab.modes': 'Modes',
+      'mode.summary': '{n} modes: {b} built-in + {c} custom',
       'mode.title': 'Modes', 'mode.subtitle': '{n} modes: built-in read-only, custom editable. Dispatcher/roles reference bare digital-human ids; ticket_init validates squad against mode.squads.',
       'mode.new': 'New mode', 'mode.edit': 'Edit', 'mode.delete': 'Delete',
       'mode.builtin': 'built-in', 'mode.readonly': 'read-only',
@@ -191,8 +197,6 @@ window.__ModuleLoader__.load({
 /* WI-2026-0045 — theme tokens from Theme.listTokens (16 verified); tint via color-mix.
    Class names unchanged (JS references untouched). */
 .aw-page{height:100%;overflow:auto;padding:calc(24px + var(--dsh-frame-top-clearance, 0px)) 28px 40px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px;box-sizing:border-box}
-.aw-container{max-width:1240px;margin:0 auto}
-.aw-panel-inner{max-width:980px;margin:0 auto}
 /* WI-2026-0058: deterministic two-row header skeleton. Row 1 (.aw-header) is nowrap so the
    tab strip stays on the title row at any sane width; row 2 (.aw-header-row) holds badges +
    current-tab controls and may wrap internally without ever moving the tab strip. */
@@ -214,8 +218,12 @@ window.__ModuleLoader__.load({
 .aw-btn:hover{background:var(--dsw-alias-bg-layer-2)}
 .aw-btn:disabled{opacity:.55;cursor:default}
 .aw-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
-.aw-btn.primary{background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-bg-base);border-color:transparent}
-.aw-btn.primary:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 86%,var(--dsw-alias-bg-base))}
+/* WI-2026-0073 (AC4): primary buttons rendered as an invisible white-on-light pill — the old
+   pair put a BACKGROUND token (bg-base) in the text slot, the same inverted-pair defect 0063
+   fixed for .aw-toast (5fcba08). Standard pairing now: neutral layer-1 base + business-primary
+   text/border — the exact combination already validated live by the 0071 lane status badge. */
+.aw-btn.primary{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-state-business-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 40%,transparent);font-weight:600}
+.aw-btn.primary:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 18%,var(--dsw-alias-bg-layer-1))}
 .aw-btn.danger{color:var(--dsw-alias-state-error-primary)}
 .aw-btn.sm{height:26px;padding:0 8px;font-size:12px}
 /* AC-4: compressed KPI row — ≥1280 one row ≤96px total, <1280 turns 2×2 (breakpoint below). */
@@ -272,6 +280,9 @@ window.__ModuleLoader__.load({
 .aw-table td code{word-break:break-all}
 .aw-ev{display:flex;flex-wrap:wrap;gap:6px}.aw-ev span{font-size:11.5px;font-family:ui-monospace,Menlo,monospace;color:var(--dsw-alias-state-business-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:5px;padding:2px 7px}
 .aw-empty{color:var(--dsw-alias-label-secondary);padding:40px;text-align:center;line-height:1.8}
+/* WI-2026-0073 (AC2): lightweight summary line for the non-ticket tabs — fills the gap between
+   the page header and the content without a full KPI row (0062 feedback #2). */
+.aw-sumline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px;font-size:12px;color:var(--dsw-alias-label-secondary)}
 /* projects/modes/lessons/backlog panels reuse these shared classes */
 .aw-sec{border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
 .aw-sec .aw-group{margin:0;padding:10px 14px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}
@@ -508,6 +519,25 @@ window.__ModuleLoader__.load({
         fold: { done: pick((x) => x.status === 'done'), cancelled: pick((x) => x.status === 'cancelled') },
       }
     }
+
+    /* ───────── WI-2026-0073 — non-ticket tab summary + badge gating (pure) ─────────
+     * 0062 验收反馈 #2/#3：项目/模式页汇总行的计数口径 + 全局徽章页签守卫。待办池与经验页
+     * 的汇总数直接消费服务端预聚合计数（backlog counts.digest / lessons total），前端不重算
+     * ——防止双端口径漂移。project complete = 五命令全配，与项目卡片 cmds x/5 标签同口径；
+     * mode builtin 判定沿用 0057 的 builtin===true 旗标语义。 */
+    function projectSummaryOf(projects) {
+      const list = Array.isArray(projects) ? projects.filter((p) => p && typeof p === 'object') : []
+      const complete = list.filter((p) => ['install', 'build', 'test', 'start', 'health'].every((k) => Boolean(p.preview && p.preview[k]))).length
+      return { total: list.length, complete }
+    }
+    function modesSummaryOf(modes) {
+      const list = Array.isArray(modes) ? modes.filter((m) => m && typeof m === 'object') : []
+      const builtin = list.filter((m) => m.builtin === true).length
+      return { total: list.length, builtin, custom: list.length - builtin }
+    }
+    // AC3 徽章收编：全局并发徽章 + 规范缺口徽章仅工单页签渲染。quiet 连接态徽章不在本判定内
+    // （0062 契约：quiet ⇔ SSE 断开，属于全页签连接状态，不是工单专属指标）。
+    function ticketOnlyBadges(tab) { return tab === 'tickets' }
 
     /* ───────── WI-2026-0024 — rule gaps (client copy) ─────────
      * Canonical implementation: lib/routes.js openGapTotalOf — same loader constraint as the sort
@@ -874,7 +904,14 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'id' }, `${x.id} · ${x.from}`),
                 h('div', { style: { flex: 1, minWidth: 240 } }, h('div', { style: { fontWeight: 600 } }, x.title), h('div', { className: 'aw-hint', style: { marginTop: 2 } }, x.body))))))
       }
-      return h('div', { className: 'aw-page' }, head, body)
+      // WI-2026-0073 (AC1): panels no longer nest a second .aw-page — the nested page padding
+      // double-indented non-ticket tab content 28px right of the page title. Fragment keeps
+      // toolbar/content on the BoardPage container: content left edge = title left edge.
+      // WI-2026-0073 (AC2): lessons summary line — server-side total is the unfiltered count
+      // (fallback: sum of per-ticket counts); hidden while searching/filtering.
+      const total = data && Number.isFinite(data.total) ? data.total : tickets.reduce((n, t) => n + (t && Number(t.count) || 0), 0)
+      const sumline = data && !q && !kind && !only ? h('div', { className: 'aw-sumline', role: 'status' }, h('span', null, tr('lessons.summary').replace('{n}', String(total)))) : null
+      return h(React.Fragment, null, head, sumline, body)
     }
 
     /* ───────── projects tab (WI-2026-0014) ───────── */
@@ -972,7 +1009,11 @@ window.__ModuleLoader__.load({
                 h('button', { type: 'button', className: 'aw-btn sm danger', onClick: () => del(p.id) }, tr('proj.delete'))))
           }))
       }
-      return h('div', { className: 'aw-page' }, head, body)
+      // WI-2026-0073 (AC1/AC2): fragment root + lightweight summary line (list state only;
+      // counts via projectSummaryOf — complete = all five preview commands configured).
+      const psum = data && !form && Array.isArray(data.projects) ? projectSummaryOf(data.projects) : null
+      const sumline = psum && psum.total > 0 ? h('div', { className: 'aw-sumline', role: 'status' }, h('span', null, tr('proj.summary').replace('{n}', String(psum.total)).replace('{c}', String(psum.complete)))) : null
+      return h(React.Fragment, null, head, sumline, body)
     }
 
     /* ───────── modes tab (WI-2026-0030): built-in read-only + custom CRUD ───────── */
@@ -1084,7 +1125,11 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'aw-btn sm', onClick: () => openEdit(m) }, tr('mode.edit')),
               h('button', { type: 'button', className: 'aw-btn sm danger', onClick: () => del(m.id) }, tr('mode.delete'))))))
       }
-      return h('div', { className: 'aw-page' }, head, body)
+      // WI-2026-0073 (AC1/AC2): fragment root + lightweight summary line (list state only;
+      // counts via modesSummaryOf — builtin by the 0057 builtin===true flag semantics).
+      const msum = data && !form && Array.isArray(data.modes) ? modesSummaryOf(data.modes) : null
+      const sumline = msum && msum.total > 0 ? h('div', { className: 'aw-sumline', role: 'status' }, h('span', null, tr('mode.summary').replace('{n}', String(msum.total)).replace('{b}', String(msum.builtin)).replace('{c}', String(msum.custom)))) : null
+      return h(React.Fragment, null, head, sumline, body)
     }
 
     /* ───────── backlog tab (WI-2026-0031): 待办池 CRUD + 立即开票（值守 S2 联动） ───────── */
@@ -1137,8 +1182,8 @@ window.__ModuleLoader__.load({
       const field = (label, control) => h('div', { className: 'aw-field' }, h('label', null, label), control)
       const head = h('div', { className: 'aw-toolbar' },
         h('span', { className: 'aw-title-sm' }, tr('backlog.title')),
-        h('span', { className: 'aw-conbadge', title: tr('backlog.openHint') }, tr('backlog.count.inflight').replace('{n}', active ?? 0)),
-        data?.counts?.digest > 0 && h('span', { className: 'aw-gapbadge', title: tr('backlog.subtitle') }, tr('backlog.count.pending').replace('{n}', data.counts.digest)),
+        // WI-2026-0073 (AC3): the in-flight / pending badges move into the tab summary line
+        // below (same counts) — pill badges on non-ticket tabs are retired wholesale.
         !form && h(React.Fragment, null,
           h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
           h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm({ title: '', priority: 'P2', squad: 'solo', source: '' }) }, tr('backlog.add'))))
@@ -1187,7 +1232,11 @@ window.__ModuleLoader__.load({
               h('ul', { className: 'aw-list' }, list.map(row)))
           }))
       }
-      return h('div', { className: 'aw-page' }, head, body)
+      // WI-2026-0073 (AC1/AC3): fragment root; in-flight/pending moved from the toolbar badges
+      // into this summary line (same counts: BoardPage active + server counts.digest).
+      const sumline = data ? h('div', { className: 'aw-sumline', role: 'status', title: tr('backlog.subtitle') },
+        h('span', null, `${tr('backlog.count.inflight').replace('{n}', String(active ?? 0))} · ${tr('backlog.count.pending').replace('{n}', String(data.counts?.digest ?? 0))}`)) : null
+      return h(React.Fragment, null, head, sumline, body)
     }
     function BoardPage({ tr, ctx }) {
       const t = tr
@@ -1332,9 +1381,11 @@ window.__ModuleLoader__.load({
             // WI-2026-0036: concurrency estimate badge (normal color within budget, amber over) —
             // rendered only when /concurrency delivered a usable payload, mirroring the ruleGaps
             // badge degrade contract.
-            conc && h('span', { className: 'aw-conbadge' + (conc.withinBudget ? '' : ' over'), title: t('badge.concurrencyHint') },
+            // WI-2026-0073 (AC3): global concurrency / rule-gap badges render on the tickets
+            // tab only (ticketOnlyBadges guard) — they are ticket-board metrics, not tab-shared.
+            ticketOnlyBadges(activeTab) && conc && h('span', { className: 'aw-conbadge' + (conc.withinBudget ? '' : ' over'), title: t('badge.concurrencyHint') },
               t('badge.concurrency').replace('{n}', conc.activeModelStreams).replace('{b}', conc.budget)),
-            gapTotal > 0 && h('span', { className: 'aw-gapbadge', title: t('badge.ruleGaps') }, `${gapTotal} ${t('detail.ruleGaps')}`),
+            ticketOnlyBadges(activeTab) && gapTotal > 0 && h('span', { className: 'aw-gapbadge', title: t('badge.ruleGaps') }, `${gapTotal} ${t('detail.ruleGaps')}`),
             // WI-2026-0071 (AC-10): quiet degrade badge — neutral pill, no error banner. Hidden
             // while auto refresh is off (design.md §2.1 降级态组装 flag 1).
             auto && sseDown && h('span', { className: 'aw-quietbadge', role: 'status', title: t('badge.sseDown') }, h('i'), t('badge.sseDown'))),
@@ -1437,7 +1488,7 @@ window.__ModuleLoader__.load({
       // drift-checked by test/board-sort.test.js (0021) and test/rule-gaps.test.js (0024).
       // 0059：__pure 双面——lib 镜像原语（仅供 test/board-sort.test.js 漂移守卫）+ 新的
       // dim×dir 排序原语（UI active 路径），沿用 0021 起的 __pure 测试面模式。
-      __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf, SORT_DIMS, SORT_DIRS, DEFAULT_SORT_DIM, DEFAULT_SORT_DIR, DEFAULT_SORT_PREF, normalizeSortPref, ticketIdSuffix, compareTicketIds, compareTicketsByDim, sortGroupedTicketsDimDir, LANE_DEFS, FILTER_ALL, FILTER_ENUMS, normalizeFilter, groupedLanesOf },
+      __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf, SORT_DIMS, SORT_DIRS, DEFAULT_SORT_DIM, DEFAULT_SORT_DIR, DEFAULT_SORT_PREF, normalizeSortPref, ticketIdSuffix, compareTicketIds, compareTicketsByDim, sortGroupedTicketsDimDir, LANE_DEFS, FILTER_ALL, FILTER_ENUMS, normalizeFilter, groupedLanesOf, projectSummaryOf, modesSummaryOf, ticketOnlyBadges },
     }
   },
 })
