@@ -88,6 +88,7 @@ tickets/WI-<年>-<序号>/           # 工单根目录（kebab，例如 tickets/
 - **TDD 合规可独立复核**（调度员核验 implement 时执行）：用 `git worktree add --detach <tmp> <RED 提交>` 在隔离目录复跑测试，确认先失败后通过；用完 `git worktree remove` + `git worktree prune`。比只读 `code-delivery.md` 的自述可靠。
 - **产物一致性门禁**（发布岗合并后必检）：`git diff <head_commit> <main> --stat` 为空，且两端 `git rev-parse <ref>^{tree}` 相同 ⇒ 发布产物 == 被测产物。**tag 是按需动作（ADR-0003，2026-12-27 需求方拍板）**：发布链默认不打 tag；需求方触发打 tag 时本门禁是前置，tag 必须等于清单版本。
 - **版本号策略**：仓库有版本清单（`package.json#version` 等）时，**开发**在 implement 最后一个提交按语义化版本升版本号；**发布**的 tag 必须等于清单版本号，不一致 → BLOCKED（发布岗不得自行改清单，那会破坏产物一致性）。没有版本清单的仓库，发布岗按 breaking/feature/fix 推断。
+- **autoAdvance 不空转**（2026-12-27，WI-2026-0063 ruleGap 分流）：`handoff autoAdvance` 只切棒、不产证据——含 testing/releasing 的流水线（quickfix 等）里，每棒的约定证据文件必须由对应岗位实际产出（testing → `test-report.md`，releasing → `release.md`）；evidence/ 为空的棒视为未完成，调度员不得凭 handoff 文案收口。
 
 ## 4. 质量底线（所有岗位）
 
