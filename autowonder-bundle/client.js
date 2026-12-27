@@ -953,14 +953,13 @@ window.__ModuleLoader__.load({
       // 票体约束的客户端护栏（服务端同款硬校验兜底）：P0/授权类与已开票条目禁用「立即开票」。
       const authBlocked = (e) => e.priority === 'P0' || /授权/.test(`${e.title} ${e.source || ''} ${e.note || ''}`)
       const field = (label, control) => h('div', { className: 'aw-field' }, h('label', null, label), control)
-      const head = h('div', { className: 'aw-header' },
-        h('div', null, h('h1', { className: 'aw-title' }, tr('backlog.title')), h('p', { className: 'aw-sub' }, tr('backlog.subtitle').replace('{n}', data?.counts?.total ?? 0))),
-        h('div', { className: 'aw-actions' },
-          h('span', { className: 'aw-conbadge', title: tr('backlog.openHint') }, tr('backlog.count.inflight').replace('{n}', active ?? 0)),
-          data?.counts?.digest > 0 && h('span', { className: 'aw-gapbadge', title: tr('backlog.subtitle') }, tr('backlog.count.pending').replace('{n}', data.counts.digest)),
-          !form && h(React.Fragment, null,
-            h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
-            h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm({ title: '', priority: 'P2', squad: 'solo', source: '' }) }, tr('backlog.add')))))
+      const head = h('div', { className: 'aw-toolbar' },
+        h('span', { className: 'aw-title-sm' }, tr('backlog.title')),
+        h('span', { className: 'aw-conbadge', title: tr('backlog.openHint') }, tr('backlog.count.inflight').replace('{n}', active ?? 0)),
+        data?.counts?.digest > 0 && h('span', { className: 'aw-gapbadge', title: tr('backlog.subtitle') }, tr('backlog.count.pending').replace('{n}', data.counts.digest)),
+        !form && h(React.Fragment, null,
+          h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
+          h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm({ title: '', priority: 'P2', squad: 'solo', source: '' }) }, tr('backlog.add'))))
       const formBox = form && h('div', { className: 'aw-card', style: { marginBottom: 12, cursor: 'default' } },
         h('div', { className: 'aw-row' },
           field(tr('backlog.desc'), h('input', { className: 'aw-input', value: form.title, onChange: set('title') })),
