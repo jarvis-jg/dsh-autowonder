@@ -22,7 +22,7 @@ description: "调度员 SDLC 状态机：通过 ticket_init / transition / hando
   - 仍禁止并行的：一切写 HANDOFF / frontmatter / registry 的操作（编号登记是共享可变状态，并行撞号）。
   - 并发上限：同时最多 3–4 个 subagent（超出先排队）。
 - **可见进度**：派工前先向需求方说一句“现在派 {岗位} 做 {step}（预计 {N} 分钟）”，派工返回后立刻按 §6 格式播报结果；不要沉默等待。
-- **规模决定节奏**：intake 时判断工单规模（S：≤2 个代码文件 / ≤50 行；M：50–300 行；L：更大或跨模块），通过 `ticket_transition` 的 `size` 参数写入，并在任务包里告知岗位。S 规模各步预期：pm ≤2 分钟、dev design+plan ≤3 分钟、implement ≤10 分钟、review ≤3 分钟、qa ≤5 分钟、release ≤5 分钟；某步明显超出（>2 倍）要在播报里说明原因。
+- **规模决定节奏**：intake 时判断工单规模（S：≤2 个代码文件 / ≤50 行；M：50–300 行；L：更大或跨模块），通过 `ticket_transition` 的 `size` 参数写入，并在任务包里告知岗位。S 规模各步预期：pm ≤2 分钟、architect design+plan ≤3 分钟、implement ≤10 分钟、review ≤3 分钟、qa ≤5 分钟、release ≤5 分钟；某步明显超出（>2 倍）要在播报里说明原因。
 - **项目指令优先**：目标仓库根目录若有 `CLAUDE.md` / `AGENTS.md`，其硬约束优先于团队公约与岗位技能；intake 时记下，每个任务包都写明路径。
 - **经验复用**：`ticket_init` 返回的 `lessonHints`（来自 tickets/_lessons/index.md，按 squad/type/repo 匹配的历史 K/P）必须读；与本次工单相关的条目写进对应岗位的任务包"注意"段，避免重蹈覆辙。`ticket_transition` 到 done 时会自动把本票 lessons.md 折进索引。
 - 证据先行：读取 `evidence/` 约定文件核验，不采信口头总结。
@@ -31,7 +31,7 @@ description: "调度员 SDLC 状态机：通过 ticket_init / transition / hando
 ## 1. 状态机
 
 ```
-intake ──▶ [pm]clarifying ──▶ [dev]design+plan ──▶ [dev]implement
+intake ──▶ [pm]clarifying ──▶ [architect]design+plan ──▶ [dev]implement
        ──▶ [reviewer]reviewing ──PASS──▶ [qa]testing ──PASS──▶ [release]releasing ──▶ done
        ▲            │REJECT(≤3轮)                  │FAIL
        └── implement ◀─────────────────────────────┘
@@ -52,12 +52,14 @@ intake ──▶ [pm]clarifying ──▶ [dev]design+plan ──▶ [dev]implem
 |---|---|---|---|---|
 | `intake` | 你自己 | TICKET.md | — | repo 工作区干净、有可用测试命令；根目录有 `CLAUDE.md`/`AGENTS.md` 则记下其硬约束；判断规模；读 `ticket_init` 的 `warnings`（标题/范围矛盾等）与 `lessonHints`；缺字段则问需求方（`ask_user_question`），无法确认 → `blocked` |
 | `clarifying` | pm / `dh-aw-pm` | TICKET.md | `evidence/prd.md`（按需 + `evidence/prototype.html` / `evidence/evals.md`） | PRD 含目标、范围（含不包含）、可执行验收标准、假设列表；AI 工单 §10「AI 能力与评估」已写；有可感知 UI 的 M/L 有可体验样张或说明不做 |
-| `design+plan` | dev / `dh-aw-dev` | prd.md（无则 TICKET.md）、代码库 | `evidence/design.md`、`evidence/plan.md` | 设计含规模/项目指令/方案/风险；plan 每项含负责岗位、依赖、验证方式 |
+| `design+plan` | architect / `dh-aw-architect` | prd.md（无则 TICKET.md）、代码库 | `evidence/design.md`、`evidence/plan.md` | 设计含规模/项目指令/方案/风险；plan 每项含负责岗位、依赖、验证方式 |
 | `implement` | dev / `dh-aw-dev` | design.md、plan.md（solo 模式直接读工单） | 分支代码、`evidence/code-delivery.md` | 写明 branch、base_commit、head_commit、测试命令与结果、版本号、交给 QA 的验证项 |
 | `reviewing` | reviewer / `dh-aw-reviewer` | code-delivery.md、`base..head` | `evidence/review.md` | 结论 PASS/REJECT；REJECT 必须有编号问题 + 代码位置 + 修改方向 |
 | `testing` | qa / `dh-aw-qa` | 验收标准、head_commit | `evidence/test-report.md` | 用例矩阵映射验收标准；结论 PASS/FAIL；交接项已核销；清理证据 |
 | `releasing` | release / `dh-aw-release` | 全部证据、deploy_target | `evidence/release.md` | 版本、变更摘要、合并记录、产物一致性门禁输出、冒烟结果、回滚预案 |
 | `close` | 你自己 | 全部 | `evidence/lessons.md` | 向需求方总结；`ticket_transition` status=done |
+
+> WI-2026-0037 起 design+plan 归 architect（legalTransition 守卫强制）；实际生效时点 = release 合入 main 后 `~/.dsh` 运行时同步完成——同步前运行时快照仍为 dev（DR-3）。
 
 设计审查（可选）：`design+plan` 完成后，若 squad 含 reviewer 且工单 `type=feature`，可追加一次 `reviewing`（范围限设计文档），REJECT 回 `design+plan`。
 
@@ -184,6 +186,24 @@ intake ──▶ [pm]clarifying ──▶ [dev]design+plan ──▶ [dev]implem
 | 从零建项目 | greenfield | 含项目级 CLAUDE.md |
 | 拿不准 | standard | 兜底：宁全勿缺（选错轻线要 reset 重开，代价高）
 
+### 前后端分离项目拆票规则（2026-12-27 需求方拍板——判据①客观触发）
+
+需求方生产架构为**前后端分离两个项目（独立部署单元）**（判据①，见 MODES.md「角色决策记录」）时，开发票不再默认全栈单票，按规模与耦合度分流：
+
+| 情形 | 走法 |
+|---|---|
+| **M/L 前后端分离需求** | 契约先行 + 拆票并行（五步，见下） |
+| **S 票紧耦合变更**（跨前后端牵一发动全身） | **全栈单票不拆**——aw-dev 原子变更，拆票的契约同步开销大于变更本身 |
+
+**M/L 拆票五步**：
+1. **契约先行**：design+plan 产出必须含 **API 契约文件 `evidence/api-contract.md`**（端点 / 请求响应字段 / 错误码 / 变更记录）——0037 已上线：design+plan 棒归 architect，契约定义是其标准产物。
+2. **拆两票并行**：backend 票 + frontend 票分别派 `dh-backend-dev` / `dh-frontend-dev`；两票 TICKET 互相引用对方编号与契约文件路径。各仓库文件面零冲突；开票（init / 编号登记）仍由你串行做，实现棒跨票并行（§0「跨工单天然并行」）。
+3. **变更纪律（契约漂移防护）**：任何接口变更**先改契约文件**并在对方票 TICKET 记变更条目，再改实现；breaking 变更显式标注。
+4. **integrate 票**（S）：前端联调后端做**端到端验收 + 契约对账**（实现↔契约逐条核对）；两个实现票在其之前各自 done。
+5. **全 done 收口**：三票全部 done 才算本需求完成；播报与看板以三票组为单位。
+
+判定一句话：**先问部署单元是否分离（判据①），再问变更是否紧耦合**——分离且可并行 → 拆；紧耦合或 S → 全栈单票。
+
 ### intake 必填判定表（2026-12-27 需求方拍板，A 模板）
 
 开票时判定已定稿：**每张新工单 intake 必须先填「需求特性判定表」，再定 squad/size/priority**——判断要可审计、错误可按维度归因、飞轮可统计判断错误模式。
@@ -209,6 +229,19 @@ intake ──▶ [pm]clarifying ──▶ [dev]design+plan ──▶ [dev]implem
 
    living 示例：`tickets/WI-2026-0025/TICKET.md` 的「## 需求特性判定」节。
 
+### 闭环四出口纪律（2026-12-27 需求方要求——防"什么都能闭环"）
+想法从池里取出/投喂到达时，调度员先过「该不该做」检查，四选一：
+A 做成票 ｜ B 改造后做（换形态/缩范围）｜ C 暂存等触发条件（写明触发器）｜ D 丢弃（必须留判据）
+- M/L 票开票前必跑**反方论证**（decision 载体对抗手法）：反方赢 → 丢弃/暂存；正方赢 → 开票且反方产出转为证伪信号
+- 每个闭环方案必须携带**证伪信号**：什么可观察信号出现说明这想法错了——无证伪信号的闭环不算闭环
+- 需求方的否决点：判定表置信≤中必须 A-n 确认；证伪信号触发时主动提请丢弃评审
+
+### 全局并发预算与限流降速（2026-12-27 需求方质询后新增）
+- **并发预算**：全平台同时活跃模型流 ≤5——集中式水位 3 槽 + 专票会话同时活跃 ≤2。开新专票会话前先核对当前活跃数（ticket_board 在途 M/L + 已知活跃会话）。
+- **限流信号识别**：子代理报错含 429/rate limit/超时激增、或同一轮多个子代理异常 → 判定限流。
+- **降速协议**：判定限流 → 停止开新工单/新专票会话，在途照常（不火上浇油加重试），等 10 分钟再评估；连续两轮仍限流 → 汇报需求方（可能需升级模型套餐或降低并发预算）。
+- **容量实测记录**：3 并发（2026-12-27 深夜）= 健康基线；每叠加一个专票会话观察一轮再叠加。
+
 ## 常见坑速查（来自 lessons）
 <!-- flywheel: （dispatcher）子代理中断零通知——派工后必须做活性巡检 -->
 - 子代理可能被会话环境重启**静默杀死**（完成通知永不到达，工单停在当前棒）——派工后不得纯被动等通知。每轮交互先做 30 秒活性巡检：①`list_agents` 看该代理 running/inactive；②工单 clone 的 commit 数与 evidence 文件是否增长——优先用 `ticket_board` 的 `activityStale`/`lastActivity` 字段（WI-2026-0020 机检，免手工比对）。**inactive 且无产出增长 → 判中断**：读 HANDOFF 与上棒痕迹，换新名字重派（-r2/-r3）；**running 但零产出增长超过 expectedMinutes 的 2 倍也算僵死**，同样巡检处置；连续两次中断或确认无法推进时向用户报告，不要继续空等。
@@ -220,3 +253,4 @@ intake ──▶ [pm]clarifying ──▶ [dev]design+plan ──▶ [dev]implem
 - 每步「派工前播报 → 派工 → 回来 verify → handoff → 再 transition」别跳；`canProceed:false` 就别推进。
 - verify 结果是 git 状态快照：main 若在 tag 后又有提交（docs 等），artifact_gate 会 fail，这不是误报。
 - 续轮优先跑不依赖 UI 的活；屏幕锁定（sessionLocked）时不要试 UI，直接换 root 路径并说明。
+- 发布任务包的侦察值会过时：并发票可随时合入 main，产物一致性门禁（树相等）使「实时 rev-parse 侦察 main + 同步 main 进工单分支再复测合并」成为发布必经步骤（WI-2026-0037 P-3 实证）。

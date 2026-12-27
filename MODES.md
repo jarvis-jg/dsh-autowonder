@@ -26,13 +26,20 @@
 |---|---|
 | mode 字段 | `it`（缺省值——工单 frontmatter 不写 mode 即本模式） |
 | 调度人格 | `dh-aw-dispatcher`（引用项——modes.json `it.dispatcher` 字段，存裸 id `aw-dispatcher`） |
-| 角色池 | `aw-*` 六岗（dispatcher / pm / dev / reviewer / qa / release）+ 池子全员（并列 preset 均可裁量点名）——**纯角色池，不承担模式入口语义** |
+| 角色池 | `aw-*` 七岗（dispatcher / pm / architect / dev / reviewer / qa / release——architect 为治理角色，design+plan 棒归属，WI-2026-0037 落地）+ 前后端双角色（frontend-dev / backend-dev，WI-2026-0039 落地）+ 池子全员（并列 preset 均可裁量点名）——**纯角色池，不承担模式入口语义** |
 | 流水线库 | squads 全部 7 条：standard / fullchain / solo / quickfix / dev-review / greenfield / decision |
+| roleBindings（说明） | design+plan → `aw-architect`：STEP_ROLE 已改绑，legalTransition 守卫对含设计棒的票强制 assignee=architect；IT 模式 roleBindings 数据模型待 WI-2026-0030 落地后进 modes 数据 |
 | 产物载体 | ticket（TICKET / HANDOFF / LOG / evidence）+ ADR（decisions/） |
 | 入口 | 看板或会话直呼调度员 |
 | 机器真源 | modes.json `it` 条目（`builtin:true` 只读；文件缺失 / 无 it 条目时由代码常量兜底） |
 
 质量关键路径走预编排小队（状态机 + 审计 + 经验飞轮兜底）；探索 / 轻量 / 一次性任务走池子自由点名（调度员裁量）。
+
+**开发角色三态（2026-12-27 判据①触发，WI-2026-0039 落地）**：
+
+1. **aw-dev 全栈**：服务 S 票与单栈项目——原子变更、上下文连贯，仍是缺省选择；
+2. **frontend-dev + backend-dev 双角色**：服务前后端分离项目的 M/L 票——契约先行（design+plan 产 API 契约文件）、backend/frontend 两票并行、integrate 票端到端联调收口（拆票规则见调度员技能「前后端分离项目拆票规则」段）；
+3. **选用规则 = 拆分判据①**：部署单元前后端分离且需求可按仓库切开 → 双角色；否则全栈。判据②③④（QA 打回信号 / 单票需并行 / dev 上下文超载）任一触发同样切双角色。
 
 ### 模式② 护士主管模式（规划 · mode=`nurse`）
 
@@ -84,3 +91,40 @@
 - 调度员技能 `sdlc-pipeline`「场景路由」段：执行层路由（mode 选择 → squad 选择，两层都要走）；
 - AGENTS.md：患者隐私条款——nurse 模式载体脱敏纪律的硬约束来源（工单内容与看板展示同规则）；
 - `IT_TEAM_CHARTER.md` / `CONSTITUTION.md`：IT 模式内的效力顺序不变（宪法 > 公约 > 技能 > 单棒任务包）。
+
+
+## 演进约定（2026-12-27 需求方拍板）
+
+模式与专票会话机制**保持现状**，待实际场景案例积累后优化。触发案例来源：0029 试点运行（首个专票会话实战）、真实 M/L 票流动、护士模式真实使用反馈。优化候补（已在池/文档）：并发预算看板显示（0036）、mode 看板筛选、nurse 推进机制、repo 必填放宽。
+
+
+## 角色拆分判据总表（2026-12-27 系统化落档）
+
+**核心原则：拆分由可观察信号触发，不由"感觉分工细就好"触发。**
+
+### 六类触发场景
+| 类型 | 触发信号 | 拆什么 | 先例 |
+|---|---|---|---|
+| ①知识域割裂 | 交付物技术栈/领域正交 | 独立角色 | frontend-dev/backend-dev（0039） |
+| ②质量信号 | QA 打回模式化且修复不属于现有角色技能域 | 专业角色 | ui-designer 判据（待触发） |
+| ③职责分离（制度性） | 宪法/合规要求设计者不实现自己的设计 | 治理角色 | architect（0037 已落地）——不受负载约束 |
+| ④上下文超载 | compression 频繁/打回率随复杂度上升 | 先拆票，再拆角色 | M/L 拆 backend/frontend 两票先例 |
+| ⑤权限边界 | 能力集/权限冲突 | 权限角色 | 调度员 vs 岗位已分 |
+| ⑥语言/生态 | 多语言项目并存+语言级质量信号 | 技能包→语言角色 | 两层方案（已定，暂存） |
+
+### 反信号清单（坚决不拆）
+①感觉分工细就好（无数据）②单栈小项目 ③负载低 ④拆分后需频繁互相求助（Flat 反例）⑤模型天然多能力且无质量信号
+
+### 执行机制
+飞轮捕捉打回模式 → 早会例行检查触发信号 → 拆分决策走 decision 载体（对抗论证，0022 先例）→ 裁决进 ADR。反面教材：双派事故中"拆新角色接手"是错误解法（正确=等待/续做）——拆分不是万能锤子。
+
+## 角色决策记录（2026-12-27 需求方质询后定）
+
+**aw-dev = 全栈角色**（保留，继续服务 S 票 / 单栈项目）：单栈代码库（autowonder-bundle 无前后端构建割裂）、今晚 8+ 票 QA 零前端弱信号、上下文连贯性价值。
+
+**拆分触发判据**（任一触发 → 拆 frontend-dev/backend-dev，roleBindings 一行改配置）：
+①代码库前后端分离成两个部署单元 ②前端交付物反复 QA 打回（视觉/交互质量信号） ③单票需前后端并行开发 ④dev 单票上下文超载。
+
+**已拆出的视觉职责**：prototype 步骤 + ui-designer（0038）——dev 保留"按原型实现"，视觉专业归 ui-designer。
+
+**状态更新（2026-12-27 晚，WI-2026-0039）**：判据①客观触发（需求方生产架构 = 前后端分离两个项目）→ frontend-dev / backend-dev 已落地；选用走模式①「开发角色三态」，拆票走调度员技能「前后端分离项目拆票规则」段。

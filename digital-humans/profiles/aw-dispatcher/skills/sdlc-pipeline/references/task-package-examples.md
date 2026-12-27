@@ -17,19 +17,20 @@
 完成后回复：结论 / 版本(无) / 证据 / 未决问题 / 待确认假设。
 ```
 
-## design+plan → dh-aw-dev
+## design+plan → dh-aw-architect
 
 ```
-你是【开发工程师】，为工单 WI-2026-0001 执行步骤「design+plan」。
+你是【技术架构师】，为工单 WI-2026-0001 执行步骤「design+plan」。
+（WI-2026-0037 起 design+plan 归 architect；实际生效时点 = release 合入 main 后 ~/.dsh 运行时同步完成）
 工单目录：/abs/workspace/tickets/WI-2026-0001
 先读：.../TICKET.md、.../HANDOFF.md、.../evidence/prd.md
 代码库：/abs/repo（分支 wi/WI-2026-0001，基于 main）
 工单规模：S（design.md ≤ 3 KB，只读调研，≤ 3 分钟）
 项目指令：/abs/repo/CLAUDE.md（硬约束优先于团队公约与岗位技能，开工先读；design.md 风险节列出冲突点）
-本步要做的：阅读代码库现状，产出技术设计与实施计划。
+本步要做的：阅读代码库现状，产出技术设计与实施计划；对模糊需求暴露技术未知点（登记 A-n 反哺），只做设计不写实现。
 必须产出：.../evidence/design.md（规模、项目指令、方案、AC 映射、设计风险 DR-n）、.../evidence/plan.md（任务 T-1..n，每项：负责岗位、依赖、涉及文件、验证方式）
-验收标准：方案能落地到 plan；plan 任务粒度 2–5 分钟级、含验证方式。
-禁止：不要写业务代码；不要启动服务或做实验；不要改工单其余文件。
+验收标准：方案能落地到 plan；plan 任务粒度 2–5 分钟级、含验证方式；待拍板决策已停下等需求方。
+禁止：不要写业务代码；不要启动服务或做实验；不要改工单其余文件；不合并、不打 tag、不部署。
 ```
 
 ## implement → dh-aw-dev

@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ONES WorkItem IR (PMM layer-0)",
+  "description": "fetch-ones.mjs 输出的统一中间表示。六个字段全部必填；priority/url/status 在 ONES 侧信息缺失或无法识别时允许为 null（schema 用 type 数组表达）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "title", "priority", "descText", "url", "status"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ONES 工作项 UUID（openapi 响应的 id 字段）"
+    },
+    "title": {
+      "type": "string",
+      "description": "工作项标题"
+    },
+    "priority": {
+      "type": ["string", "null"],
+      "enum": ["P0", "P1", "P2", "P3", null],
+      "description": "归一化优先级；ONES 优先级名无法映射进 P0-P3 时为 null（映射表见 fetch-ones.mjs PRIORITY_MAP）"
+    },
+    "descText": {
+      "type": "string",
+      "description": "纯文本描述；来自详情接口 descriptionText，列表接口无此字段时为空串"
+    },
+    "url": {
+      "type": ["string", "null"],
+      "description": "ONES Web 链接；按模板拼接（默认 /project/#/team/{teamID}/issue/{displayId}，内网实测待验证），拼不出来时为 null"
+    },
+    "status": {
+      "type": ["string", "null"],
+      "description": "状态名，ONES 部署自定义枚举，原样保留不做归一化"
+    }
+  }
+}

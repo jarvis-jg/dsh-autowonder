@@ -2,6 +2,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { readTicketRoster, foldAll, attribute, workspaceSessionDir } from './lib/fold.js'
+import { resolveDailyBudget, budgetView } from './lib/budget.js'
 
 export const name = 'ticket-usage'
 export const inject = ['webServer']
@@ -48,6 +49,7 @@ export async function apply(ctx, config) {
   let snapshotAt = 0
   let inflight = null
   let lastError = null
+  let lastBudgetWarn = null
 
   function persistCache() {
     try {
@@ -65,6 +67,15 @@ export async function apply(ctx, config) {
     const roster = readTicketRoster(ticketsDir)
     const { sessions, scanned } = foldAll({ sessionsDir, roster, cache })
     const result = attribute(sessions, roster)
+    // Daily budget is read where the summary is assembled, so an env change
+    // takes effect on the next rebuild. Warn only when the rejected value
+    // changes, so a stale bad env does not spam the log every minute.
+    const cfg = resolveDailyBudget(process.env?.DAILY_BUDGET_TOKENS, (msg) => {
+      if (msg === lastBudgetWarn) return
+      lastBudgetWarn = msg
+      ctx.logger?.warn?.(`ticket-usage: ${msg}`)
+    })
+    const budget = budgetView(result.days, cfg.budget)
     snapshot = {
       generatedAt: new Date().toISOString(),
       buildMs: Date.now() - started,
@@ -75,6 +86,8 @@ export async function apply(ctx, config) {
       sessionsDir,
       ticketsDir,
       ...result,
+      budget,
+      exceeded: budget.ratio >= 1,
     }
     snapshotAt = Date.now()
     lastError = null

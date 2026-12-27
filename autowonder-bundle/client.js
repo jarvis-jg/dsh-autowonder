@@ -55,6 +55,9 @@ window.__ModuleLoader__.load({
       'card.usage': '用量',
       // WI-2026-0024: rule gaps — drawer section + header badge.
       'detail.ruleGaps': '规范缺口', 'detail.noRuleGaps': '无未分流缺口', 'badge.ruleGaps': '未分流规范缺口',
+      // WI-2026-0036: global concurrency budget badge (估算口径见 lib/routes.js activeModelStreamsOf).
+      'badge.concurrency': '并发 {n}/{b}',
+      'badge.concurrencyHint': '活跃模型流估算（上界）：在途工单每票 1 + 常驻值守/巡检 2；预算 5，超预算转黄提示降速',
       'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
       'msg.presetUnavailable': '无法发起会话：uiWorkspace 不可用', 'msg.saved': '已保存',
       'tab.projects': '项目',
@@ -107,6 +110,9 @@ window.__ModuleLoader__.load({
       'card.usage': 'usage',
       // WI-2026-0024: rule gaps — drawer section + header badge.
       'detail.ruleGaps': 'Rule gaps', 'detail.noRuleGaps': 'No unrouted gaps', 'badge.ruleGaps': 'Unrouted rule gaps',
+      // WI-2026-0036: global concurrency budget badge (estimation seam: lib/routes.js activeModelStreamsOf).
+      'badge.concurrency': 'Concurrency {n}/{b}',
+      'badge.concurrencyHint': 'Active model streams estimate (upper bound): 1 per in-flight ticket + 2 resident duty/patrol sessions; budget 5 — amber means over, throttle new sessions',
       'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
       'msg.presetUnavailable': 'Cannot start session: uiWorkspace unavailable', 'msg.saved': 'Saved',
       'tab.projects': 'Projects',
@@ -210,6 +216,8 @@ window.__ModuleLoader__.load({
 .aw-err{font-size:11px;color:#e5484d}
 .aw-warn{font-size:12px;color:#b7791f;background:rgba(183,121,31,.08);border:1px solid rgba(183,121,31,.3);border-radius:6px;padding:6px 10px}
 .aw-gapbadge{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid rgba(183,121,31,.4);background:rgba(183,121,31,.08);color:#b7791f;font-weight:600}
+.aw-conbadge{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--border-1,#d8dee4);background:var(--bg-2,#f6f8fa);color:var(--text-2,#4b5563);font-weight:600}
+.aw-conbadge.over{border-color:rgba(183,121,31,.4);background:rgba(183,121,31,.08);color:#b7791f}
 `
 
     function fmtMinutes(m) { if (m == null) return '—'; if (m < 60) return `${m} min`; return `${Math.floor(m / 60)}h ${m % 60}m` }
@@ -881,20 +889,29 @@ window.__ModuleLoader__.load({
       const loadGaps = useCallback(() => api('/autowonder/rule-gaps?status=open')
         .then((d) => setGapTotal(openGapTotalOf(d)))
         .catch(() => setGapTotal(null)), [])
+      // WI-2026-0036: global concurrency estimate badge. One fetch fired alongside every board
+      // load (mount / SSE / polling fallback), same silent-degrade contract as loadGaps: on
+      // failure or an unusable payload `conc` becomes null and the badge simply does not
+      // render — this data never blocks the board.
+      const [conc, setConc] = useState(null)
+      const loadConc = useCallback(() => api('/autowonder/concurrency')
+        .then((d) => setConc(d && Number.isFinite(d.activeModelStreams) && Number.isFinite(d.budget) ? d : null))
+        .catch(() => setConc(null)), [])
       // ROADMAP 10.4 — server-sent events replace polling; fall back to 5 s polling if SSE dies.
       useEffect(() => {
         load()
         loadGaps()
+        loadConc()
         if (!auto) return
         let iv = null
         let es = null
         try {
           es = new EventSource('autowonder/events')
-          es.onmessage = () => { load(); loadGaps() }
-          es.onerror = () => { if (!iv) iv = setInterval(() => { load(); loadGaps() }, 5000) }
-        } catch { iv = setInterval(() => { load(); loadGaps() }, 5000) }
+          es.onmessage = () => { load(); loadGaps(); loadConc() }
+          es.onerror = () => { if (!iv) iv = setInterval(() => { load(); loadGaps(); loadConc() }, 5000) }
+        } catch { iv = setInterval(() => { load(); loadGaps(); loadConc() }, 5000) }
         return () => { if (es) es.close(); if (iv) clearInterval(iv) }
-      }, [auto, load, loadGaps])
+      }, [auto, load, loadGaps, loadConc])
       useEffect(() => { try { localStorage.setItem('aw.selected', JSON.stringify(selected)) } catch {} }, [selected])
       useEffect(() => { if (!toastMsg) return; const id = setTimeout(() => setToastMsg(null), 3200); return () => clearTimeout(id) }, [toastMsg])
 
@@ -918,6 +935,11 @@ window.__ModuleLoader__.load({
       const header = h('div', { className: 'aw-header' },
         h('div', null, h('h1', { className: 'aw-title' }, t('page.title')), h('p', { className: 'aw-sub' }, `${t('page.subtitle')} · ${t('page.active').replace('{a}', active).replace('{b}', all.length)}`)),
         h('div', { className: 'aw-actions' },
+          // WI-2026-0036: concurrency estimate badge (normal color within budget, amber over) —
+          // rendered only when /concurrency delivered a usable payload, mirroring the ruleGaps
+          // badge degrade contract.
+          conc && h('span', { className: 'aw-conbadge' + (conc.withinBudget ? '' : ' over'), title: t('badge.concurrencyHint') },
+            t('badge.concurrency').replace('{n}', conc.activeModelStreams).replace('{b}', conc.budget)),
           gapTotal > 0 && h('span', { className: 'aw-gapbadge', title: t('badge.ruleGaps') }, `${gapTotal} ${t('detail.ruleGaps')}`),
           h('div', { className: 'aw-tabs', role: 'tablist' },
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'tickets', className: 'aw-tab' + (tab === 'tickets' ? ' on' : ''), onClick: () => setTab('tickets') }, tr('tab.tickets')),
