@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { existsSync } from 'node:fs' // WI-2026-0048: ws() 回退分支（L72/L75）探测 tickets/ 用
 
 export const name = 'autowonder'
 // workingDirectory / workspaceRegistry are read opportunistically via ctx.get() so the plugin
