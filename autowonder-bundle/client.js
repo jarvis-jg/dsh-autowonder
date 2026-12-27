@@ -381,6 +381,41 @@ window.__ModuleLoader__.load({
       return entries.map(([ws, list]) => [ws, [...(Array.isArray(list) ? list : [])].sort((x, y) => compareTicketsByDim(x, y, dim, dir, usageMap))])
     }
 
+    /* ───────── WI-2026-0071 (0062-A) — kanban lane builder (pure) ─────────
+     * Prototype board.html / design.md §2.1: the main view is a status swimlane board —
+     * exactly SIX active lanes; done/cancelled live in the right-hand fold (NOT a seventh
+     * lane); intake+clarifying+planning merge into the pending lane (DR-1, card badges keep
+     * the real status). dim×dir sorts INSIDE each lane (V-e) reusing the 0059 primitives;
+     * usage no-data sinks last in BOTH directions (V-d). The status filter is card-level:
+     * lane structure is constant, only membership/counts change. Unknown statuses are
+     * ignored. Consumes board-all's flat tickets (groups[].tickets[] already carries every
+     * needed field — zero route changes, design.md §1/§3). */
+    const LANE_DEFS = [
+      { key: 'pending', dot: 'idle', statuses: ['intake', 'clarifying', 'planning'] },
+      { key: 'implementing', dot: 'brand', statuses: ['implementing'] },
+      { key: 'reviewing', dot: 'brand', statuses: ['reviewing'] },
+      { key: 'testing', dot: 'brand', statuses: ['testing'] },
+      { key: 'releasing', dot: 'brand', statuses: ['releasing'] },
+      { key: 'blocked', dot: 'err', statuses: ['blocked'] },
+    ]
+    // localStorage aw.filter read guard: 'all' or a pipeline status; junk → 'all'.
+    // UI dropdown shows the prototype's 8 options (all + 7 statuses); the guard whitelist
+    // accepts all 10 statuses so hand-edited-but-valid values are never falsely reset.
+    const FILTER_ALL = 'all'
+    const FILTER_ENUMS = ['intake', 'clarifying', 'planning', 'implementing', 'reviewing', 'testing', 'releasing', 'blocked', 'done', 'cancelled']
+    function normalizeFilter(v, fallback = FILTER_ALL) { return v === FILTER_ALL || FILTER_ENUMS.includes(v) ? v : fallback }
+    function groupedLanesOf(tickets, dim, dir, usageMap, filter = FILTER_ALL) {
+      const list = Array.isArray(tickets) ? tickets : []
+      const f = filter === FILTER_ALL ? null : filter
+      const inScope = (x) => !f || (x && x.status === f)
+      const byDim = (a, b) => compareTicketsByDim(a, b, dim, dir, usageMap)
+      const pick = (pred) => list.filter((x) => x && pred(x) && inScope(x)).sort(byDim)
+      return {
+        lanes: LANE_DEFS.map((def) => ({ key: def.key, dot: def.dot, tickets: pick((x) => def.statuses.includes(x.status)) })),
+        fold: { done: pick((x) => x.status === 'done'), cancelled: pick((x) => x.status === 'cancelled') },
+      }
+    }
+
     /* ───────── WI-2026-0024 — rule gaps (client copy) ─────────
      * Canonical implementation: lib/routes.js openGapTotalOf — same loader constraint as the sort
      * primitives above (no relative require), so the browser copy is inline. Counts open gaps
@@ -1246,7 +1281,7 @@ window.__ModuleLoader__.load({
       // drift-checked by test/board-sort.test.js (0021) and test/rule-gaps.test.js (0024).
       // 0059：__pure 双面——lib 镜像原语（仅供 test/board-sort.test.js 漂移守卫）+ 新的
       // dim×dir 排序原语（UI active 路径），沿用 0021 起的 __pure 测试面模式。
-      __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf, SORT_DIMS, SORT_DIRS, DEFAULT_SORT_DIM, DEFAULT_SORT_DIR, DEFAULT_SORT_PREF, normalizeSortPref, ticketIdSuffix, compareTicketIds, compareTicketsByDim, sortGroupedTicketsDimDir },
+      __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf, SORT_DIMS, SORT_DIRS, DEFAULT_SORT_DIM, DEFAULT_SORT_DIR, DEFAULT_SORT_PREF, normalizeSortPref, ticketIdSuffix, compareTicketIds, compareTicketsByDim, sortGroupedTicketsDimDir, LANE_DEFS, FILTER_ALL, FILTER_ENUMS, normalizeFilter, groupedLanesOf },
     }
   },
 })
