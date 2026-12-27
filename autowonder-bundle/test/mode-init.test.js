@@ -182,3 +182,69 @@ test('index.js ticket_init execute 把 loadModes 结果作为第 4 参传给 ini
   assert.match(index, /loadModes\(workspace\)/, 'execute 内加载 modes 清单')
   assert.match(index, /initTicket\)\(workspace, squads, args, modes\)/, '第 4 参注入 initTicket')
 })
+
+/* ─────────────── WI-2026-0029 — nurse 正式白名单（squads:['nurse-mgmt']，复用 0030 initTicket 校验） ─────────────── */
+
+// 0029 正式条目 fixture（与 release 经 POST /modes 建档的 payload 同构；roleBindings 键=机器岗位，A-4 拍板）
+const NURSE_MODE_0029 = {
+  id: 'nurse', name: '护士主管模式', builtin: false, enabled: true,
+  dispatcher: 'dental-director', roles: ['dental-director', 'head-nurse', 'ppt-expert'],
+  roleBindings: { pm: 'dental-director', architect: 'head-nurse', reviewer: 'dental-director', release: 'dental-director' },
+  squads: ['nurse-mgmt'], entry: '诊所会话 / IM',
+}
+
+async function tmpWsNurse() {
+  const ws = await tmpWs()
+  await writeFile(
+    join(ws, 'squads', 'nurse-mgmt.yaml'),
+    'steps:\n  - clarifying\n  - design+plan\n  - reviewing\n  - releasing\nroles:\n  - pm\n  - architect\n  - reviewer\n  - release\n',
+  )
+  return ws
+}
+
+test('0029: mode=nurse + squad=nurse-mgmt → 创建成功且 fm.mode=nurse（白名单正向落盘）', async () => {
+  const ws = await tmpWsNurse()
+  try {
+    ws2 = join(ws, 'repo')
+    await mkdir(ws2, { recursive: true })
+    const modes = [BUILTIN_MODES.it, NURSE_MODE_0029]
+    const r = await initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ mode: 'nurse', squad: 'nurse-mgmt' }), modes)
+    assert.equal(r.action, 'created')
+    const t = await ticketFm(ws)
+    assert.equal(t.fm.mode, 'nurse', 'fm.mode 落盘（非 it 模式写键，0030 FM_ORDER 语义）')
+    assert.equal(t.fm.squad, 'nurse-mgmt')
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('0029: nurse 票传 standard → ERR_MODE_SQUAD（nurse 白名单不含 IT 流水线）', async () => {
+  const ws = await tmpWsNurse()
+  try {
+    ws2 = join(ws, 'repo')
+    await mkdir(ws2, { recursive: true })
+    await assert.rejects(
+      async () => initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ mode: 'nurse', squad: 'standard' }), [BUILTIN_MODES.it, NURSE_MODE_0029]),
+      (e) => {
+        assert.match(e.message, /ERR_MODE_SQUAD/)
+        assert.match(e.message, /standard/, '越界的 squad 名出现')
+        assert.match(e.message, /nurse-mgmt/, '报错列出 nurse 模式可用流水线（DEC-3 单向权威）')
+        return true
+      },
+    )
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('0029: it 票传 nurse-mgmt → ERR_MODE_SQUAD（IT 白名单不含护士流水线，双向防串）', async () => {
+  const ws = await tmpWsNurse()
+  try {
+    ws2 = join(ws, 'repo')
+    await mkdir(ws2, { recursive: true })
+    await assert.rejects(
+      async () => initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ mode: 'it', squad: 'nurse-mgmt' }), [BUILTIN_MODES.it, NURSE_MODE_0029]),
+      (e) => {
+        assert.match(e.message, /ERR_MODE_SQUAD/)
+        assert.match(e.message, /nurse-mgmt/, '越界的 squad 名出现')
+        return true
+      },
+    )
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})

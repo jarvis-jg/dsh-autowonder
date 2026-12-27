@@ -144,3 +144,74 @@ test('expectedStepMinutes scales by size; board rows carry stepMinutes/stale', a
   assert.equal(expectedStepMinutes('intake', 'S'), null)
   assert.equal(expectedStepMinutes('close', 'S'), 3)
 })
+
+test('WI-2026-0029: nurse-mgmt squad 由 loadSquads 载入，序列与角色按设计落位', async () => {
+  const { loadSquads } = await import('../lib/ticket-store.js')
+  const { join } = await import('node:path')
+  const squadsDir = join(import.meta.dirname, '..', '..', 'squads')
+  const squads = await loadSquads(squadsDir)
+  const nm = squads['nurse-mgmt']
+  assert.ok(nm, 'squads/nurse-mgmt.yaml 被 loadSquads 载入（S-mgmt 缺文件即红）')
+  assert.deepEqual(nm.steps, ['clarifying', 'design+plan', 'reviewing', 'releasing'], '四步：老总拆解→护士长初稿→老总消化→老总签发')
+  assert.deepEqual(nm.roles, ['pm', 'architect', 'reviewer', 'release'], 'roles 用机器岗位键（A-4，STEP_ROLE 守卫兼容）')
+})
+
+test('WI-2026-0029: nurse-mgmt 全流程正走 + 一次打回迭代 + close', async () => {
+  const { loadSquads } = await import('../lib/ticket-store.js')
+  const { join } = await import('node:path')
+  const nm = (await loadSquads(join(import.meta.dirname, '..', '..', 'squads')))['nurse-mgmt']
+  const T2 = (fm, to) => legalTransition(fm, to, nm)
+  const ok = [
+    ['intake→clarifying（老总拆解）', { status: 'intake', step: 'intake', squad: 'nurse-mgmt' }, { status: 'clarifying', step: 'clarifying' }],
+    ['clarifying→design+plan（护士长初稿）', { status: 'clarifying', step: 'clarifying', squad: 'nurse-mgmt' }, { status: 'planning', step: 'design+plan' }],
+    ['design+plan→reviewing（老总消化）', { status: 'planning', step: 'design+plan', squad: 'nurse-mgmt' }, { status: 'reviewing', step: 'reviewing' }],
+    ['reviewing→design+plan（打回一次迭代）', { status: 'reviewing', step: 'reviewing', squad: 'nurse-mgmt' }, { status: 'planning', step: 'design+plan' }],
+    ['design+plan→reviewing（二次上稿）', { status: 'planning', step: 'design+plan', squad: 'nurse-mgmt' }, { status: 'reviewing', step: 'reviewing' }],
+    ['reviewing→releasing（通过，老总签发）', { status: 'reviewing', step: 'reviewing', squad: 'nurse-mgmt' }, { status: 'releasing', step: 'releasing' }],
+    ['releasing→close', { status: 'releasing', step: 'releasing', squad: 'nurse-mgmt' }, { status: 'done', step: 'close' }],
+    ['releasing→design+plan（两级打回也合法）', { status: 'releasing', step: 'releasing', squad: 'nurse-mgmt' }, { status: 'planning', step: 'design+plan' }],
+  ]
+  for (const [name, fm, to] of ok) assert.equal(T2(fm, to), true, name)
+})
+
+test('WI-2026-0029: nurse-mgmt 非法跳步与越序反例', async () => {
+  const { loadSquads } = await import('../lib/ticket-store.js')
+  const { join } = await import('node:path')
+  const nm = (await loadSquads(join(import.meta.dirname, '..', '..', 'squads')))['nurse-mgmt']
+  const T2 = (fm, to) => legalTransition(fm, to, nm)
+  const bad = [
+    ['intake→design+plan（跳过老总拆解）', { status: 'intake', step: 'intake', squad: 'nurse-mgmt' }, { status: 'planning', step: 'design+plan' }, /先做 clarifying/],
+    ['clarifying→reviewing（跳过护士长初稿）', { status: 'clarifying', step: 'clarifying', squad: 'nurse-mgmt' }, { status: 'reviewing', step: 'reviewing' }, /不能从 clarifying 跳到 reviewing/],
+    ['design+plan→releasing（跳过老总消化）', { status: 'planning', step: 'design+plan', squad: 'nurse-mgmt' }, { status: 'releasing', step: 'releasing' }, /不能从 design\+plan 跳到 releasing/],
+    ['reviewing→close（未签发不能 close）', { status: 'reviewing', step: 'reviewing', squad: 'nurse-mgmt' }, { status: 'done', step: 'close' }, /只有完成最后一步 releasing/],
+    ['intake→releasing（直接签发）', { status: 'intake', step: 'intake', squad: 'nurse-mgmt' }, { status: 'releasing', step: 'releasing' }, /先做 clarifying/],
+  ]
+  for (const [name, fm, to, re] of bad) {
+    const r = T2(fm, to)
+    assert.notEqual(r, true, name)
+    assert.match(r, re, name)
+  }
+})
+
+test('WI-2026-0029: nurse-mgmt 岗位守卫——design+plan/releasing 只认机器岗位（dispatcher/human 豁免）', () => {
+  const nm = { steps: ['clarifying', 'design+plan', 'reviewing', 'releasing'], roles: ['pm', 'architect', 'reviewer', 'release'] }
+  const T2 = (fm, to) => legalTransition(fm, to, nm)
+  const ok = [
+    ['design+plan 接受 architect', { status: 'planning', step: 'design+plan', squad: 'nurse-mgmt' }, { status: 'planning', step: 'design+plan', assignee: 'architect' }],
+    ['design+plan dispatcher 豁免', { status: 'planning', step: 'design+plan', squad: 'nurse-mgmt' }, { status: 'planning', step: 'design+plan', assignee: 'dispatcher' }],
+    ['clarifying 接受 pm', { status: 'clarifying', step: 'clarifying', squad: 'nurse-mgmt' }, { status: 'clarifying', step: 'clarifying', assignee: 'pm' }],
+    ['reviewing 接受 reviewer', { status: 'reviewing', step: 'reviewing', squad: 'nurse-mgmt' }, { status: 'reviewing', step: 'reviewing', assignee: 'reviewer' }],
+    ['releasing 接受 release', { status: 'releasing', step: 'releasing', squad: 'nurse-mgmt' }, { status: 'releasing', step: 'releasing', assignee: 'release' }],
+  ]
+  for (const [name, fm, to] of ok) assert.equal(T2(fm, to), true, name)
+
+  const bad = [
+    ['design+plan 拒绝 dev（brief 字面键会被拒，A-4 实证）', { status: 'planning', step: 'design+plan', squad: 'nurse-mgmt' }, { status: 'planning', step: 'design+plan', assignee: 'dev' }, /岗位/],
+    ['reviewing 拒绝 qa', { status: 'reviewing', step: 'reviewing', squad: 'nurse-mgmt' }, { status: 'reviewing', step: 'reviewing', assignee: 'qa' }, /岗位/],
+  ]
+  for (const [name, fm, to, re] of bad) {
+    const r = T2(fm, to)
+    assert.notEqual(r, true, name)
+    assert.match(r, re, name)
+  }
+})

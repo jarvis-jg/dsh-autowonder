@@ -41,21 +41,25 @@
 2. **frontend-dev + backend-dev 双角色**：服务前后端分离项目的 M/L 票——契约先行（design+plan 产 API 契约文件）、backend/frontend 两票并行、integrate 票端到端联调收口（拆票规则见调度员技能「前后端分离项目拆票规则」段）；
 3. **选用规则 = 拆分判据①**：部署单元前后端分离且需求可按仓库切开 → 双角色；否则全栈。判据②③④（QA 打回信号 / 单票需并行 / dev 上下文超载）任一触发同样切双角色。
 
-### 模式② 护士主管模式（规划 · mode=`nurse`）
+### 模式② 护士主管模式（试点运行 · mode=`nurse`）
 
-> **状态**：规划中，对应落地路线 P2（见 [MODE-ARCHITECTURE.md](MODE-ARCHITECTURE.md) §四）。落地票 **WI-2026-0029（占位，尚未开票）**——开票时把本节扩成正式配置、路由表状态同步改「运行」。
-> **过渡期做法**：临床类需求暂由 `dental-nurse-supervisor` 直接对话承接，不开 nurse 工单、不走模式化派工；IT 调度员收到临床问题按转介话术移交（见技能「场景路由」段）。nurse 工单的推进机制缺口见 §4 演进。
+> **状态**：试点运行（落地票 **WI-2026-0029**——代码侧交付完成：`nurse-mgmt` 流水线 + 三数字人技能包 + 白名单双向校验。**生效前置条件（release 数据动作，未做前模式不可用）**：① 看板「模式」页签 POST /modes 登记 nurse 条目（`squads:['nurse-mgmt']`）；② 三 preset 同步 `~/.dsh` 运行时——操作步骤见工单 evidence/code-delivery.md「release 操作说明」，同步窗口提示同 0037 D-4 先例）。
+> **主场景 = 管理运营助手**（需求方 v2 定义）：排班、培训文档、院感质控、耗材台账、运营数据分析与汇报 PPT；v1 的临床病例载体（case file）设想降级为未来扩展（V-G）。
+> **两层迭代**（向上管理架构）：一句话需求 → 部门老总视角拆解 → 护士长产出初稿 → 老总消化（打回回初稿或通过，打回迭代缺省 ≤ 2 轮，超限升级人工，V-B）→ 老总签发产物到 `outputs/nurse/`。
+> **直接对话不变**：临床类日常事务仍找 `dental-nurse-supervisor` 直接对话（与流水线并行互不替代）；IT 调度员收到临床问题按转介话术移交（见技能「场景路由」段）。nurse 票不进值守自动派工（缺口见 §4 演进）。
 
-| 构成要素 | 配置（规划） |
+| 构成要素 | 配置 |
 |---|---|
-| mode 字段 | `nurse` |
-| 调度人格 | `dental-nurse-supervisor`（P2 扩调度能力） |
-| 角色池 | 护士主管 + PPT 专家（复用全局技能 `ppt-design-mastery`——同一技能，两种人设语境：给医生的汇报 vs 给程序员的文档） |
-| 流水线库 | P2 试点期暂不设 squad 流水线，走调度员裁量自由点名（轻量场景，池子优先）；后续按需补 |
-| 产物载体 | case file（就诊档案，WI-2026-0022 checklist 第二次应用）+ 汇报 PPT（复用 `ppt-design-mastery`） |
-| 隐私红线 | **nurse 工单内容一律脱敏标识**：患者用 visit-id，不写姓名 / 病历号（AGENTS.md 患者隐私条款）——脱敏纪律写进载体本身，看板展示同规则；不靠事后提醒 |
+| mode 字段 | `nurse`（非缺省——工单 frontmatter 显式 `mode: nurse`；缺省 `it` 不写键，0030 语义） |
+| 调度人格 | `dental-director`（部门老总）——**是模式对调度位的选角（modes.json `nurse.dispatcher`），不是新的「模式入口数字人」**，与 0030「数字人只是数字人」解耦原则一致（V-H） |
+| 角色池 | 3 角色：`dental-director`（老总：拆解 / 消化 / 签发）+ `head-nurse`（护士长：执行核心六技能——排班 / 培训六模块 / 院感质控 / 耗材台账 / 运营数据分析 / 营销合规挖掘）+ `ppt-expert`（PPT 专家：**零本地技能，产出 PPT 时加载全局 `ppt-design-mastery`**——跨模式技能复用首次实证）——**纯角色池，不承担模式入口语义** |
+| 流水线库 | `nurse-mgmt`（squads/nurse-mgmt.yaml：clarifying 老总拆解 → design+plan 护士长初稿 → reviewing 老总消化打回或通过 → releasing 老总签发；roles 用机器岗位键 pm/architect/reviewer/release；数字人绑定在 nurse 条目 roleBindings：pm→dental-director / architect→head-nurse / reviewer→dental-director / release→dental-director） |
+| 产物载体 | **管理产物**：真实 docx/xlsx/pptx 文件落 `outputs/nurse/`（脱敏后，releasing 棒经 WPS/office 工具生成；产物目录不入 git）——不再是 case 载体 |
+| 隐私红线 | **患者数据零出现（V-D）**：患者一律 visit-id，不写姓名 / 病历号 / 电话（AGENTS.md 患者隐私条款；红线写进三数字人 guardrails 与全部产物模板，看板展示同规则——纪律写进载体，不靠事后提醒）；员工排班 / 培训类内部信息按需允许并标注「内部使用」 |
+| 营销合规 | **V-E**：营销点挖掘与文案不夸大疗效、不承诺治愈率、不使用未经授权的患者形象与证言；营销类产物页脚固定「供管理层决策参考，对外发布前需合规审查」（head-nurse `marketing-mining-compliance` 技能内置自查清单） |
+| 迭代纪律 | reviewing 打回迭代缺省 ≤ 2 轮，超限升级需求方人工决策（V-B 程序性纪律，写进 dental-director 技能文本与流水线注释，无机制字段） |
 | 入口 | 诊所会话 / IM；路由见调度员技能「场景路由」段 |
-| 机器真源 | modes.json `nurse` 条目（0029 落地时经看板「模式」页签登记） |
+| 机器真源 | modes.json `nurse` 条目（release 经看板「模式」页签 POST /modes 登记，`squads:['nurse-mgmt']`；白名单校验由 0030 `ticket_init` 机制执行：nurse 票传 it 流水线 → ERR，it 票传 nurse-mgmt → ERR，双向防串） |
 
 ### 模式③+（预留空位）
 
@@ -81,7 +85,7 @@
 
 ## 4. 演进（已知缺口，不在本票实现）
 
-1. **nurse 工单推进机制**：值守循环为 IT 模式设计，nurse 票先标记「待护士主管会话处理」、不进值守自动派工——推进机制另票落地；
+1. **nurse 票值守自动派工**：0029 已落 `nurse-mgmt` 流水线（会话 / 专票会话推进）；值守循环仍为 IT 模式设计，nurse 票不进值守自动派工 / 重派——值守接入另票；
 2. **ticket_init 的 repo / project 必填语义**需为 nurse 模式放宽（临床票没有代码仓库）——另票；
 3. **mode 看板筛选**（按 mode 过滤工单列表）——另票。
 
