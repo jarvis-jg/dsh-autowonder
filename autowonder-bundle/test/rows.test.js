@@ -139,7 +139,8 @@ const ROW_SPECS = [
   [projectsRow, 'autowonder-projects', ['/autowonder/projects', '/autowonder/preview', '/autowonder/workspace']],
   [modesRow, 'autowonder-modes', ['/autowonder/modes']],
   [backlogRow, 'autowonder-backlog', ['/autowonder/backlog']],
-  [settingsRow, 'autowonder-settings', ['/autowonder/concurrency']],
+  // WI-2026-0067（T-7）：settings 行追加 /config 前缀（工单配置页读写，行域不变仍 ROW_SUBS.settings）。
+  [settingsRow, 'autowonder-settings', ['/autowonder/concurrency', '/autowonder/config']],
 ]
 
 test('each optional row registers its prefixes via ctx.effect with the live prefix kind', () => {

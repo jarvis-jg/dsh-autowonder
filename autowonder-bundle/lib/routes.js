@@ -18,6 +18,7 @@ import {
   prepareWorkspace, previewStart, previewStop, previewStatus, validateProject,
 } from './project-store.js'
 import { loadModes, saveMode, deleteMode, validateMode } from './mode-store.js'
+import { readConfig, saveConfig } from './autowonder-config.js'
 
 const BAD = (msg) => ({ code: 400, body: { error: msg } })
 
@@ -34,7 +35,8 @@ export const ROW_SUBS = {
   projects: new Set(['/projects', '/preview', '/workspace']),
   modes: new Set(['/modes']),
   backlog: new Set(['/backlog', '/backlog/open']),
-  settings: new Set(['/concurrency']),
+  // WI-2026-0067（ADR-0004 D3）：/config = 工单配置页读写（settings 行行域内，rows/settings.js 追加挂载前缀）。
+  settings: new Set(['/concurrency', '/config']),
 }
 
 /** 主行（工单核心）的路由域：/rows 行状态 + 工单/看板/经验/规范缺口 + SSE /events（宿主层特判，域表收全）。 */
@@ -55,6 +57,11 @@ export function defaultDeps(ctx) {
     // WI-2026-0030 injection points: modes registry. `profileProbe` overrides the digital-human
     // existence probe (DR-1) for tests; production leaves it unset → the default ~/.dsh probe.
     loadModes, saveMode, deleteMode, validateMode,
+    // WI-2026-0067 injection points: 工单配置 store（workspace 根 autowonder.json，契约见该票
+    // evidence/api-contract.md §1-2）。Tests inject fakes for readConfig/saveConfig; production
+    // keeps the real defaults below. `notifyConfigChanged` 缺省不设——POST /config 成功后 typeof
+    // 判定调用（index.js 注入 ctx.emit('autowonder/config-changed')，SSE 联动看板徽章）。
+    readConfig, saveConfig,
     // WI-2026-0031 injection points: backlog markdown store (tickets/_backlog.md, 文件即状态) and
     // the open-trigger seam — initTicket + 首棒 transition with the same parameters the值守 S2
     // duty uses. Tests inject fakes for readBacklog/writeBacklog/initTicket/transition;
@@ -575,6 +582,35 @@ export async function handle(request, deps, opts = {}) {
       } catch { /* workspace unreadable: skip */ }
     }
     return r(200, concurrencyOf({ groups }))
+  }
+
+  /* ───────────────────────── WI-2026-0067: GET/POST /config（工单配置，ADR-0004 D3） ───────────────────────── */
+
+  /**
+   * WI-2026-0067 — 工单配置读写（workspace 根 autowonder.json；契约 = tickets/WI-2026-0067/
+   * evidence/api-contract.md §1-2，settings 行行域内）。归属 autowonder-settings 行：关该行 →
+   * 前缀消失落回主行 → allow 守卫 404（无假开关）。
+   * GET：workspace query 可选（缺省主工作区 deps.defaultWorkspace()）→ { workspace, file,
+   * fileMissing, config }；缺失回落默认（A-⑤ concurrency 5 + sort id-desc）；损坏 → 400
+   * ERR_CONFIG_CORRUPT（读侧拒绝，projects.json 同款）。
+   * POST：{ workspace?, concurrency?, sort? } partial 读-并-写（withLock('config:<ws>')+
+   * atomicWrite）；写侧严格白名单校验 → 400 ERR_CONFIG_BAD_*（DR-7 钳制 1..99）；成功后调
+   * deps.notifyConfigChanged()（缺省 no-op；index.js 注入 ctx.emit('autowonder/config-changed')，
+   * SSE 联动看板徽章——设计 §4 联动链第 1/4 环）。校验失败/损坏不 emit。
+   */
+  if (method === 'GET' && sub === '/config') {
+    const wsrc = query?.get('workspace') || deps.defaultWorkspace?.()
+    if (!wsrc) return BAD('workspace required')
+    return r(200, await deps.readConfig(deps.resolveWorkspace(wsrc)))
+  }
+
+  if (method === 'POST' && sub === '/config') {
+    const b = body || {}
+    const wsrc = b.workspace || deps.defaultWorkspace?.()
+    if (!wsrc) return BAD('workspace required')
+    const out = await deps.saveConfig(deps.resolveWorkspace(wsrc), b)
+    if (typeof deps.notifyConfigChanged === 'function') deps.notifyConfigChanged()
+    return r(200, out)
   }
 
   /* ───────────────────────── WI-2026-0014: projects / preview / workspace ───────────────────────── */
