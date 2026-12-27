@@ -19,7 +19,7 @@ import { join, dirname } from 'node:path'
 process.env.AUTOWONDER_NO_SELF_RELOAD = process.env.AUTOWONDER_NO_SELF_RELOAD || '1'
 
 import { apply as applyMain } from '../index.js'
-import { ROW_SUBS, mainRowSubs, handle } from '../lib/routes.js'
+import { ROW_SUBS, mainRowSubs, handle, handleSafe, defaultDeps } from '../lib/routes.js'
 import { mountRowRoutes } from '../lib/row-mount.js'
 import * as projectsRow from '../rows/projects.js'
 import * as modesRow from '../rows/modes.js'
@@ -111,6 +111,30 @@ test('handle honours the allow guard: optional-row subpaths 404 on the main row,
   // 不传 opts = 全量（既有 290 测试的行为，锁住防回归）。
   const legacy = await handle({ method: 'GET', path: '/projects', query: new URLSearchParams() }, {})
   assert.notEqual(legacy.code, 404, '无 allow 时保持全量路由（兼容口径）')
+})
+
+/* ───────────── WI-2026-0067 T-5：handleSafe 透传第三参 opts（allow 守卫恢复生效，DR-2） ───────────── */
+
+test('handleSafe forwards the third opts argument: allow guard takes effect (0065 假开关修复，关行 404 回归)', async () => {
+  // 修复前：handleSafe(request, deps) 只收 2 参——index.js:452（主行）与 row-mount.js:43（各行）
+  // 传入的 { allow } 被丢弃，关掉的可选行仍由主行全量兜底可达 = 假开关（ADR D1 对抗②要防的形态）。
+  // 修复后：与 handle 直调同形；不传 opts = 全量路由（既有测试兼容口径不变）。
+  const deps = { ...defaultDeps(null), listWorkspaces: () => [] }
+  // 主行视角：域外（可选行域）404、域内（/rows）放行。
+  const blocked = await handleSafe({ method: 'GET', path: '/projects', query: new URLSearchParams() }, deps, { allow: mainRowSubs() })
+  assert.equal(blocked.code, 404, 'settings/projects 等可选行域经主行 allow 拒绝 404')
+  const rowsOut = await handleSafe({ method: 'GET', path: '/rows', query: new URLSearchParams() }, deps, { allow: mainRowSubs() })
+  assert.equal(rowsOut.code, 200)
+  // settings 行视角：域内 /concurrency、/config（T-7 扩域）放行；域外 /projects 404（双向守卫）。
+  const conc = await handleSafe({ method: 'GET', path: '/concurrency', query: new URLSearchParams() }, deps, { allow: ROW_SUBS.settings })
+  assert.equal(conc.code, 200, '空平台仍 200（budget 回落默认，T-4 语义）')
+  const cfgOut = await handleSafe({ method: 'GET', path: '/config', query: new URLSearchParams() }, { ...deps, defaultWorkspace: () => process.cwd() }, { allow: ROW_SUBS.settings })
+  assert.equal(cfgOut.code, 200)
+  const cross = await handleSafe({ method: 'GET', path: '/projects', query: new URLSearchParams() }, deps, { allow: ROW_SUBS.settings })
+  assert.equal(cross.code, 404, 'settings 行不处理 projects 域（行域守卫双向）')
+  // 全量直调（不传 opts）行为不变：/projects 可达（既有 310 基线的兼容口径）。
+  const legacy = await handleSafe({ method: 'GET', path: '/projects', query: new URLSearchParams() }, {})
+  assert.notEqual(legacy.code, 404, '无 opts 时保持全量路由（兼容口径）')
 })
 
 /* ───────────── 3. 行入口挂载形状 ───────────── */

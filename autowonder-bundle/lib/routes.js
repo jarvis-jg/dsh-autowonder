@@ -758,10 +758,16 @@ export async function handle(request, deps, opts = {}) {
   return { code: 404, body: { error: 'not found' } }
 }
 
-/** Catch store errors into a 400 so the adapter stays a one-liner. */
-export async function handleSafe(request, deps) {
+/**
+ * Catch store errors into a 400 so the adapter stays a one-liner.
+ * WI-2026-0067 T-5（DR-2 / 0065 遗留缺陷修复）：第三参 opts 原样透传给 handle——此前本函数
+ * 只收 2 参，index.js:452（主行 allow: mainRowSubs()）与 row-mount.js:43（各行 allow:
+ * ROW_SUBS.<row>）传入的行域守卫被整体丢弃，「关掉可选行→其路由仍可达」的假开关从未真正
+ * 生效。修复后与 handle 直调同形：传 allow → 域外 404；不传 opts → 全量路由（既有测试兼容）。
+ */
+export async function handleSafe(request, deps, opts = {}) {
   try {
-    return await handle(request, deps)
+    return await handle(request, deps, opts)
   } catch (err) {
     return { code: 400, body: { error: err instanceof Error ? err.message : String(err) } }
   }
