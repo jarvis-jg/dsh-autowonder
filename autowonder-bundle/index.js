@@ -274,7 +274,12 @@ export function apply(ctx, config) {
 
   // HTTP for the Web board: thin adapter over the pure route handlers in lib/routes.js.
   const deps = defaultDeps(ctx)
-  ctx.webServer.register({
+  // WI-2026-0041: webServer is a HOST-level service — its registrations outlive this plugin's
+  // context, so dropping the disposer leaked the /autowonder prefix across disable/enable
+  // cycles ("duplicate prefix route" on every hot reload). Collect every host-level disposer
+  // here and return a combined one from apply; ctx-scoped registrations (tools.register,
+  // ctx.effect, SSE per-connection listeners) already die with the context and stay out.
+  const offBoardRoutes = ctx.webServer.register({
     kind: 'prefix',
     auth: 'required',
     path: '/autowonder',
@@ -310,4 +315,11 @@ export function apply(ctx, config) {
       res.end(JSON.stringify(out))
     },
   })
+  const hostDisposers = [offBoardRoutes].filter((d) => typeof d === 'function')
+  return () => {
+    // splice(0) makes repeat disposal a no-op; one bad disposer never blocks the rest.
+    for (const d of hostDisposers.splice(0)) {
+      try { d() } catch { /* keep dismantling */ }
+    }
+  }
 }
