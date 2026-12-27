@@ -112,9 +112,9 @@ squad 裁剪（`ticket_init` 返回 `squad.steps` 即序列；自定义见 `squa
 
 需求方问进度：`ticket_board` 按 status 分组播报；单票可再读 `tickets/<id>/LOG.md`。
 
-### 派工拓扑按规模分流
-- **S 票**：集中式——本会话子代理扮岗，调度员代记账本。
-- **M/L 票**：提示需求方点看板「在调度员会话中打开」开专票会话（dh-aw-dispatcher preset，delegationTargets 岗位隔离，账本自记）；值守见 M/L 停滞同样提示开专票而非代重派。
+### 派工拓扑按规模分流（2026-12-27 需求方修订：M 票并入集中式）
+- **S/M 票**：集中式——本会话子代理扮岗（M 票按 plan 分任务推进），调度员代记账本；集中式实现必须**当轮记账**（0054 漏账教训）。
+- **L 票**：专票会话——提示需求方点看板「在调度员会话中打开」开专票会话（dh-aw-dispatcher preset，delegationTargets 岗位隔离，账本自记）；值守见 L 票停滞同样提示开专票而非代重派。
 
 ### 场景路由（mode——先判 mode 再选 squad，勿倒序）
 
