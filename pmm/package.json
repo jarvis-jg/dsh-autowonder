@@ -1,0 +1,10 @@
+{
+  "name": "pmm-fetch-ones",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WI-2026-0023 spike：ONES 需求拉取脚本（统一 IR）+ 内网验证包。零依赖，Node >= 18。",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
