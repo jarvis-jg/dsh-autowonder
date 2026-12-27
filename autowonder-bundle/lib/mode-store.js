@@ -18,6 +18,13 @@ export const BUILTIN_MODE_ID = 'it'
 const DH_PREFIX = 'dh-'
 
 /**
+ * WI-2026-0053 — 模式变更事件名（Cordis 总线 namespace/action 形态，同 TICKET_CHANGED 先例）。
+ * 定义处=本文件（design §6 落点表）：index.js import 后 ctx.emit(MODE_CHANGED, e)；
+ * digital-humans 桥侧为跨插件不可 import，字面量复制并由两端测试双向锁定（0037 P-1 教训）。
+ */
+export const MODE_CHANGED = 'autowonder/mode-changed'
+
+/**
  * Fallback constant (DEC-4 降级为兜底). squads = 内置全部（BUILTIN_SQUADS 四条 + 仓内 squads/*.yaml
  * 的 quickfix / greenfield / decision / standard-ui（WI-2026-0038），design §4「内置全部 8 条」）；单测锁定 squads ⊇ 内置四条、
  * roles 含 aw-* 六岗（DR-2）。漂移风险由 test/mode-store.test.js 锁定。
@@ -43,6 +50,28 @@ const modesFile = (ws) => join(ws, 'modes.json')
 const fallbackIt = () => JSON.parse(JSON.stringify(BUILTIN_MODES.it))
 const isBuiltinId = (id) => id === BUILTIN_MODE_ID
 const isBuiltin = (m) => !!m && (m.builtin === true || isBuiltinId(m.id))
+
+/* ───────────────────────── WI-2026-0053: mode change bus ───────────────────────── */
+
+/**
+ * setModeChangeBus(fn): the composition root (index.js) bridges it to ctx.emit so the
+ * digital-humans bridge can ctx.on(MODE_CHANGED, …) instead of polling modes.json
+ * (ticket-store setChangeBus 先例). With no bus set the store behaves byte-identically to
+ * before; the hook resets when this plugin unloads. Emission happens INSIDE the workspace
+ * lock only AFTER atomicWrite succeeded, so subscribers always observe committed state.
+ */
+let modeChangeBus = null
+export function setModeChangeBus(fn) {
+  const prev = modeChangeBus
+  modeChangeBus = fn
+  return () => { if (modeChangeBus === fn) modeChangeBus = prev }
+}
+
+/** Dead-subscriber isolation: a throwing bus must never break a committed write. */
+function emitModeChanged(payload) {
+  if (!modeChangeBus) return
+  try { modeChangeBus(payload) } catch { /* bus 崩溃不得影响已落盘数据 */ }
+}
 
 /* ───────────────────────── registry read ───────────────────────── */
 
@@ -79,12 +108,17 @@ const bareId = (v) => {
 }
 
 /**
- * Default DR-1 probe: `<HOME>/.dsh/digital-humans/profiles/<id>/profile.json` (the digital-humans
- * plugin's default dataDir). HOME unset or profiles dir unreadable → 'unknown' (existence check
+ * Default DR-1 probe: `<HOME>/.dsh/digital-humans/<id>/profile.json` — the digital-humans
+ * plugin's default dataDir is `<HOME>/.dsh/digital-humans` (cordis.patch.yml
+ * `dataDir: dshHomePath('digital-humans')`; lib/store.js listProfiles/getProfile read that
+ * same level). WI-2026-0053 T3 fixed the legacy `profiles/` sub-layer: the probe used to look
+ * one level too deep, degrade to 'unknown' forever, and ERR_UNKNOWN_PROFILE never fired.
+ * If the digital-humans dataDir ever moves, BOTH sides must change together (DR-4).
+ * HOME unset or dataDir unreadable → 'unknown' (existence check
  * degrades to a warning, never a hard error). Injected via deps.profileExists in tests.
  */
 export function defaultProfileProbe() {
-  const dir = process.env.HOME ? join(process.env.HOME, '.dsh', 'digital-humans', 'profiles') : null
+  const dir = process.env.HOME ? join(process.env.HOME, '.dsh', 'digital-humans') : null
   if (!dir || !existsSync(dir)) return () => 'unknown'
   return (id) => (existsSync(join(dir, String(id), 'profile.json')) ? true : false)
 }
@@ -180,6 +214,7 @@ export async function saveMode(ws, input, deps = {}) {
     }
     mode.updatedAt = ts
     await atomicWrite(modesFile(ws), `${JSON.stringify(arr, null, 2)}\n`)
+    emitModeChanged({ action: idx >= 0 ? 'updated' : 'created', workspace: ws, mode, total: arr.length })
     return { action: idx >= 0 ? 'updated' : 'created', mode, warnings, total: arr.length }
   })
 }
@@ -193,6 +228,7 @@ export async function deleteMode(ws, id) {
     if (isBuiltin(arr[idx])) throw new Error(`ERR_MODE_BUILTIN: 模式 "${id}" 是内置模式（只读），不可删除`)
     arr.splice(idx, 1)
     await atomicWrite(modesFile(ws), `${JSON.stringify(arr, null, 2)}\n`)
+    emitModeChanged({ action: 'deleted', workspace: ws, id, total: arr.length })
     return { action: 'deleted', id, total: arr.length }
   })
 }
