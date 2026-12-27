@@ -343,9 +343,22 @@ export async function readLessonsIndex(ws) {
 /** Expected minutes per step for size S (from the dispatcher skill); M ≈ 2×, L ≈ 4×. */
 const STEP_MINUTES_S = { clarifying: 2, 'design+plan': 3, implement: 10, reviewing: 3, testing: 5, releasing: 5, close: 3 }
 const SIZE_FACTOR = { S: 1, M: 2, L: 4 }
+export const SIZE_BASES = ['bytes', 'lines']
 export function expectedStepMinutes(step, size) {
   const base = STEP_MINUTES_S[step]
   return base ? base * (SIZE_FACTOR[size] || 1) : null
+}
+
+/**
+ * WI-2026-0051 — size basis (规模口径) declared on the mode's carrier, so a document-carrier mode
+ * (decision: ADR products) can talk in LINES while the ticket carrier keeps BYTES (公约 §7 evidence
+ * ≤5KB 尺不适用文档类，0022 实测 decision.md 64 行 / ≈8.5KB). Unknown carrier / unknown values →
+ * null (hard errors live in initTicket and mode-store.validateMode).
+ */
+export function carrierSizeBasis(mode) {
+  const c = mode && typeof mode === 'object' && !Array.isArray(mode) ? mode.carrier : null
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return null
+  return SIZE_BASES.includes(c.sizeBasis) ? c.sizeBasis : null
 }
 
 /* ───────────────────────── squads ───────────────────────── */
@@ -412,7 +425,13 @@ export async function loadSquads(squadsDir) {
         const text = await readFile(join(squadsDir, f), 'utf8')
         const parsed = /\.json$/i.test(f) ? JSON.parse(text) : parseMiniYaml(text)
         if (Array.isArray(parsed?.steps) && parsed.steps.length) {
-          squads[name] = { steps: parsed.steps.map(String), roles: Array.isArray(parsed.roles) ? parsed.roles.map(String) : [] }
+          squads[name] = {
+            steps: parsed.steps.map(String),
+            roles: Array.isArray(parsed.roles) ? parsed.roles.map(String) : [],
+            // WI-2026-0051 — stepHints（每步一句话语义提示，UI 侧 squads yaml 已有真实文案；零代码
+            // 载体靠它补「这一步该做什么」的缝）。Hints are positional (one per step); extras dropped.
+            ...(Array.isArray(parsed.stepHints) ? { stepHints: parsed.stepHints.map(String).slice(0, parsed.steps.length) } : {}),
+          }
         }
       } catch { /* skip malformed */ }
     }
@@ -462,7 +481,7 @@ export async function initTicket(ws, squads, args, modes) {
     // byte-identical behavior. Default mode = it; unknown mode → ERR; squad outside the mode's
     // squads whitelist → ERR listing the available ones. fm.mode is written only for a non-it
     // mode (缺省 it 不写键 — old tickets stay byte-for-byte unchanged).
-    let fmMode
+    let fmMode, fmSizeBasis // 0051：规模口径按载体选定（bytes 缺省 | lines），随 init 返回 out.sizeBasis
     if (exists && !args.reset) {
       const t = await readTicket(ws, id)
       return { action: 'exists', id, dir, status: t.fm.status, step: t.fm.step, hint: '已存在；要重置请传 reset:true' }
@@ -483,6 +502,15 @@ export async function initTicket(ws, squads, args, modes) {
         if (!(Array.isArray(entry.squads) && entry.squads.includes(args.squad))) {
           throw new Error(`ERR_MODE_SQUAD: squad "${args.squad}" 不在模式 "${modeId}" 的可用流水线里（可用：${(entry.squads || []).join(' / ')}）`)
         }
+        // WI-2026-0051 — carrier.sizeBasis declared but invalid → hard error at intake (规模校验按
+        // 载体选口径：'bytes' 缺省，文档类载体声明 'lines'；写错的口径在创建工单时被拦下)。
+        if (entry.carrier && typeof entry.carrier === 'object' && !Array.isArray(entry.carrier)
+          && entry.carrier.sizeBasis != null && String(entry.carrier.sizeBasis).trim() !== ''
+          && !SIZE_BASES.includes(entry.carrier.sizeBasis)) {
+          throw new Error(`ERR_BAD_SIZE_BASIS: 模式 "${modeId}" 的 carrier.sizeBasis 不合法：${entry.carrier.sizeBasis}（可用：${SIZE_BASES.join(' / ')}）`)
+        }
+        fmSizeBasis = entry.carrier && typeof entry.carrier === 'object' && !Array.isArray(entry.carrier)
+          && SIZE_BASES.includes(entry.carrier.sizeBasis) ? entry.carrier.sizeBasis : 'bytes'
         if (modeId !== 'it') fmMode = modeId
       }
     }
@@ -551,6 +579,9 @@ export async function initTicket(ws, squads, args, modes) {
       action: exists ? 'reset' : 'created', id, dir, fm, squad: { name: fm.squad, ...squad }, warnings,
       next: '调度员：判定规模写入 size；核对 repo 工作区干净与测试命令；记下项目指令；然后开始第一步',
     }
+    // WI-2026-0051 — 规模口径按载体选定（ticket 载体缺省 bytes；decision 等文档载体 lines），
+    // 调度员按 out.sizeBasis 谈 S/M 的含义（公约 §7 字节尺 vs 文档行数尺，0022 实测缝隙）。
+    if (fmSizeBasis) out.sizeBasis = fmSizeBasis
     // Past lessons relevant to this squad/type/repo, for the dispatcher to fold into task packages.
     try {
       const hints = await relevantLessons(ws, { squad: fm.squad, type: fm.type, repo: fm.repo, roles: (squads[fm.squad]?.roles) || [] })
@@ -604,6 +635,14 @@ export async function transition(ws, args) {
       canProceed: blocking.length === 0,
     }
     if (blocking.length) out.hint = `仍有 ${blocking.length} 个阻塞编号未核销：${blocking.map((r) => `${r.prefix}-${r.n}`).join(', ')}；按公约不得推进到 done`
+    // WI-2026-0051 — stepHints consumption: the squad yaml's positional hint for the target step
+    // (UI 侧真实文案) travels with the transition result, so the next baton sees 「这一步该做什么」
+    // without opening the yaml. Built-in squads / no hint at that position → key omitted (旧返回不变).
+    {
+      const sqNow = await squadOf(ws, t.fm.squad).catch(() => null)
+      const hi = sqNow?.steps ? sqNow.steps.indexOf(step) : -1
+      if (Array.isArray(sqNow?.stepHints) && hi >= 0 && sqNow.stepHints[hi]) out.nextHint = sqNow.stepHints[hi]
+    }
     // On close, fold this ticket's lessons.md into the workspace-wide index.
     notifyTicketChanged({ kind: 'transition', id, status, step })
     if (status === 'done') {
@@ -1061,12 +1100,20 @@ export async function listRuleGaps(ws) {
   if (!existsSync(file)) return []
   try { return JSON.parse(await readFile(file, 'utf8')).gaps.filter((g) => g.status === 'open') } catch { return [] }
 }
-export async function resolveRuleGap(ws, ticket, rule) {
+export async function resolveRuleGap(ws, ticket, rule, opts = {}) {
   const file = RULE_GAPS_FILE(ws)
   if (!existsSync(file)) return 0
   const cur = JSON.parse(await readFile(file, 'utf8'))
   let n = 0
-  for (const g of cur.gaps) if (g.ticket === ticket && (!rule || g.rule === rule)) { g.status = 'routed'; n++ }
+  for (const g of cur.gaps) if (g.ticket === ticket && (!rule || g.rule === rule)) {
+    g.status = 'routed'
+    // WI-2026-0051 — machine-readable routing destination (0022 gap: the dispatcher used to edit
+    // the entry by hand first, then resolve to keep it). Omitted → no new keys, so pre-0051
+    // entries round-trip byte-identically.
+    if (opts.routedTo != null && String(opts.routedTo).trim()) g.routed_to = String(opts.routedTo).trim().slice(0, 120)
+    if (opts.note != null && String(opts.note).trim()) g.note = String(opts.note).trim().slice(0, 120)
+    n++
+  }
   await atomicWrite(file, JSON.stringify(cur, null, 2) + '\n')
   return n
 }

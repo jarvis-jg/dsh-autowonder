@@ -11,3 +11,10 @@ roles:
   - dev
   - reviewer
   - release
+# WI-2026-0051 — stepHints：每步一句话语义提示，与 steps 按序一一对应（loadSquads 位置映射），
+# transition 返回 nextHint 带给下一棒；零代码载体靠它补「这一步该做什么」的缝（0022 遗留）。
+stepHints:
+  - 澄清议题与约束，登记待决策与假设（A-n）
+  - 起草方案并列对抗论证：反方视角逐条驳，缝写进正文
+  - 评审拍板：决议块落盘，微调意见闭环，超缝开 R 挂账
+  - 归档 decisions/ADR-NNNN 并分流挂账（本载体 releasing=归档+分流，无合并/tag）
