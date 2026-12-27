@@ -170,13 +170,19 @@ window.__ModuleLoader__.load({
 .aw-page{height:100%;overflow:auto;padding:calc(24px + var(--dsh-frame-top-clearance, 0px)) 28px 40px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px;box-sizing:border-box}
 .aw-container{max-width:1240px;margin:0 auto}
 .aw-panel-inner{max-width:980px;margin:0 auto}
-.aw-header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}
-.aw-header>div:first-child{flex:1 1 auto;min-width:220px}
+/* WI-2026-0058: deterministic two-row header skeleton. Row 1 (.aw-header) is nowrap so the
+   tab strip stays on the title row at any sane width; row 2 (.aw-header-row) holds badges +
+   current-tab controls and may wrap internally without ever moving the tab strip. */
+.aw-header{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:14px;min-width:0}
+.aw-header-title{flex:1 1 auto;min-width:0}
+.aw-header-title .aw-title,.aw-header-title .aw-sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .aw-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px}
 .aw-toolbar .aw-title-sm{font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary);margin-right:4px}
 .aw-title{font-size:21px;font-weight:600;line-height:1.3;margin:0 0 4px}
 .aw-sub{color:var(--dsw-alias-label-secondary);margin:0;font-size:13px;line-height:1.5}
-.aw-actions{display:flex;gap:8px;align-items:center;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.aw-header-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;margin-bottom:16px}
+.aw-header-left{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.aw-header-right{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;min-width:0}
 .aw-btn{height:32px;padding:0 13px;border-radius:8px;font-size:13px;cursor:pointer;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
 .aw-btn:hover{background:var(--dsw-alias-bg-layer-2)}
 .aw-btn:disabled{opacity:.55;cursor:default}
@@ -190,7 +196,7 @@ window.__ModuleLoader__.load({
 .aw-kpi-label{font-size:12px;color:var(--dsw-alias-label-secondary);margin-bottom:6px}
 .aw-kpi-value{font-size:24px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
 .aw-kpi-sub{font-size:12px;color:var(--dsw-alias-label-secondary);margin-top:3px}
-.aw-tabs{display:inline-flex;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;overflow:hidden;background:var(--dsw-alias-bg-layer-1)}
+.aw-tabs{display:inline-flex;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;overflow:hidden;background:var(--dsw-alias-bg-layer-1);flex:none}
 .aw-tab{border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:6px 14px;font-size:13px;cursor:pointer}
 .aw-tab.on{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:600}
 .aw-check{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none}
@@ -1097,32 +1103,40 @@ window.__ModuleLoader__.load({
       const openBacklogTicket = (wsx, id) => { setSelected({ workspace: wsx, id }); setTab('tickets'); load() }
       const selectedTicket = selected && all.find((x) => x.id === selected.id && x.workspace === selected.workspace)
 
-      const header = h('div', { className: 'aw-header' },
-        h('div', null, h('h1', { className: 'aw-title' }, t('page.title')), h('p', { className: 'aw-sub' }, `${t('page.subtitle')} · ${t('page.active').replace('{a}', active).replace('{b}', all.length)}`)),
-        h('div', { className: 'aw-actions' },
-          // WI-2026-0036: concurrency estimate badge (normal color within budget, amber over) —
-          // rendered only when /concurrency delivered a usable payload, mirroring the ruleGaps
-          // badge degrade contract.
-          conc && h('span', { className: 'aw-conbadge' + (conc.withinBudget ? '' : ' over'), title: t('badge.concurrencyHint') },
-            t('badge.concurrency').replace('{n}', conc.activeModelStreams).replace('{b}', conc.budget)),
-          gapTotal > 0 && h('span', { className: 'aw-gapbadge', title: t('badge.ruleGaps') }, `${gapTotal} ${t('detail.ruleGaps')}`),
+      // WI-2026-0058: deterministic two-row header skeleton shared by all five tabs —
+      // no per-tab structural branches. Row 1: title (left) + tab strip (right), nowrap.
+      // Row 2: tab-agnostic badges (left) + current-tab controls (right), wrappable.
+      const header = h(React.Fragment, null,
+        h('div', { className: 'aw-header' },
+          h('div', { className: 'aw-header-title' },
+            h('h1', { className: 'aw-title' }, t('page.title')),
+            h('p', { className: 'aw-sub' }, `${t('page.subtitle')} · ${t('page.active').replace('{a}', active).replace('{b}', all.length)}`)),
           h('div', { className: 'aw-tabs', role: 'tablist' },
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'tickets', className: 'aw-tab' + (tab === 'tickets' ? ' on' : ''), onClick: () => setTab('tickets') }, tr('tab.tickets')),
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'projects', className: 'aw-tab' + (tab === 'projects' ? ' on' : ''), onClick: () => setTab('projects') }, tr('tab.projects')),
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'modes', className: 'aw-tab' + (tab === 'modes' ? ' on' : ''), onClick: () => setTab('modes') }, tr('tab.modes')),
             h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'backlog', className: 'aw-tab' + (tab === 'backlog' ? ' on' : ''), onClick: () => setTab('backlog') }, tr('tab.backlog')),
-            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'lessons', className: 'aw-tab' + (tab === 'lessons' ? ' on' : ''), onClick: () => setTab('lessons') }, tr('tab.lessons'))),
-          tab === 'tickets' && h('select', { className: 'aw-select', value: filter, onChange: (e) => setFilter(e.target.value), 'aria-label': t('page.filterAll') },
+            h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'lessons', className: 'aw-tab' + (tab === 'lessons' ? ' on' : ''), onClick: () => setTab('lessons') }, tr('tab.lessons')))),
+        h('div', { className: 'aw-header-row' },
+          h('div', { className: 'aw-header-left' },
+            // WI-2026-0036: concurrency estimate badge (normal color within budget, amber over) —
+            // rendered only when /concurrency delivered a usable payload, mirroring the ruleGaps
+            // badge degrade contract.
+            conc && h('span', { className: 'aw-conbadge' + (conc.withinBudget ? '' : ' over'), title: t('badge.concurrencyHint') },
+              t('badge.concurrency').replace('{n}', conc.activeModelStreams).replace('{b}', conc.budget)),
+            gapTotal > 0 && h('span', { className: 'aw-gapbadge', title: t('badge.ruleGaps') }, `${gapTotal} ${t('detail.ruleGaps')}`)),
+          h('div', { className: 'aw-header-right' },
+            tab === 'tickets' && h('select', { className: 'aw-select', value: filter, onChange: (e) => setFilter(e.target.value), 'aria-label': t('page.filterAll') },
             h('option', { value: 'all' }, t('page.filterAll')), ...['intake', 'implementing', 'reviewing', 'testing', 'releasing', 'blocked', 'done'].map((s) => h('option', { key: s, value: s }, t('status.' + s)))),
-          tab === 'tickets' && h('select', { className: 'aw-select', value: sortMode, onChange: (e) => setSortMode(e.target.value), 'aria-label': t('page.sort'), title: usageAvailable ? undefined : t('sort.unavailable') },
+            tab === 'tickets' && h('select', { className: 'aw-select', value: sortMode, onChange: (e) => setSortMode(e.target.value), 'aria-label': t('page.sort'), title: usageAvailable ? undefined : t('sort.unavailable') },
             h('option', { value: 'created-desc' }, t('sort.createdDesc')),
             h('option', { value: 'created-asc' }, t('sort.createdAsc')),
             h('option', { value: 'usage-desc', disabled: !usageAvailable }, t('sort.usageDesc')),
             h('option', { value: 'usage-asc', disabled: !usageAvailable }, t('sort.usageAsc'))),
-          tab === 'tickets' && h(React.Fragment, null,
+            tab === 'tickets' && h(React.Fragment, null,
             h('label', { className: 'aw-check' }, h('input', { type: 'checkbox', checked: auto, onChange: (e) => setAuto(e.target.checked) }), t('page.auto')),
             h('button', { type: 'button', className: 'aw-btn', onClick: load }, t('page.refresh')),
-            h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setShowNew(true) }, t('page.new')))))
+            h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setShowNew(true) }, t('page.new'))))))
 
       const kpis = tab === 'tickets' ? (() => {
         const concOver = conc && Number.isFinite(conc.budget) ? conc.activeModelStreams > conc.budget : null
