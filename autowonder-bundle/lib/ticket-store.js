@@ -20,7 +20,7 @@ const execFileP = promisify(execFile)
 
 const WID_RE = /^WI-\d{4}-\d{3,}$/
 const STATUSES = ['intake', 'clarifying', 'planning', 'implementing', 'reviewing', 'testing', 'releasing', 'done', 'blocked', 'cancelled']
-const ASSIGNEES = ['dispatcher', 'pm', 'dev', 'reviewer', 'qa', 'release', 'human']
+const ASSIGNEES = ['dispatcher', 'pm', 'architect', 'dev', 'reviewer', 'qa', 'release', 'human']
 const SQUADS = ['solo', 'dev-review', 'standard', 'fullchain']
 const SIZES = ['S', 'M', 'L']
 const TYPES = ['feature', 'bug', 'task', 'spike']
@@ -38,11 +38,11 @@ export function isBlocking(r) {
 export const BUILTIN_SQUADS = {
   solo:      { steps: ['implement', 'testing', 'releasing'],            roles: ['dev', 'qa', 'release'] },
   'dev-review': { steps: ['implement', 'reviewing', 'testing', 'releasing'], roles: ['dev', 'reviewer', 'qa', 'release'] },
-  standard:  { steps: ['design+plan', 'implement', 'reviewing', 'testing', 'releasing'], roles: ['dev', 'reviewer', 'qa', 'release'] },
-  fullchain: { steps: ['clarifying', 'design+plan', 'implement', 'reviewing', 'testing', 'releasing'], roles: ['pm', 'dev', 'reviewer', 'qa', 'release'] },
+  standard:  { steps: ['design+plan', 'implement', 'reviewing', 'testing', 'releasing'], roles: ['architect', 'dev', 'reviewer', 'qa', 'release'] },
+  fullchain: { steps: ['clarifying', 'design+plan', 'implement', 'reviewing', 'testing', 'releasing'], roles: ['architect', 'pm', 'dev', 'reviewer', 'qa', 'release'] },
 }
 const STEP_ROLE = {
-  clarifying: 'pm', 'design+plan': 'dev', implement: 'dev', reviewing: 'reviewer', testing: 'qa', releasing: 'release', close: 'dispatcher',
+  clarifying: 'pm', 'design+plan': 'architect', implement: 'dev', reviewing: 'reviewer', testing: 'qa', releasing: 'release', close: 'dispatcher',
 }
 const STEP_STATUS = {
   intake: 'intake', clarifying: 'clarifying', 'design+plan': 'planning', implement: 'implementing',
@@ -952,7 +952,7 @@ export async function relevantLessons(ws, { squad, type, repo, roles }, limit = 
  */
 const ROLE_OF_TITLE = /（([a-z]+)）/i
 const digitalHumansDir = () => (process.env.HOME ? join(process.env.HOME, '.dsh', 'digital-humans') : null)
-const SKILL_FOR_ROLE = { dispatcher: 'aw-dispatcher', pm: 'aw-pm', dev: 'aw-dev', reviewer: 'aw-reviewer', qa: 'aw-qa', release: 'aw-release' }
+const SKILL_FOR_ROLE = { dispatcher: 'aw-dispatcher', pm: 'aw-pm', architect: 'aw-architect', dev: 'aw-dev', reviewer: 'aw-reviewer', qa: 'aw-qa', release: 'aw-release' }
 const normTitle = (t) => String(t).toLowerCase().replace(/（[^）]*）/g, '').replace(/\s+/g, ' ').trim()
 
 /** Roles a lesson counts for: structured tags when present, else the legacy title marker
@@ -1123,4 +1123,4 @@ function nextTicketId(ws, likeId) {
   return `WI-${year}-${String(max + 1).padStart(4, '0')}`
 }
 
-export { withLock, atomicWrite, nowLocal, join as pathJoin, STATUSES, ASSIGNEES, SQUADS, SIZES, PREFIXES, BLOCKING_PREFIXES }
+export { withLock, atomicWrite, nowLocal, join as pathJoin, STATUSES, ASSIGNEES, SQUADS, SIZES, PREFIXES, BLOCKING_PREFIXES, SKILL_FOR_ROLE }

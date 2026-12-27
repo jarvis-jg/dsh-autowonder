@@ -24,8 +24,9 @@
 |---|---|
 | mode 字段 | `it`（缺省值——工单 frontmatter 不写 mode 即本模式） |
 | 调度人格 | `dh-aw-dispatcher` |
-| 角色池 | `aw-*` 六岗（dispatcher / pm / dev / reviewer / qa / release）+ 前后端双角色（frontend-dev / backend-dev，WI-2026-0039 落地）+ 池子全员（并列 preset 均可裁量点名） |
+| 角色池 | `aw-*` 七岗（dispatcher / pm / architect / dev / reviewer / qa / release——architect 为治理角色，design+plan 棒归属，WI-2026-0037 落地）+ 前后端双角色（frontend-dev / backend-dev，WI-2026-0039 落地）+ 池子全员（并列 preset 均可裁量点名） |
 | 流水线库 | squads 全部 7 条：standard / fullchain / solo / quickfix / dev-review / greenfield / decision |
+| roleBindings（说明） | design+plan → `aw-architect`：STEP_ROLE 已改绑，legalTransition 守卫对含设计棒的票强制 assignee=architect；IT 模式 roleBindings 数据模型待 WI-2026-0030 落地后进 modes 数据 |
 | 产物载体 | ticket（TICKET / HANDOFF / LOG / evidence）+ ADR（decisions/） |
 | 入口 | 看板或会话直呼调度员 |
 
@@ -102,7 +103,7 @@
 |---|---|---|---|
 | ①知识域割裂 | 交付物技术栈/领域正交 | 独立角色 | frontend-dev/backend-dev（0039） |
 | ②质量信号 | QA 打回模式化且修复不属于现有角色技能域 | 专业角色 | ui-designer 判据（待触发） |
-| ③职责分离（制度性） | 宪法/合规要求设计者不实现自己的设计 | 治理角色 | architect（0037）——不受负载约束 |
+| ③职责分离（制度性） | 宪法/合规要求设计者不实现自己的设计 | 治理角色 | architect（0037 已落地）——不受负载约束 |
 | ④上下文超载 | compression 频繁/打回率随复杂度上升 | 先拆票，再拆角色 | M/L 拆 backend/frontend 两票先例 |
 | ⑤权限边界 | 能力集/权限冲突 | 权限角色 | 调度员 vs 岗位已分 |
 | ⑥语言/生态 | 多语言项目并存+语言级质量信号 | 技能包→语言角色 | 两层方案（已定，暂存） |
