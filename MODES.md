@@ -26,8 +26,8 @@
 |---|---|
 | mode 字段 | `it`（缺省值——工单 frontmatter 不写 mode 即本模式） |
 | 调度人格 | `dh-aw-dispatcher`（引用项——modes.json `it.dispatcher` 字段，存裸 id `aw-dispatcher`） |
-| 角色池 | `aw-*` 七岗（dispatcher / pm / architect / dev / reviewer / qa / release——architect 为治理角色，design+plan 棒归属，WI-2026-0037 落地）+ 前后端双角色（frontend-dev / backend-dev，WI-2026-0039 落地）+ 池子全员（并列 preset 均可裁量点名）——**纯角色池，不承担模式入口语义** |
-| 流水线库 | squads 全部 7 条：standard / fullchain / solo / quickfix / dev-review / greenfield / decision |
+| 角色池 | `aw-*` 七岗（dispatcher / pm / architect / dev / reviewer / qa / release——architect 为治理角色，design+plan 棒归属，WI-2026-0037 落地）+ 前后端双角色（frontend-dev / backend-dev，WI-2026-0039 落地）+ ui-designer（prototype 棒视觉职责，WI-2026-0038 落地——由 dispatcher 按 squad roles 点名派工，未入 it.roles 机器池）+ 池子全员（并列 preset 均可裁量点名）——**纯角色池，不承担模式入口语义** |
+| 流水线库 | squads 全部 8 条：standard / fullchain / solo / quickfix / dev-review / greenfield / decision / standard-ui（UI 重度需求线，WI-2026-0038：clarifying → prototype → design+plan → implement → reviewing → testing → releasing，prototype 棒 ui-designer 出高保真 HTML 原型） |
 | roleBindings（说明） | design+plan → `aw-architect`：STEP_ROLE 已改绑，legalTransition 守卫对含设计棒的票强制 assignee=architect；IT 模式 roleBindings 数据模型待 WI-2026-0030 落地后进 modes 数据 |
 | 产物载体 | ticket（TICKET / HANDOFF / LOG / evidence）+ ADR（decisions/） |
 | 入口 | 看板或会话直呼调度员 |
@@ -106,7 +106,7 @@
 | 类型 | 触发信号 | 拆什么 | 先例 |
 |---|---|---|---|
 | ①知识域割裂 | 交付物技术栈/领域正交 | 独立角色 | frontend-dev/backend-dev（0039） |
-| ②质量信号 | QA 打回模式化且修复不属于现有角色技能域 | 专业角色 | ui-designer 判据（待触发） |
+| ②质量信号 | QA 打回模式化且修复不属于现有角色技能域 | 专业角色 | ui-designer（WI-2026-0038 落地——引入判据①「原型对外展示」触发，需求方拍板启动 UI 需求线） |
 | ③职责分离（制度性） | 宪法/合规要求设计者不实现自己的设计 | 治理角色 | architect（0037 已落地）——不受负载约束 |
 | ④上下文超载 | compression 频繁/打回率随复杂度上升 | 先拆票，再拆角色 | M/L 拆 backend/frontend 两票先例 |
 | ⑤权限边界 | 能力集/权限冲突 | 权限角色 | 调度员 vs 岗位已分 |
@@ -126,5 +126,7 @@
 ①代码库前后端分离成两个部署单元 ②前端交付物反复 QA 打回（视觉/交互质量信号） ③单票需前后端并行开发 ④dev 单票上下文超载。
 
 **已拆出的视觉职责**：prototype 步骤 + ui-designer（0038）——dev 保留"按原型实现"，视觉专业归 ui-designer。
+
+**ui-designer 引入判据入档（0038，原则 06 同款）**：①原型对外展示 ②设计系统维护 ③视觉反复打回——任一触发即启用 ui-designer / prototype 步骤；本次（0038）即响应①（需求方拍板启动 UI 需求线，2026-12-27）。
 
 **状态更新（2026-12-27 晚，WI-2026-0039）**：判据①客观触发（需求方生产架构 = 前后端分离两个项目）→ frontend-dev / backend-dev 已落地；选用走模式①「开发角色三态」，拆票走调度员技能「前后端分离项目拆票规则」段。

@@ -43,6 +43,7 @@ intake ──▶ [pm]clarifying ──▶ [architect]design+plan ──▶ [dev]
 - `dev-review`：implement → reviewing → testing → releasing
 - `standard`：design+plan → implement → reviewing → testing → releasing（无 pm）
 - `fullchain`：全部步骤
+- `standard-ui`：clarifying → prototype → design+plan → implement → reviewing → testing → releasing（UI 重度需求线，WI-2026-0038：prototype 棒 ui-designer 出高保真 HTML 原型，既是 design+plan 的信息架构输入，也是 implement 的视觉基座）
 
 `releasing` 在“需要合并 / 部署”任一成立时执行（**打 tag 为按需动作，默认不打**——需求方触发时由发布岗单独执行，ADR-0003）；所有模式都经过 `testing`。
 
@@ -52,6 +53,7 @@ intake ──▶ [pm]clarifying ──▶ [architect]design+plan ──▶ [dev]
 |---|---|---|---|---|
 | `intake` | 你自己 | TICKET.md | — | repo 工作区干净、有可用测试命令；根目录有 `CLAUDE.md`/`AGENTS.md` 则记下其硬约束；判断规模；读 `ticket_init` 的 `warnings`（标题/范围矛盾等）与 `lessonHints`；缺字段则问需求方（`ask_user_question`），无法确认 → `blocked` |
 | `clarifying` | pm / `dh-aw-pm` | TICKET.md | `evidence/prd.md`（按需 + `evidence/prototype.html` / `evidence/evals.md`） | PRD 含目标、范围（含不包含）、可执行验收标准、假设列表；AI 工单 §10「AI 能力与评估」已写；有可感知 UI 的 M/L 有可体验样张或说明不做 |
+| `prototype` | ui-designer / `dh-ui-designer` | prd.md（无则 TICKET.md）、clarifying 样张（探索参考） | `evidence/prototype.html`（多页用 `evidence/prototype/`+`index.html`） | 静态可点击高保真：设计 token 先行（CSS 变量）、拟真合成数据（禁 lorem/真实个人信息）、五态覆盖（默认/加载/空/错误/极限）、三断点响应式、微交互占位、组件一致；JS 仅交互占位（无业务逻辑/网络请求/API）；页脚交接说明齐（给 architect/dev 各一句） |
 | `design+plan` | architect / `dh-aw-architect` | prd.md（无则 TICKET.md）、代码库 | `evidence/design.md`、`evidence/plan.md` | 设计含规模/项目指令/方案/风险；plan 每项含负责岗位、依赖、验证方式 |
 | `implement` | dev / `dh-aw-dev` | design.md、plan.md（solo 模式直接读工单） | 分支代码、`evidence/code-delivery.md` | 写明 branch、base_commit、head_commit、测试命令与结果、版本号、交给 QA 的验证项 |
 | `reviewing` | reviewer / `dh-aw-reviewer` | code-delivery.md、`base..head` | `evidence/review.md` | 结论 PASS/REJECT；REJECT 必须有编号问题 + 代码位置 + 修改方向 |
@@ -60,6 +62,8 @@ intake ──▶ [pm]clarifying ──▶ [architect]design+plan ──▶ [dev]
 | `close` | 你自己 | 全部 | `evidence/lessons.md` | 向需求方总结；`ticket_transition` status=done |
 
 > WI-2026-0037 起 design+plan 归 architect（legalTransition 守卫强制）；实际生效时点 = release 合入 main 后 `~/.dsh` 运行时同步完成——同步前运行时快照仍为 dev（DR-3）。
+
+> WI-2026-0038 起 `prototype` 步骤上线（standard-ui 流水线专属；STEP_STATUS 与 design+plan 共享 `planning`，看板按 step 区分）：clarifying 的样张（pm，低保真探索，问方向）≠ prototype 棒定稿（ui-designer，高保真）——走 standard-ui 的票样张可省，原型在 prototype 棒出。**打回取舍**：形态错误（信息架构/交互方向）打回 prototype 重做，再走 design+plan 快速复核；纯视觉小修（间距/配色/文案）打回 implement 直接改。standard-ui 下 design+plan 仍归 architect（同 0037 守卫）。
 
 设计审查（可选）：`design+plan` 完成后，若 squad 含 reviewer 且工单 `type=feature`，可追加一次 `reviewing`（范围限设计文档），REJECT 回 `design+plan`。
 
@@ -88,7 +92,7 @@ intake ──▶ [pm]clarifying ──▶ [architect]design+plan ──▶ [dev]
 
 返工任务包额外附上：`review.md` 中未核销的问题编号列表，要求沿用原分支、逐条标注“已修复 / 未解决 / 引入回归”。
 
-**clarifying 任务包**（pm）：交代清楚「若工单有可感知 UI 的 M/L 或有歧义 → 可产出 `evidence/prototype.html`（3–5 屏单文件静态原型，合成数据，只进 evidence）；若 LLM 参与 → 产出 `evidence/evals.md` 与 PRD §10「AI 能力与评估」」。这两样按需（不是硬性），S 规模不写。任务包里写明"先判是不是 AI 工单"，别让 pm 给普通 CRUD 写 AI 小论文。
+**clarifying 任务包**（pm）：交代清楚「若工单有可感知 UI 的 M/L 或有歧义 → 可产出 `evidence/prototype.html`（3–5 屏单文件静态原型，合成数据，只进 evidence）；若 LLM 参与 → 产出 `evidence/evals.md` 与 PRD §10「AI 能力与评估」」。这两样按需（不是硬性），S 规模不写。任务包里写明"先判是不是 AI 工单"，别让 pm 给普通 CRUD 写 AI 小论文。样张是**低保真探索**（帮需求方选方向），与 standard-ui 的 prototype 棒（ui-designer 高保真定稿，WI-2026-0038）是两回事：clarifying 出样张不替代 prototype 棒；走 standard-ui 的票样张可省，直接由 ui-designer 在 prototype 棒出定稿。
 
 ## 4. 证据校验（每步派工返回后执行）
 
@@ -181,6 +185,7 @@ intake ──▶ [pm]clarifying ──▶ [architect]design+plan ──▶ [dev]
 | 明确 bug/依赖升级/配置调整 | quickfix | 跳过设计三棒 |
 | 一句话文档/微小改动（S 无逻辑风险） | solo | 单岗到发布 |
 | 常规 feature（设计+实现+测试） | standard | 中性全流程 |
+| UI 重度需求（原型对外展示 / 视觉体验敏感 / 设计系统类） | standard-ui | prototype 棒 ui-designer 出高保真 HTML 原型：design+plan 的信息架构输入 + implement 的视觉基座（WI-2026-0038） |
 | 需求大量未知需先澄清 | fullchain | clarifying 先收敛 |
 | 选型/规范/不产码产决策 | decision | ADR 载体 |
 | 从零建项目 | greenfield | 含项目级 CLAUDE.md |
