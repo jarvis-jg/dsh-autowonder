@@ -20,7 +20,7 @@ const execFileP = promisify(execFile)
 
 const WID_RE = /^WI-\d{4}-\d{3,}$/
 const STATUSES = ['intake', 'clarifying', 'planning', 'implementing', 'reviewing', 'testing', 'releasing', 'done', 'blocked', 'cancelled']
-const ASSIGNEES = ['dispatcher', 'pm', 'architect', 'dev', 'reviewer', 'qa', 'release', 'human']
+const ASSIGNEES = ['dispatcher', 'pm', 'architect', 'ui-designer', 'dev', 'reviewer', 'qa', 'release', 'human']
 const SQUADS = ['solo', 'dev-review', 'standard', 'fullchain']
 const SIZES = ['S', 'M', 'L']
 const TYPES = ['feature', 'bug', 'task', 'spike']
@@ -42,10 +42,10 @@ export const BUILTIN_SQUADS = {
   fullchain: { steps: ['clarifying', 'design+plan', 'implement', 'reviewing', 'testing', 'releasing'], roles: ['architect', 'pm', 'dev', 'reviewer', 'qa', 'release'] },
 }
 const STEP_ROLE = {
-  clarifying: 'pm', 'design+plan': 'architect', implement: 'dev', reviewing: 'reviewer', testing: 'qa', releasing: 'release', close: 'dispatcher',
+  clarifying: 'pm', prototype: 'ui-designer', 'design+plan': 'architect', implement: 'dev', reviewing: 'reviewer', testing: 'qa', releasing: 'release', close: 'dispatcher',
 }
 const STEP_STATUS = {
-  intake: 'intake', clarifying: 'clarifying', 'design+plan': 'planning', implement: 'implementing',
+  intake: 'intake', clarifying: 'clarifying', prototype: 'planning', 'design+plan': 'planning', implement: 'implementing',
   reviewing: 'reviewing', testing: 'testing', releasing: 'releasing', close: 'done',
 }
 
@@ -969,7 +969,7 @@ export async function relevantLessons(ws, { squad, type, repo, roles }, limit = 
  */
 const ROLE_OF_TITLE = /（([a-z]+)）/i
 const digitalHumansDir = () => (process.env.HOME ? join(process.env.HOME, '.dsh', 'digital-humans') : null)
-const SKILL_FOR_ROLE = { dispatcher: 'aw-dispatcher', pm: 'aw-pm', architect: 'aw-architect', dev: 'aw-dev', reviewer: 'aw-reviewer', qa: 'aw-qa', release: 'aw-release' }
+const SKILL_FOR_ROLE = { dispatcher: 'aw-dispatcher', pm: 'aw-pm', architect: 'aw-architect', 'ui-designer': 'ui-designer', dev: 'aw-dev', reviewer: 'aw-reviewer', qa: 'aw-qa', release: 'aw-release' }
 const normTitle = (t) => String(t).toLowerCase().replace(/（[^）]*）/g, '').replace(/\s+/g, ' ').trim()
 
 /** Roles a lesson counts for: structured tags when present, else the legacy title marker

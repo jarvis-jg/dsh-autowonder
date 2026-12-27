@@ -48,6 +48,11 @@ test('BUILTIN_MODES.it 兜底常量：squads ⊇ 内置四条、roles 含 aw-* �
   assert.equal(it.dispatcher, 'aw-dispatcher')
 })
 
+test('WI-2026-0038（A-1）：it.squads 白名单含 standard-ui——常量追加，不经 modes.json 落盘', () => {
+  assert.ok(BUILTIN_MODES.it.squads.includes('standard-ui'), 'standard-ui 应为 it 白名单第 8 条')
+  assert.equal(BUILTIN_MODES.it.squads.length, 8, '内置全部 8 条（7 旧 + standard-ui）')
+})
+
 test('无 modes.json → loadModes 兜底缺省 it（builtin:true；保「无配置 → 缺省 it」向后兼容）', async () => {
   const ws = await tmpWs()
   try {

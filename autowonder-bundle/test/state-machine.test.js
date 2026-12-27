@@ -63,6 +63,68 @@ test('WI-2026-0037: design+plan 岗位守卫——只接受 architect（dispatch
   }
 })
 
+// WI-2026-0038 — standard-ui 序列（squads/standard-ui.yaml 声明；测试用同构常量走 legalTransition 查表）。
+const SUI = {
+  steps: ['clarifying', 'prototype', 'design+plan', 'implement', 'reviewing', 'testing', 'releasing'],
+  roles: ['pm', 'ui-designer', 'architect', 'dev', 'reviewer', 'qa', 'release'],
+}
+const SU = (fm, to) => legalTransition(fm, to, SUI)
+
+test('WI-2026-0038: standard-ui 序列合法前进一步（intake→…→close）', () => {
+  const ok = [
+    ['intake→clarifying', { status: 'intake', step: 'intake', squad: 'standard-ui' }, { status: 'clarifying', step: 'clarifying', assignee: 'pm' }],
+    ['clarifying→prototype（planning=STEP_STATUS.prototype）', { status: 'clarifying', step: 'clarifying', squad: 'standard-ui' }, { status: 'planning', step: 'prototype', assignee: 'ui-designer' }],
+    ['prototype→design+plan（planning→planning 共享态）', { status: 'planning', step: 'prototype', squad: 'standard-ui' }, { status: 'planning', step: 'design+plan', assignee: 'architect' }],
+    ['design+plan→implement', { status: 'planning', step: 'design+plan', squad: 'standard-ui' }, { status: 'implementing', step: 'implement', assignee: 'dev' }],
+    ['implement→reviewing', { status: 'implementing', step: 'implement', squad: 'standard-ui' }, { status: 'reviewing', step: 'reviewing', assignee: 'reviewer' }],
+    ['reviewing→testing', { status: 'reviewing', step: 'reviewing', squad: 'standard-ui' }, { status: 'testing', step: 'testing', assignee: 'qa' }],
+    ['testing→releasing', { status: 'testing', step: 'testing', squad: 'standard-ui' }, { status: 'releasing', step: 'releasing', assignee: 'release' }],
+    ['releasing→close', { status: 'releasing', step: 'releasing', squad: 'standard-ui' }, { status: 'done', step: 'close', assignee: 'dispatcher' }],
+  ]
+  for (const [name, fm, to] of ok) assert.equal(SU(fm, to), true, name)
+})
+
+test('WI-2026-0038: prototype 岗位守卫——只接受 ui-designer（dispatcher/human 豁免，dev 被拒）', () => {
+  const pt = { status: 'planning', step: 'prototype', squad: 'standard-ui' }
+  const ok = [
+    ['prototype 接受 ui-designer', { ...pt }, { status: 'planning', step: 'prototype', assignee: 'ui-designer' }],
+    ['prototype dispatcher 豁免', { ...pt }, { status: 'planning', step: 'prototype', assignee: 'dispatcher' }],
+    ['prototype human 豁免', { ...pt }, { status: 'planning', step: 'prototype', assignee: 'human' }],
+  ]
+  for (const [name, fm, to] of ok) assert.equal(SU(fm, to), true, name)
+
+  const r = SU({ ...pt }, { status: 'planning', step: 'prototype', assignee: 'dev' })
+  assert.notEqual(r, true, 'prototype 拒绝 dev（岗位守卫）')
+  assert.match(r, /岗位/)
+})
+
+test('WI-2026-0038: DR-1 越权面锁——implement 步拒 ui-designer；standard-ui 跳步全拒', () => {
+  const bad = [
+    ['implement 步拒 ui-designer（ASSIGNEES 增值后的越权面）', { status: 'implementing', step: 'implement', squad: 'standard-ui' }, { status: 'implementing', step: 'implement', assignee: 'ui-designer' }, /岗位/],
+    ['intake→design+plan 跳过 clarifying+prototype', { status: 'intake', step: 'intake', squad: 'standard-ui' }, { status: 'planning', step: 'design+plan' }, /先做 clarifying/],
+    ['prototype→implement 跳过 design+plan', { status: 'planning', step: 'prototype', squad: 'standard-ui' }, { status: 'implementing', step: 'implement' }, /不能从 prototype 跳到 implement/],
+  ]
+  for (const [name, fm, to, re] of bad) {
+    const r = SU(fm, to)
+    assert.notEqual(r, true, name)
+    assert.match(r, re, name)
+  }
+})
+
+test('WI-2026-0038: 打回路径——reviewing→prototype（形态打回）、prototype→clarifying（前回退）', () => {
+  const ok = [
+    ['reviewing→prototype（形态错误打回）', { status: 'reviewing', step: 'reviewing', squad: 'standard-ui' }, { status: 'planning', step: 'prototype', assignee: 'ui-designer' }],
+    ['prototype→clarifying（前回退）', { status: 'planning', step: 'prototype', squad: 'standard-ui' }, { status: 'clarifying', step: 'clarifying', assignee: 'pm' }],
+  ]
+  for (const [name, fm, to] of ok) assert.equal(SU(fm, to), true, name)
+})
+
+test('WI-2026-0038（T-5）: SKILL_FOR_ROLE 含 ui-designer、ASSIGNEES 增值（A-3/DR-3 收口）', async () => {
+  const { SKILL_FOR_ROLE, ASSIGNEES } = await import('../lib/ticket-store.js')
+  assert.equal(SKILL_FOR_ROLE['ui-designer'], 'ui-designer', '飞轮促销与 lesson tags 覆盖 ui-designer')
+  assert.ok(ASSIGNEES.includes('ui-designer'), 'ASSIGNEES 全局合法 assignee（transition 白名单）')
+})
+
 test('pickChecks: step-aware default groups', async () => {
   const { pickChecks } = await import('../lib/verifier.js')
   assert.deepEqual(pickChecks('implement').checks, ['head_match', 'red_replay', 'tests_green', 'residue'])

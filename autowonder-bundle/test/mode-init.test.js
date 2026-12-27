@@ -125,6 +125,27 @@ test('显式 mode=it 同样不写键（缺省语义）；it.squads 白名单对 
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 
+test('WI-2026-0038：mode=it + squad=standard-ui → 创建成功、无 mode 键、序列七步齐（白名单第 8 条生效）', async () => {
+  const ws = await tmpWs()
+  try {
+    ws2 = join(ws, 'repo')
+    await mkdir(ws2, { recursive: true })
+    // 注入仓内同款 standard-ui.yaml（tmp 工作区不共享主仓 squads/），loadModes 兜底缺省 it
+    await writeFile(join(ws, 'squads', 'standard-ui.yaml'),
+      'steps:\n  - clarifying\n  - prototype\n  - design+plan\n  - implement\n  - reviewing\n  - testing\n  - releasing\n' +
+      'roles:\n  - pm\n  - ui-designer\n  - architect\n  - dev\n  - reviewer\n  - qa\n  - release\n')
+    const modes = await loadModes(ws)
+    const r = await initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ id: 'WI-2099-3003', squad: 'standard-ui' }), modes)
+    assert.equal(r.action, 'created')
+    const t = await ticketFm(ws, 'WI-2099-3003')
+    assert.ok(!('mode' in t.fm), 'it 缺省语义：不写 mode 键')
+    assert.equal(t.fm.squad, 'standard-ui')
+    assert.ok(r.squad, 'initTicket 返回 squad 定义')
+    assert.deepEqual(r.squad.steps, ['clarifying', 'prototype', 'design+plan', 'implement', 'reviewing', 'testing', 'releasing'], '七步齐')
+    assert.ok(r.squad.roles.includes('ui-designer'))
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
 test('modes 未传（旧调用）→ 不校验不写键：任意 squad 名照旧由 squads 层把关', async () => {
   const ws = await tmpWs()
   try {
