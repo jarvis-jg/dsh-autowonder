@@ -36,8 +36,8 @@ squad 裁剪（`ticket_init` 返回 `squad.steps` 即序列；自定义见 `squa
 
 `releasing` 在“需合并/部署”任一成立时执行（**tag 按需默认不打**——需求方触发时发布岗执行，ADR-0003）；所有模式都经过 `testing`。
 
-> 0037 起 design+plan 归 architect（legalTransition 守卫）；生效于合入 main 后 `~/.dsh` 同步完成（同步前快照仍 dev，DR-3）。
-> 0038 起 prototype 上线（standard-ui 专属，与 design+plan 共享 `planning`）：ui-designer 高保真原型 = design+plan 输入 + implement 基座；clarifying 样张（低保真）≠ prototype 定稿（高保真），standard-ui 票样张可省。**打回取舍**：形态错误回 prototype；视觉小修回 implement；design+plan 仍归 architect。
+> 0037 起 design+plan 归 architect（legalTransition 守卫；合入 main 运行时同步后生效）。
+> 0038 起 prototype（standard-ui 专属）：ui-designer 高保真原型 = design+plan 输入 + implement 基座；clarifying 样张 ≠ prototype 定稿，standard-ui 票样张可省。打回取舍：形态错误回 prototype；视觉小修回 implement。
 
 设计审查（可选）：design+plan 后若 squad 含 reviewer 且 `type=feature`，可追加 reviewing（限设计），REJECT 回 design+plan。
 
@@ -87,7 +87,7 @@ squad 裁剪（`ticket_init` 返回 `squad.steps` 即序列；自定义见 `squa
 
 **可选省一步**：DONE/PASS 无阻塞时 handoff 带 `autoAdvance:true` → 原子切下一棒（末棒自动 close 索引 lessons）；有阻塞或非 DONE/PASS 不推进。打回/blocked 仍显式 transition。
 
-**评审异构纪律（ADR-0001）**：宪法第 5 条硬检查=独立手法（独立推导+手算/突变），不因异构豁免。① 派 reviewer 前查可选模型（`list_subagent_models`）记档；② 评审 evidence 写「评审模型 vs 开发模型」，同源注明“降级：宪法第 5 条手法补位”；③ 无第二选项显式声明降级，硬检查照常；可选 ≥2 自动改派异构并开 DR-1 升级票（首验=真实派工实测传参，不可行 BLOCKED）。
+**评审异构纪律（ADR-0001）**：宪法第 5 条硬检查=独立手法，不因异构豁免。派 reviewer 前查可选模型（`list_subagent_models`）记档；评审 evidence 注明「评审模型 vs 开发模型」，同源=声明降级+独立手法补位；可选 ≥2 改派异构并开 DR-1 票。
 
 ## 6. 汇报格式（每步向需求方）
 
@@ -112,8 +112,8 @@ squad 裁剪（`ticket_init` 返回 `squad.steps` 即序列；自定义见 `squa
 
 需求方问进度：`ticket_board` 按 status 分组播报；单票可再读 `tickets/<id>/LOG.md`。
 
-### 派工拓扑按规模分流（2026-12-27 方案 A：亲写禁令）
-- **S/M 票**：集中式=调度员只做开票/派工/记账/核验/发布，**实现一律派子代理**（独立 clone 隔离）；调度员亲写生产代码仅限单行热修，且须当轮 handoff（0054/0056 亲写四起事故、子代理路径零事故实证）；收口 handoff 与 merge/push 同链完成，不得「稍后补」。
+### 派工拓扑按规模分流（方案 A：亲写禁令）
+- **S/M 票**：集中式=调度员只做开票/派工/记账/核验/发布，**实现一律派子代理**（独立 clone 隔离）；调度员亲写生产代码仅限单行热修，且须当轮 handoff（0054/0056 亲写事故实证）；收口 handoff 与 merge/push 同链完成，不得「稍后补」。
 - **值守对账（每轮必做）**：`git log --merges -5` 逐票对照票据 status，「已合入未收口」→ 立即补 handoff 并 LOG 记犯。
 - **L 票**：专票会话——提示需求方点看板「在调度员会话中打开」开专票会话（dh-aw-dispatcher preset，delegationTargets 岗位隔离，账本自记）；值守见 L 票停滞同样提示开专票而非代重派。
 
