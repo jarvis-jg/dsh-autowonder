@@ -34,14 +34,14 @@ const NURSE = {
   squads: ['quickfix'], entry: '诊所会话 / IM',
 }
 
-test('GET /modes 无配置 → 200 兜底 it（builtin:true）；缺 workspace → 400', async () => {
+test('GET /modes 无配置 → 200 兜底 it（builtin:false 缺省种子，0057）；缺 workspace → 400', async () => {
   const { ws, deps, cleanup } = await world()
   try {
     const ok = await handle({ method: 'GET', path: '/modes', query: q({ workspace: ws }) }, deps)
     assert.equal(ok.code, 200)
     assert.equal(ok.body.workspace, ws)
     assert.deepEqual(ok.body.modes.map((m) => m.id), ['it'])
-    assert.equal(ok.body.modes[0].builtin, true)
+    assert.equal(ok.body.modes[0].builtin, false, '缺省种子=普通自定义模式（同待遇）')
     const bad = await handle({ method: 'GET', path: '/modes', query: q({}) }, deps)
     assert.equal(bad.code, 400)
     assert.match(bad.body.error, /workspace/)
@@ -79,7 +79,7 @@ test('POST /modes 落盘（种子化 it + 自定义）；GET 回读 2 条；同�
   } finally { await cleanup() }
 })
 
-test('DELETE /modes nurse → deleted；DELETE it → 400 ERR_MODE_BUILTIN（内置只读，DEC-4）', async () => {
+test('DELETE /modes nurse → deleted；DELETE it → 同待遇 deleted（0057）；合成 builtin:true → 400 ERR_MODE_BUILTIN', async () => {
   const { ws, deps, cleanup } = await world()
   try {
     await handle({ method: 'POST', path: '/modes', body: { workspace: ws, mode: NURSE } }, deps)
@@ -87,9 +87,15 @@ test('DELETE /modes nurse → deleted；DELETE it → 400 ERR_MODE_BUILTIN（内
     assert.equal(ok.code, 200)
     assert.equal(ok.body.action, 'deleted')
     assert.deepEqual((await loadModes(ws)).map((m) => m.id), ['it'])
-    const bad = await handleSafe({ method: 'DELETE', path: '/modes', query: q({ workspace: ws, id: 'it' }) }, deps)
+    const delIt = await handle({ method: 'DELETE', path: '/modes', query: q({ workspace: ws, id: 'it' }) }, deps)
+    assert.equal(delIt.code, 200, 'it 缺省种子同待遇可删')
+    assert.equal(delIt.body.action, 'deleted')
+    assert.deepEqual(JSON.parse(await readFile(join(ws, 'modes.json'), 'utf8')), [], '磁盘清单空（种子已删，写侧不复活）')
+    assert.deepEqual((await loadModes(ws)).map((m) => m.id), ['it'], '读侧「无 it 条目 → 前插缺省种子」兜底保留（DEC-4 之三 + AC5 向后兼容）')
+    await writeFile(join(ws, 'modes.json'), JSON.stringify([{ id: 'zz', name: '合成原生', builtin: true, dispatcher: 'dental-nurse-supervisor', roles: [] }], null, 2) + '\n')
+    const bad = await handleSafe({ method: 'DELETE', path: '/modes', query: q({ workspace: ws, id: 'zz' }) }, deps)
     assert.equal(bad.code, 400)
-    assert.match(bad.body.error, /ERR_MODE_BUILTIN/)
+    assert.match(bad.body.error, /ERR_MODE_BUILTIN/, 'builtin:true 旗标条目仍只读（保留给 DSH 原生）')
   } finally { await cleanup() }
 })
 
