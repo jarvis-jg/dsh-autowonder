@@ -1,8 +1,8 @@
 /**
- * WI-2026-0030 T-1/T-2 — mode 配置读写（lib/mode-store.js）单测，DEC-4 语义：
- * 内置 it 与自定义模式同构同清单落盘 modes.json（builtin:true 只读不可编辑删除）；
- * BUILTIN_MODES 常量降级为兜底——无文件 / 损坏 / 无 it 条目时提供缺省 it（向后兼容 158 基线）；
- * 损坏 JSON 在写路径拒绝（ERR_MODES_CORRUPT，不静默清空）；自定义与内置 it 同名拒绝。
+ * WI-2026-0030 T-1/T-2 — mode 配置读写（lib/mode-store.js）单测；WI-2026-0057 语义收敛：
+ * 内置判定只认 builtin===true 旗标（保留给 DSH 原生，当前无），id 退出判定——it 为缺省种子
+ * 自定义模式（builtin:false，同待遇可编辑删除）；DEFAULT_MODES 常量=缺省种子模板——无文件 /
+ * 损坏 / 无 it 条目时提供缺省 it（向后兼容 158 基线）；损坏 JSON 在写路径拒绝（ERR_MODES_CORRUPT）。
  * validateMode 规则见 design §2：硬错（未知 squad / bindings 值 ∉ roles / 数字人不存在），
  * 告警（squad role 无绑定、绑定键未被使用、profiles 目录不可读降级——DR-1），dh- 前缀归一化（DEC-1）。
  * Run: node --test test/mode-store.test.js   (from autowonder-bundle/)
@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
 
-import { BUILTIN_MODES, loadModes, saveMode, deleteMode, validateMode } from '../lib/mode-store.js'
+import { DEFAULT_MODES, loadModes, saveMode, deleteMode, validateMode } from '../lib/mode-store.js'
 import { BUILTIN_SQUADS } from '../lib/ticket-store.js'
 
 // 存在性探测全部注入：单测不依赖真实 ~/.dsh/digital-humans（DR-1 降级分支单独注入 'unknown'）。
@@ -37,10 +37,10 @@ const NURSE = {
   squads: ['quickfix'], entry: '诊所会话 / IM',
 }
 
-test('BUILTIN_MODES.it 兜底常量：squads ⊇ 内置四条、roles 含 aw-* 六岗（DR-2 锁）', () => {
-  const it = BUILTIN_MODES.it
+test('DEFAULT_MODES.it 缺省种子常量：squads ⊇ 内置四条、roles 含 aw-* 六岗、builtin:false（DR-2 锁 + 0057）', () => {
+  const it = DEFAULT_MODES.it
   assert.equal(it.id, 'it')
-  assert.equal(it.builtin, true, '内置标记：只读不可编辑删除')
+  assert.equal(it.builtin, false, '0057：缺省种子=普通自定义模式，可编辑删除')
   for (const s of Object.keys(BUILTIN_SQUADS)) assert.ok(it.squads.includes(s), `it.squads 应含内置 squad ${s}`)
   for (const r of ['aw-dispatcher', 'aw-pm', 'aw-dev', 'aw-reviewer', 'aw-qa', 'aw-release']) {
     assert.ok(it.roles.includes(r), `it.roles 应含 ${r}`)
@@ -49,17 +49,17 @@ test('BUILTIN_MODES.it 兜底常量：squads ⊇ 内置四条、roles 含 aw-* �
 })
 
 test('WI-2026-0038（A-1）：it.squads 白名单含 standard-ui——常量追加，不经 modes.json 落盘', () => {
-  assert.ok(BUILTIN_MODES.it.squads.includes('standard-ui'), 'standard-ui 应为 it 白名单第 8 条')
-  assert.equal(BUILTIN_MODES.it.squads.length, 8, '内置全部 8 条（7 旧 + standard-ui）')
+  assert.ok(DEFAULT_MODES.it.squads.includes('standard-ui'), 'standard-ui 应为 it 白名单第 8 条')
+  assert.equal(DEFAULT_MODES.it.squads.length, 8, '种子白名单全部 8 条（7 旧 + standard-ui）')
 })
 
-test('无 modes.json → loadModes 兜底缺省 it（builtin:true；保「无配置 → 缺省 it」向后兼容）', async () => {
+test('种子兜底（0057）：无 modes.json → loadModes 兜底缺省 it（builtin:false；保「无配置 → 缺省 it」向后兼容）', async () => {
   const ws = await tmpWs()
   try {
     const modes = await loadModes(ws)
     assert.equal(modes.length, 1)
     assert.equal(modes[0].id, 'it')
-    assert.equal(modes[0].builtin, true)
+    assert.equal(modes[0].builtin, false, '缺省种子=普通自定义模式（同待遇）')
     assert.ok(!existsSync(join(ws, 'modes.json')), '读不写盘：兜底是纯内存行为')
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
@@ -75,13 +75,13 @@ test('modes.json 含 it 条目 → 原样回读（DEC-4：it 条目落盘可回�
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 
-test('modes.json 无 it 条目 → 前插常量兜底 it（DEC-4 触发条件之三）', async () => {
+test('modes.json 无 it 条目 → 前插常量兜底 it（DEC-4 触发条件之三；0057 种子 builtin:false）', async () => {
   const ws = await tmpWs()
   try {
     await writeFile(join(ws, 'modes.json'), JSON.stringify([NURSE], null, 2) + '\n')
     const modes = await loadModes(ws)
     assert.deepEqual(modes.map((m) => m.id), ['it', 'nurse'])
-    assert.equal(modes[0].builtin, true)
+    assert.equal(modes[0].builtin, false, '兜底种子与落盘种子同语义')
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 
@@ -107,7 +107,7 @@ test('CRUD：首个 save 种子化 it + 自定义落盘回读；同名 id 更新
     assert.equal(created.action, 'created')
     const onDisk = JSON.parse(await readFile(join(ws, 'modes.json'), 'utf8'))
     assert.deepEqual(onDisk.map((m) => m.id), ['it', 'nurse'], 'DEC-4：it 与自定义同清单落盘（种子）')
-    assert.equal(onDisk[0].builtin, true)
+    assert.equal(onDisk[0].builtin, false, '0057：种子 it=普通自定义模式')
     assert.equal(onDisk[1].builtin, false, '自定义条目显式 builtin:false（与内置 true 相对）')
     const reread = await loadModes(ws)
     assert.equal(reread[1].id, 'nurse')
@@ -125,23 +125,31 @@ test('CRUD：首个 save 种子化 it + 自定义落盘回读；同名 id 更新
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 
-test('内置只读：save id=it 拒绝（同名拒绝仍成立）；delete it 拒绝；磁盘 it（含手工去掉 builtin 标记）不可改删', async () => {
+test('旗标只读（0057）：合成 builtin:true 条目 save/delete 仍 ERR_MODE_BUILTIN；it 同待遇可 update 可 delete', async () => {
   const ws = await tmpWs()
   try {
     await saveMode(ws, NURSE, OK)
-    await assert.rejects(() => saveMode(ws, { ...NURSE, id: 'it', name: '假冒内置' }, OK), /ERR_MODE_BUILTIN/)
-    await assert.rejects(() => deleteMode(ws, 'it'), /ERR_MODE_BUILTIN/)
-    // 手工把磁盘 it 的 builtin 标记去掉——仍按内置 id 只读
+    // it 与自定义模式同待遇：update 成功（0057 前被 id===it 特判拒绝）
+    const upd = await saveMode(ws, { ...NURSE, id: 'it', name: 'IT 交付模式 v2' }, OK)
+    assert.equal(upd.action, 'updated')
+    assert.equal(upd.mode.builtin, false, 'it 更新保持 builtin:false（同待遇）')
+    assert.equal((await loadModes(ws))[0].name, 'IT 交付模式 v2')
+    // it 可 delete（0057 前被拒绝）
+    const del = await deleteMode(ws, 'it')
+    assert.equal(del.action, 'deleted')
+    // 旗标即契约：条目标成 builtin:true → save/delete 均拒（保留给 DSH 原生模式）
+    await saveMode(ws, NURSE, OK)
     const file = join(ws, 'modes.json')
-    const arr = JSON.parse(await readFile(file, 'utf8')).map((m) => (m.id === 'it' ? { ...m, builtin: undefined } : m))
+    const arr = JSON.parse(await readFile(file, 'utf8')).map((m) => (m.id === 'nurse' ? { ...m, builtin: true } : m))
     await writeFile(file, JSON.stringify(arr, null, 2) + '\n')
-    await assert.rejects(() => saveMode(ws, { ...NURSE, id: 'it' }, OK), /ERR_MODE_BUILTIN/)
-    await assert.rejects(() => deleteMode(ws, 'it'), /ERR_MODE_BUILTIN/)
-    // 手工把自定义条目标成 builtin:true —— 同样只读（标记即契约）
-    const arr2 = JSON.parse(await readFile(file, 'utf8')).map((m) => (m.id === 'nurse' ? { ...m, builtin: true } : m))
+    await assert.rejects(() => saveMode(ws, NURSE, OK), /ERR_MODE_BUILTIN/, '旗标条目 update 拒绝')
+    await assert.rejects(() => deleteMode(ws, 'nurse'), /ERR_MODE_BUILTIN/, '旗标条目 delete 拒绝')
+    // 合成 builtin:true 条目（模拟 DSH 原生）同样只读
+    const arr2 = JSON.parse(await readFile(file, 'utf8'))
+    arr2.push({ id: 'zz', name: '合成原生', builtin: true, dispatcher: 'dental-nurse-supervisor', roles: [] })
     await writeFile(file, JSON.stringify(arr2, null, 2) + '\n')
-    await assert.rejects(() => saveMode(ws, NURSE, OK), /ERR_MODE_BUILTIN/)
-    await assert.rejects(() => deleteMode(ws, 'nurse'), /ERR_MODE_BUILTIN/)
+    await assert.rejects(() => saveMode(ws, { ...NURSE, id: 'zz' }, OK), /ERR_MODE_BUILTIN/, '合成 builtin 条目 save 拒绝')
+    await assert.rejects(() => deleteMode(ws, 'zz'), /ERR_MODE_BUILTIN/, '合成 builtin 条目 delete 拒绝')
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 

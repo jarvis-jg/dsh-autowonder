@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 import { initTicket, loadSquads, parseFrontmatter } from '../lib/ticket-store.js'
-import { BUILTIN_MODES, loadModes } from '../lib/mode-store.js'
+import { DEFAULT_MODES, loadModes } from '../lib/mode-store.js'
 import { apply } from '../index.js'
 
 async function tmpWs() {
@@ -44,7 +44,7 @@ test('mode=nurse + squad ∈ nurse.squads → 创建成功，frontmatter mode �
   try {
     ws2 = join(ws, 'repo')
     await mkdir(ws2, { recursive: true })
-    const modes = [BUILTIN_MODES.it, NURSE_MODE]
+    const modes = [DEFAULT_MODES.it, NURSE_MODE]
     const r = await initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ mode: 'nurse' }), modes)
     assert.equal(r.action, 'created')
     const t = await ticketFm(ws)
@@ -58,7 +58,7 @@ test('mode=nurse + squad ∉ nurse.squads → ERR_MODE_SQUAD，报错列出该�
   try {
     ws2 = join(ws, 'repo')
     await mkdir(ws2, { recursive: true })
-    const modes = [BUILTIN_MODES.it, NURSE_MODE]
+    const modes = [DEFAULT_MODES.it, NURSE_MODE]
     await assert.rejects(
       async () => initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ mode: 'nurse', squad: 'standard' }), modes),
       (e) => {
@@ -77,7 +77,7 @@ test('mode=ghost → ERR_UNKNOWN_MODE，报错列出可用 mode id（含兜底 i
     ws2 = join(ws, 'repo')
     await mkdir(ws2, { recursive: true })
     await assert.rejects(
-      async () => initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ mode: 'ghost' }), [BUILTIN_MODES.it, NURSE_MODE]),
+      async () => initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ mode: 'ghost' }), [DEFAULT_MODES.it, NURSE_MODE]),
       (e) => {
         assert.match(e.message, /ERR_UNKNOWN_MODE/)
         assert.match(e.message, /it/, '可用清单含兜底缺省 it')
@@ -207,7 +207,7 @@ test('0029: mode=nurse + squad=nurse-mgmt → 创建成功且 fm.mode=nurse（�
   try {
     ws2 = join(ws, 'repo')
     await mkdir(ws2, { recursive: true })
-    const modes = [BUILTIN_MODES.it, NURSE_MODE_0029]
+    const modes = [DEFAULT_MODES.it, NURSE_MODE_0029]
     const r = await initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ mode: 'nurse', squad: 'nurse-mgmt' }), modes)
     assert.equal(r.action, 'created')
     const t = await ticketFm(ws)
@@ -222,7 +222,7 @@ test('0029: nurse 票传 standard → ERR_MODE_SQUAD（nurse 白名单不含 IT 
     ws2 = join(ws, 'repo')
     await mkdir(ws2, { recursive: true })
     await assert.rejects(
-      async () => initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ mode: 'nurse', squad: 'standard' }), [BUILTIN_MODES.it, NURSE_MODE_0029]),
+      async () => initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ mode: 'nurse', squad: 'standard' }), [DEFAULT_MODES.it, NURSE_MODE_0029]),
       (e) => {
         assert.match(e.message, /ERR_MODE_SQUAD/)
         assert.match(e.message, /standard/, '越界的 squad 名出现')
@@ -239,7 +239,7 @@ test('0029: it 票传 nurse-mgmt → ERR_MODE_SQUAD（IT 白名单不含护士�
     ws2 = join(ws, 'repo')
     await mkdir(ws2, { recursive: true })
     await assert.rejects(
-      async () => initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ mode: 'it', squad: 'nurse-mgmt' }), [BUILTIN_MODES.it, NURSE_MODE_0029]),
+      async () => initTicket(ws, await loadSquads(join(ws, 'squads')), ARGS({ mode: 'it', squad: 'nurse-mgmt' }), [DEFAULT_MODES.it, NURSE_MODE_0029]),
       (e) => {
         assert.match(e.message, /ERR_MODE_SQUAD/)
         assert.match(e.message, /nurse-mgmt/, '越界的 squad 名出现')
