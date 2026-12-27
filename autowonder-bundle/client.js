@@ -1312,9 +1312,11 @@ window.__ModuleLoader__.load({
       const kpis = tab === 'tickets' ? (() => {
         const concOver = conc && Number.isFinite(conc.budget) ? conc.activeModelStreams > conc.budget : null
         const cards = [
-          h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('kpi.active')), h('div', { className: 'aw-kpi-value' }, String(active))),
-          h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('kpi.total')), h('div', { className: 'aw-kpi-value' }, String(all.length))),
-          conc ? h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('kpi.conc')), h('div', { className: 'aw-kpi-value' }, `${conc.activeModelStreams}/${conc.budget}`), h('div', { className: 'aw-kpi-sub' }, concOver ? t('kpi.budgetOver') : t('kpi.budgetOk'))) : null,
+          // WI-2026-0071 (T-A4): compressed KPI cards with the design.md §10-A sub captions.
+          // Over-budget keeps the existing amber warning text (budgetOver) + red sub tint.
+          h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('kpi.active')), h('div', { className: 'aw-kpi-value' }, String(active)), h('div', { className: 'aw-kpi-sub' }, t('kpi.activeSub').replace('{n}', blockedCount))),
+          h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('kpi.total')), h('div', { className: 'aw-kpi-value' }, String(all.length)), h('div', { className: 'aw-kpi-sub' }, t('kpi.totalSub').replace('{d}', doneCount).replace('{c}', cancelledCount))),
+          conc ? h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('kpi.conc')), h('div', { className: 'aw-kpi-value' }, `${conc.activeModelStreams}/${conc.budget}`), h('div', { className: 'aw-kpi-sub' + (concOver ? ' over' : '') }, concOver ? t('kpi.budgetOver') : t('kpi.concSub').replace('{b}', conc.budget))) : null,
           gapTotal != null ? h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('kpi.gaps')), h('div', { className: 'aw-kpi-value' }, String(gapTotal))) : null,
         ].filter(Boolean)
         return cards.length ? h('div', { className: 'aw-kpis' }, cards) : null
