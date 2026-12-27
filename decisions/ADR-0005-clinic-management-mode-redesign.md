@@ -5,6 +5,8 @@
 > 编号：DR=设计风险，A=待需求方确认。决策载体五问（D1-D5），完整性优先于 M 篇幅基线（0022 先例）。
 > 修订 v2：需求方拍板 **A-7 调度纯化原则**（2026-12-27）已并入 D2/D3/D5——调度员只保留流程/编排技能，领域知识全部下沉执行岗（参照系：aw-dispatcher 仅持 sdlc-pipeline 一本流程手册）。
 > 修订 v3：**A-2 已拍板**——执行岗定名「门诊运营主管」（需求方确认「运维」系笔误，单一口径；id=head-nurse 保留）；新增 **A-8 办公产物岗定位**分叉（需求方两模型，对抗论证后交终拍）。
+> 修订 v4：**A-9 已拍板**——内置数字人显示名命名规约 = {模式短名}-{名称}，全量映射表 12 项（见 A-9 节）；0078 票范围由「三岗更名」扩为「全内置数字人命名调整」，规模重估 S→M。
+> 修订 v5：需求方**整包拍板**（A-1/A-3~A-6/A-8 全按推荐，A-8=模型乙）+ 新增 **A-10**（口腔科管理模式新增纯调度岗，老总与调度职责分离，设计见 A-10 节）。0075 已 close，本版为 close 后追加拍板修订——归档 ADR-0005 以 v5 为准；拆票表按在途实况（0076/0077 已开）重排。
 
 ## 现状实证（只读）
 
@@ -18,6 +20,7 @@
 8. **零冲突前提**：无在途票；0062 系（0071/0072/0073）与 0065/0066/0067/0074 全 done；**0068/0069/0070 未开票**——ADR-0004 列入 0069 的「AGENTS.md 数字人入口指引更新」（现仍指向已停用的 dental-nurse-supervisor）尚未执行，本 ADR 拆票吸收。
 9. **dental-director 技能构成（调度纯化视角，A-7 依据）**：nurse-management-dispatch 实测 **1783 字符**（3911 字节），五节中仅「§1 经营三线框架」（医疗质量线/经营线/团队线领域坐标系）为领域知识，§2–§5（调度约定/迭代上限/独立复核/签发）为流程纪律——对照 aw-dispatcher「全身只有 sdlc-pipeline 一本流程手册」，本模式调度员持「流程+领域」一册半，未对齐。
 10. **办公产物岗事实（A-8 依据）**：ppt-expert **零本地技能**，PPT 工艺=全局技能 ppt-design-mastery+PPT Studio 工具链（任何数字人可加载，非岗位专属资产）；IT 侧两处可达机制实测均不含它（aw-dispatcher delegationTargets=[aw-pm,aw-dev,aw-reviewer,aw-qa,aw-release]；it.roles 八岗无 ppt-expert）——IT 流水线内调用任何办公岗均需动 IT 配置，撞硬约束「IT 模式与其数字人零改动」；head-nurse 六技能合计 5908 字符，预算口径=**每份** ≤8192（0046 先例为单技能文件 14293 超线瘦身，非总和）；0072 用量页改动面恰 ticket-usage/plugin/{client.js,package.json,test}、读 ~/.dsh 会话日志，与数字人名册/preset 零耦合（0072 evidence 自证「ticket-usage 零交集」）。
+11. **数字人名册与旧显示名（A-9 依据）**：仓内 profiles/ 13 目录+运行时停用 1（dental-nurse-supervisor，enabled=false）=**启用 13 个**；aw-dev 显示名「内部·开发工程师」不在更名表（待退役 0070，A-9 明示不更名）→ 更名 **12 项**。9 个 IT 岗现役显示名逐项实测（「内部·交付调度员」…「UI 设计师」）与 A-9 映射表旧名完全吻合，无编造。
 
 ## D1 载体语义与命名
 
@@ -58,7 +61,8 @@
 
 **阵容处置（A-2 已定名、A-8 定规模）**：
 - **dental-director：保留+技能纯化瘦身（A-7 已拍板）**。「口腔部门老总」是经营站位（管理系），无护理系问题（A-3）；title/description/persona/技能中「护士模式」字样全量改「口腔科管理模式」；技能 nurse-management-dispatch 更名 clinic-management-dispatch（技能=目录+frontmatter 改名，**零注册代价**，引用处同步）。**纯化口径**：剥离「§1 经营三线框架」（领域坐标系，原文下沉执行岗 references 作为初稿依据）；保留纯调度流程——拆解任务单结构模板（四问）、派工、评审流程、签发、V-A 站位 / V-B 迭代上限 / V-C 独立复核 / V-D 脱敏 / V-E 营销红线；预估 1783→约 1400 字符内，与 aw-dispatcher「只有 sdlc-pipeline 一本流程手册」同标准（双模式调度员对齐）。职责不变（拆解/消化/签发）。
-- **head-nurse：定名「门诊运营主管」（A-2 已拍板）**。论证记录：案甲（护理系）保留「护士长」——诊所真实岗位名、零改名成本；案乙（管理系）更名——贴合需求方「管理的工作」导向，终拍取案乙。落地：id=head-nurse 保留（同 D4 逻辑）；显示名/title/avatar badge（「护」→「管」）/description/persona 全量更名；六技能重定位为「运营主管管辖的质控与培训事务」消解头衔与护理专业属性的错位；技能名是否同步去 nurse 前缀随 A-5（条件已激活，仍待拍板）。
+- **dental-director：保留+技能纯化瘦身（A-7 已拍板）**。「口腔部门老总」是经营站位（管理系），无护理系问题（A-3，显示名按 A-9 规约演进为组合名「口腔科管理-老总」——A-3「保留老总岗位名」在新规约下的演进，非推翻）；title/description/persona/技能中「护士模式」字样全量改「口腔科管理模式」；技能 nurse-management-dispatch 更名 clinic-management-dispatch（技能=目录+frontmatter 改名，**零注册代价**，引用处同步）。**纯化口径**：剥离「§1 经营三线框架」（领域坐标系，原文下沉执行岗 references 作为初稿依据）；保留纯调度流程——拆解任务单结构模板（四问）、派工、评审流程、签发、V-A 站位 / V-B 迭代上限 / V-C 独立复核 / V-D 脱敏 / V-E 营销红线；预估 1783→约 1400 字符内，与 aw-dispatcher「只有 sdlc-pipeline 一本流程手册」同标准（双模式调度员对齐）。职责不变（拆解/消化/签发）。
+- **head-nurse：定名「门诊运营主管」（A-2 已拍板），显示名按 A-9 组合为「口腔科管理-门诊运营主管」**。论证记录：案甲（护理系）保留「护士长」——诊所真实岗位名、零改名成本；案乙（管理系）更名——贴合需求方「管理的工作」导向，终拍取案乙。落地：id=head-nurse 保留（同 D4 逻辑）；显示名/title/avatar badge（「护」→「管」）/description/persona 全量更名；六技能重定位为「运营主管管辖的质控与培训事务」消解头衔与护理专业属性的错位；技能名是否同步去 nurse 前缀随 A-5（条件已激活，仍待拍板）。
 - **ppt-expert：定位待终拍（A-8 两模型对抗，见下节）**——模型甲更名扩域「办公产物专家」三岗保留，模型乙停用+技能直赋运营主管三岗→两岗。
 - **扩编：不扩**。反方驳「加前台/店长岗」：三岗已覆盖拆解/执行/汇报闭环，扩编增调度成本无新产物线；将来需要时按 roleBindings 配置加岗即可（配置变更非架构变更）。
 
@@ -97,6 +101,73 @@
 - 0072 用量页（要点④）：两案均零影响——用量页读 ~/.dsh 会话日志，与数字人名册/preset 零耦合。
 
 **裁决建议：模型乙**。理由链：①PPT 产出能力无岗位专属资产，「专家岗」独占价值仅人格专注度，流水线已有老总复核+打回兜底；②产物域按形态统一到运营主管，判定表一列到底，消除甲案同形态两岗重叠；③直接满足「少一个 PPT 专家」；④甲的「全模式通用」IT 流水线内撞硬约束不可达、直呼场景乙等价可达——核心卖点不成立；⑤旧单岗产出能力被实证。**保留条件**：需求方若把「专职汇报产物人格」看得重于阵容精简，则取甲（成本=纯文案+判定表两行切割，无大害）——交终拍。
+**终拍结果（2026-12-27）：模型乙，全按推荐通过**——PPT 工艺内建与 ppt-expert 停用落 0078；A-9 映射表 ppt-expert 行随之作废（停用不更名），DR-6 ②消除。
+
+## A-9 内置数字人显示名命名规约（已拍板）
+
+**规约**：显示名 = {模式短名}-{名称}（连字符）。模式短名：IT 模式=「IT」，口腔科管理模式=「口腔科管理」。**边界**：presetId（dh-<id>）、delegationTargets、skills、数字人 id 一律不动，仅 profile.json `name` 字段+persona/title/description 内旧名引用同步；看板与数字人选择器显示为档案驱动（读 profile.name），运行时同步后自动更新，零插件代码改动。停用的 dental-nurse-supervisor 不更名（A-6）；aw-dev 待退役（0070）不更名。
+
+全量映射表（启用 13 个中更名 12 项；旧名经 profile.json 实测逐项核对）：
+
+| id | 旧显示名 | 新显示名 |
+|---|---|---|
+| aw-dispatcher | 内部·交付调度员 | IT-交付调度员 |
+| aw-pm | 内部·产品经理 | IT-产品经理 |
+| frontend-dev | 内部·前端工程师 | IT-前端工程师 |
+| backend-dev | 内部·后端工程师 | IT-后端工程师 |
+| aw-reviewer | 内部·代码评审员 | IT-代码评审员 |
+| aw-qa | 内部·测试工程师 | IT-测试工程师 |
+| aw-release | 内部·发布工程师 | IT-发布工程师 |
+| aw-architect | 内部·技术架构师 | IT-技术架构师 |
+| ui-designer | UI 设计师 | IT-UI设计师 |
+| dental-director | 口腔部门老总 | 口腔科管理-老总 |
+| head-nurse | 护士长 | 口腔科管理-门诊运营主管 |
+| ppt-expert | PPT 专家 | 口腔科管理-PPT专家〔**仅 A-8 终拍选甲时生效**；选乙则停用不更名，同停用档案纪律〕 |
+
+- **A-3 演进注**：「口腔部门老总→口腔科管理-老总」是 A-3「保留老总」在新规约下的组合名演进（岗位名保留、前置模式短名），非推翻。
+- **用字注（DR-6）**：派工消息映射表中 head-nurse 新名两度写作「门诊运维主管」，按 A-2 勘误口径收敛为「门诊**运营**主管」落版；若需求方确认改用「运维」一词再全量替换。
+- **用字注更新（2026-12-27 终局）**：需求方已书面确认「运维」系笔误、定名「门诊**运营**主管」终局（原话：笔误，就要门诊运营主管）——落版口径即终局，无需再确认；DR-6 ①关闭。
+- **规模联动**：0078 由「三岗更名（S）」扩为「全内置数字人命名调整（12 项档案+引用面+运行时同步）」，重估 **M**。
+
+## A-10 口腔科管理模式新增纯调度岗（已拍板：老总与调度职责分离）
+
+需求方架构指令：「调度岗需要新增」「老总岗是纯粹的业务管理岗位，调度是一个纯粹的数字人」。0075 已 close，本节为 close 后追加拍板（ADR-0005 归档以 v5 为准）。
+
+**职责分离表**：
+
+| 职责 | 归属 | 载体 |
+|---|---|---|
+| 接需求 / 按模式开票 / 流程推进 / 催办 / 轮次台账（V-B 程序纪律） | **新调度岗** | clinic-management-dispatch 流程册（自 0077 纯化产物迁移） |
+| 拆解任务单结构模板（四问） | 新调度岗（结构）+ 老总（业务内容：产物形态/验收标准定义） | 模板 + clarifying 棒 |
+| 高维度业务拆解 / 评审打回意见 / 提炼总结 / 终审签发（V-C 独立复核） | **老总（重定位=纯业务管理岗）** | 新业务册 clinic-business-review |
+| 三线框架：原文=执行岗初稿依据（A-7 已下沉 references）；评审检验点=按线检查单（引用不复制） | 执行岗 references / 老总业务册 | 分别持有，零重复 |
+| V-A 站位话术 / V-D 脱敏 / V-E 营销合规 | 各岗 guardrails（不变） | 档案 |
+
+**新调度岗档案设计**：
+- id=`clinic-dispatcher`（**新增档案**，preset 自动派生 `dh-clinic-dispatcher`——非 A-9 更名路径）；显示名「口腔科管理-调度员」（A-9 规约）；title「口腔科管理模式调度岗 · 流程编排 · 派工催办」；
+- avatar：preset=assistant、badge=「调」、color=#2B6CB0；order=19（工作台排序先于老总 20——入口人格优先）；
+- capabilities：delegation=true（派工老总/运营主管）、planning=true、office=false（不产文件）、webSearch=false、schedule=false；delegationTargets=["dental-director","head-nurse"]；
+- 技能=流程册（迁移+裁剪后 ≈1000–1200 字符，预算富余）：接需求→开票→组装任务单（四问结构+老总业务定义）→派工→流程核验（格式完整性/来源标注齐套——**非业务判断**）→催办→轮次台账→超限升级需求方；站位声明「调度员是流程数字人，不做业务判断」；
+- starterPrompts：「接一个排班需求走口腔科管理模式」「现在到哪一步了」「帮我把初稿催一下」。
+
+**老总技能再瘦（接力 0077，文件边界）**：0077 产出纯化版 clinic-management-dispatch（挂老总名下）→ 0080 把流程册整体迁移至新调度岗 skills/，同时拆出业务段（V-C 独立复核/终审签发标准）与三线评审检验点，另立老总业务册 **clinic-business-review**（≈900–1100 字符）；V-B 轮次上限随流程册归调度岗。
+
+**绑定与流水线（nurse-mgmt.yaml 零改动论证）**：modes.json nurse 条目仅两处变——`dispatcher: dental-director→clinic-dispatcher`；`roles: [dental-director,head-nurse,ppt-expert]→[clinic-dispatcher,dental-director,head-nurse]`（A-8 乙案 ppt-expert 出、新岗进，池仍 3）。roleBindings 四步绑定**全部不变**（clarifying/reviewing/releasing 仍老总=业务拆解/评审/签发；design+plan 仍运营主管）——调度岗是 dispatcher（会话层接需求/派工/催办），不占步骤机器键，与 aw-dispatcher「不占 IT 步骤键」同构。桥联动：dispatcher 改指后模式预设 dh-mode-nurse 的 shadow 档案自动切换为新调度岗（modeShadowProfile 继承 dispatcherFull，mode-presets.js:69-87），模式会话入口人格变调度员；老总保留 dh-dental-director preset 可直呼。
+
+**对抗**：
+- 反方①「老总兼调度已在工作，为何加岗」——驳：兼岗正是 A-7 所治「流程+领域一册半」病灶的根源；需求方架构指令明确分离；分离后与 aw-dispatcher 参照系同构（全身一本流程手册）。
+- 反方②「让 aw-dispatcher 跨模式兼任」——驳：MODES.md 解耦原则「数字人在任何模式里都是纯角色池成员」；aw-dispatcher persona 是 IT 语境（任务包/分支/TDD 话术），兼任会把 IT 话术带进口腔科会话；调度岗是口腔科管理的模式岗位，不是 IT 岗兼职。
+- 反方③「多一岗多一份调度成本」——驳：调度岗承接的是原老总已承担的流程职责（净转移非新增叠加）；dispatcher 独立后老总 delegation 可关（纯业务岗不再派工），职责链更短。
+- 反方④「调度岗该入 roleBindings 占 clarifying 棒」——驳：clarifying=业务拆解（老总业务判断）；调度岗的接需求/开票是会话层 dispatcher 职能。
+
+**阵容终态（三岗全组合名 + 一停用）**：
+
+| 显示名 | id | 职责 | 状态 |
+|---|---|---|---|
+| 口腔科管理-调度员 | clinic-dispatcher | 纯流程：接需求/开票/派工/催办/轮次台账 | **新增** |
+| 口腔科管理-老总 | dental-director | 纯业务：拆解/评审/签发 | 重定位 |
+| 口腔科管理-门诊运营主管 | head-nurse | 执行：六域产物（PPT 工艺内建，A-8 乙案） | A-2/A-8 落版 |
+| 口腔科管理-PPT专家 | ppt-expert | — | **停用（A-8 乙案，可逆不删档）** |
 
 ## D4 模式名与 id
 
@@ -111,26 +182,29 @@
 
 | 票（建议编号，开票按实际顺序分配——ADR-0004 校正先例） | 内容 | squad | size | 依赖 |
 |---|---|---|---|---|
-| T1（WI-2026-0076） | 配置改名+化石清理：modes.json name→口腔科管理模式+note 复核、nurse-mgmt.yaml 头注、MODES.md 模式②更名段+id 沿革注记、autowonder-bundle 两处 placeholder 清理+模式卡载体中文标签映射（两语言词表+mode-client 测试同步） | dev-review | S | A-1/A-3~A-6+A-8 终拍后先行 |
-| T2（0077） | 技能回收合并+调度纯化：三对技能合并入 head-nurse（对账表+references 迁移裁剪+悬空 instructionFiles 清理+三线框架下沉 references）、dental-director 技能更名+纯化瘦身（A-7：剥离领域段留纯流程+V 红线）+产物判定表（D2 三细化点，PPT 行按 A-8 终拍口径）、〔A-8 乙案〕运营主管 PPT 工艺内建（guardrails+薄技能） | dev-review | M | A-8 终拍；可与 T1 并行 |
-| T3（0078） | 数字人档案更名+运行时同步：岗档案 profile.json（name/title/description/persona/extraInstructions/starterPrompts/技能引用）按拍板口径更新+~/.dsh preset 同步（0029/0066 流程先例，恢复扫描兜底）；〔A-8 乙案〕ppt-expert toggle 停用（可逆不删档）+nurse.roles 3→2 同步 | dev-review | S | T2+A-8 终拍 |
-| T4（0079） | 文档与入口收口：AGENTS.md 数字人入口指引更新（**吸收已列未开的 0069 文档票该项**）+AUTOWONDER_DSH_GUIDE 模式段+活文档「护士主管模式/case-file」残留 grep 清零（历史工单/ADR 档案不追溯） | quickfix | S | T3 |
+| 0076（T1） | 配置改名+化石清理：modes.json name→口腔科管理模式+note 复核、nurse-mgmt.yaml 头注、MODES.md 模式②更名段+id 沿革注记、autowonder-bundle 两处 placeholder 清理+模式卡载体中文标签映射（两语言词表+mode-client 测试同步） | dev-review | S | **在途 implementing** |
+| 0077（T2） | 技能回收合并+调度纯化：三对技能合并入 head-nurse（对账表+references 迁移裁剪+悬空 instructionFiles 清理+三线框架下沉 references）、dental-director 技能纯化瘦身（A-7：剥离领域段留纯流程册 clinic-management-dispatch）+产物判定表 | dev-review | M | **在途 reviewing（4 个未核销编号）**；范围按 v4 任务包执行，A-8 乙案/A-5 增量不在内 |
+| 0078（新） | A-8 乙案+A-5 落版：PPT 工艺内建运营主管（guardrails 三行+薄技能 clinic-deck-production ≈1200 字符）+技能名去 nurse 前缀（nurse-scheduling→clinic-scheduling、nurse-training-program→clinic-training-program，引用处同步）+ppt-expert toggle 停用（可逆不删档） | dev-review | S | 0077 核销后；若其评审意见已覆盖则随返工合并 |
+| 0079（原 T3） | **A-9 全内置数字人命名调整（12 项映射表）**：各 profile.json name+title/description/persona/extraInstructions/starterPrompts 旧名引用同步（IT 九岗「内部·×」→「IT-×」、口腔科组合名）+~/.dsh preset 运行时同步；ppt-expert 停用后 nurse.roles 3→2 | dev-review | **M** | 可与 0077 并行；先于 0080（modes.json 串行） |
+| 0080（新，A-10） | 新调度岗落地：档案创建（clinic-dispatcher/口腔科管理-调度员/avatar assistant·badge 调/order 19/capabilities）+流程册 clinic-management-dispatch 自老总名下迁移（V-C/签发业务段拆出留老总）+老总新业务册 clinic-business-review+modes.json dispatcher 改指+roles 换血（ppt-expert→clinic-dispatcher）+nurse-mgmt.yaml 头注+运行时 preset 同步 | dev-review | M | 0077+0078（modes.json 与 0079 串行） |
+| 0081（原 T4） | 文档与入口收口：AGENTS.md 口腔科入口改指新调度岗（**吸收已列未开的 0069 文档票该项**）+CHARTER §5 岗位表加调度岗+AUTOWONDER_DSH_GUIDE/MODES.md 模式②（调度人格与入口人格变更说明）+活文档「护士主管模式/case-file/旧显示名」残留 grep 清零（历史工单/ADR 档案不追溯） | quickfix | S | 0079+0080 |
 
-验证方式：T1=autowonder-bundle npm test+看板模式页回读+桥重算 preset 描述；T2=wc -m 三技能 ≤8192+对账表评审+manage_digital_humans get 冒烟；T3=预设 dh-mode-nurse 描述含新名+三岗 JSON 校验；T4=残留 grep 清零报告。
+编号说明：v4 表建议号 T3=0078/T4=0079 已被实际开票序占用（0076/0077 在途），v5 重排：A-8/A-5 增量→0078、命名调整→0079、A-10→0080、收口→0081；开票按实际顺序分配（ADR-0004 校正先例）。
+衔接（0076/0077 在途）：0076 范围不受 A-10 影响（先行不变）；0077 纯化产物 clinic-management-dispatch（老总名下）是 0080 的迁移源——0080 在 0077 核销后接力，不改在途任务包；0077 评审 4 个未核销编号若涉及 v5 新拍板可随返工一并核销，否则留 0078 落版。
+验证方式：0076=autowonder-bundle npm test+看板模式页回读+桥重算 preset 描述；0077=wc -m 技能 ≤8192+对账表评审+manage_digital_humans get 冒烟；0078=PPT 工艺三行在档断言+技能旧名 grep 清零+停用态核验；0079=A-9 十二项映射逐一断言+presetId 零变动断言+看板/选择器显示新名冒烟；0080=新岗 preset 注册断言+调度岗技能零业务判断/老总技能零流程机制双向 grep+模式预设描述含调度员；0081=残留 grep 清零报告。
 
 ## 待需求方拍板（分叉清单）
 
-- **A-1** 载体中文名「管理交付物」+模式卡中文标签映射（工单载体/决策载体/管理交付物），接受吗？
-- **A-3** dental-director 显示名「口腔部门老总」保留，仅改模式称谓文案，确认吗？
-- **A-4** 产物目录随 id 保留 outputs/nurse/ 不更名，接受吗？
-- **A-5** 六技能名是否同步去 nurse 前缀（如 clinic-scheduling）？（A-2 已选案乙，条件激活；零注册代价，引用处 3 处同步；推荐同步）
-- **A-6** 停用 dental-nurse-supervisor 维持停用不删除，回收为只读拷贝+仓内版本化，确认吗？
-- **A-8（新增，待终拍）** 办公产物岗定位：**模型乙技能直赋**（取消 PPT 专家，office 产物并入门诊运营主管，三岗→两岗，推荐）还是**模型甲通用办公专家**（ppt-expert 更名扩域「办公产物专家」三岗保留）？——对抗论证见 A-8 节；两案 IT 侧均零改动。
+**已全部拍板（2026-12-27 整包，全按推荐）**：A-1 管理交付物+中文标签映射｜A-2 门诊运营主管（终局）｜A-3 老总名保留（A-9 下演进组合名）｜A-4 outputs/nurse/ 不更名｜A-5 技能名去 nurse 前缀｜A-6 停用档案只读回收+版本化｜A-7 调度纯化｜A-8 模型乙｜A-9 命名规约 12 项｜A-10 新增纯调度岗——**无未决分叉**，实现拆票见 D5 表。
 
 ## 已拍板（纳入执行）
 
 - **A-7 调度纯化原则（2026-12-27 需求方拍板）**：调度员是纯粹的数字人，只保留流程/编排技能，领域知识全部下沉业务岗。口腔科模式落点：dental-director 技能剥离「口腔门诊经营三线框架」等拆解领域内容（下沉 head-nurse references 作初稿依据），瘦身为纯调度流程（任务单结构模板/派工/评审流程/签发/V-A~V-E 红线）；参照系=aw-dispatcher 仅持 sdlc-pipeline 一本流程手册。D2 细化一、D3 技能回收、D5 拆票 T2 已按此修订。
 - **A-2 执行岗定名（2026-12-27 需求方拍板，勘误后收敛）**：定名「门诊**运营**主管」（需求方确认「运维」系笔误，单一口径；id=head-nurse 保留不变）。D3 已按此落版。
+- **A-2 终局确认（同日）**：需求方书面确认「运维」系笔误（原话：笔误，就要门诊运营主管）——口径终局，DR-6 ①关闭。
+- **A-9 内置数字人显示名命名规约（2026-12-27 需求方拍板）**：显示名 = {模式短名}-{名称}；全量映射表 12 项与边界（presetId/delegationTargets/skills 零变动）见 A-9 节；0078 扩围至全内置数字人命名调整、规模 S→M。
+- **整包拍板（2026-12-27，全按推荐）**：A-1 管理交付物+中文标签映射、A-3 老总名保留、A-4 outputs/nurse/ 不更名、A-5 技能名去 nurse 前缀（clinic-scheduling/clinic-training-program）、A-6 停用档案只读回收+版本化、**A-8 模型乙**（取消 PPT 专家、office 产物并入执行岗）——落票：内建+更名+停用→0078，映射表 ppt-expert 行作废。
+- **A-10 新增纯调度岗（2026-12-27 需求方架构指令）**：老总与调度职责分离——新增 clinic-dispatcher（口腔科管理-调度员）承接流程机制，老总重定位纯业务管理岗；档案/技能边界/绑定设计见 A-10 节，落票 0080。
 
 ## 设计风险
 
@@ -139,6 +213,9 @@
 - **DR-3** 新旧称谓混用期（活文档已改、历史档案保留旧称）——T4 验收明确「活文档清零/档案不追溯」分界，防评审误报。
 - **DR-4** A-8 乙案下运营主管兼第七域（PPT），专注度稀释风险——审计纪律硬内建（guardrails「ppt_audit+render_preview 不过不交」）+薄技能+老总 V-C 复核兜底；终拍甲案则此风险不成立。
 - **DR-5** A-8 两案的 IT 侧零改动口径必须写死：无论甲乙，it.roles、aw-dispatcher delegationTargets 及 IT 流水线均不动——「全模式通用」仅指直呼场景可用，防实现票顺手接 IT。
+- **DR-6**（**已全部关闭 2026-12-27**：①head-nurse 用字经需求方书面终局确认「门诊运营主管」；②A-8 终拍模型乙，映射表 ppt-expert 行作废、停用不更名——条件消除）。
+- **DR-7** 调度/业务边界交叉污染（A-10）：0080 后调度岗技能零业务判断语句、老总技能零流程机制语句（无派工/催办/轮次职责）——评审双向 grep 断言，越界即打回。
+- **DR-8** 模式入口人格切换体验断层（A-10）：模式预设 dh-mode-nurse 人格由老总变调度员，「跟老总说话」的习惯入口改变——0081 文档写明入口变化，老总 dh-dental-director preset 直呼兜底；模式描述自动随桥更新（modeDescription 含 dispatcher 显示名）。
 
 ## 验证记录（只读）
 
@@ -146,3 +223,10 @@
 - wc -m：停用三技能 2091/2278/3178 字符（字节 4665/5018/6432）、现役六技能 880–1147 字符、references 1712–2401 字符、nurse-management-dispatch 1783 字符（字节 3911，五节仅 §1 为领域内容）；ls ~/.dsh/digital-humans/dental-nurse-supervisor（无 instructionFiles 实体）；ls digital-humans/profiles（13 目录，无 dental-nurse-supervisor）。
 - ticket_board：0062 系/0065/0066/0067/0074 全 done，0068–0070 无票在册；git：main 分支干净，仅 modes.json 未跟踪。
 - A-8 实证：aw-dispatcher delegationTargets=[aw-pm,aw-dev,aw-reviewer,aw-qa,aw-release]、it.roles 无 ppt-expert；head-nurse 六技能合计 5908 字符（8192=每份预算，0046 先例）；0072 改动面恰 ticket-usage/plugin/{client.js,package.json,test}（读会话日志，与名册零耦合）。
+- A-9 实证：仓 profiles/ 13 目录+运行时停用 1（dental-nurse-supervisor）=启用 13；aw-dev「内部·开发工程师」不更名（待退役）→ 更名 12 项；9 IT 岗+dental-director+head-nurse+ppt-expert 现役显示名逐项实测与映射表旧名吻合。
+- v5 实证（2026-12-27 17:4x 看板）：0075 done/close（ADR-0005 已归档 decisions/，v3 时点快照——A-8/A-9/A-10 为 close 后追加拍板，归档件以 v5 更新）；0076 implementing、0077 reviewing（openItems 4 未核销）；0068–0070 仍未开票。
+
+---
+
+> **归档注记（2026-12-27）**：本件初档归档于 0075 close 时点（v3）；**A-8（办公产物岗模型乙）/A-9（内置数字人命名规约 12 项映射）/A-10（新增纯调度岗 clinic-dispatcher）为 0075 close 后追加拍板**，本文件以 v5 终版覆盖归档保持单源。台账轨迹见 tickets/WI-2026-0075/LOG.md。
+
