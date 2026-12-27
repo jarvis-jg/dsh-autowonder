@@ -20,8 +20,8 @@
 
 首次启动时曾初始化至 `~/.dsh/digital-humans/dental-nurse-supervisor/`，包含三项内置领域技能。该数字人已于三岗阵容覆盖其能力后**停用**（`enabled=false`，不删除；ADR-0004 名册纪律），三项技能按 ADR-0005 T2 / WI-2026-0077 **合并式回收**进 `profiles/head-nurse/` 现役技能（原文档化快照见 `profiles/dental-nurse-supervisor/`，含停用来源注记与回收去向映射）：
 
-- `/dental-scheduling`：读取企业微信导出 Excel（兼容 `.xls`/`.xlsx`），按规则进行约束求解与公平优化，输出 WPS 全版本兼容排班表与规则核验页（附可编辑《排班与科室规则.md》模板）→ 精华并入 `nurse-scheduling`。
-- `/dental-training-sop`：以口腔护理培训与院感专家视角研读原始资料，联网检索国内官方规范（国家卫健委、WS/T 标准、中华口腔医学会 CSA）及国际权威指南（ADA、FDI、CDC、WHO），产出带出处引用的培训 `.pptx` 与护理 SOP `.docx` → 精华并入 `nurse-training-program`（PPT 制作分支按分工归 ppt-expert）。
+- `/dental-scheduling`：读取企业微信导出 Excel（兼容 `.xls`/`.xlsx`），按规则进行约束求解与公平优化，输出 WPS 全版本兼容排班表与规则核验页（附可编辑《排班与科室规则.md》模板）→ 精华并入 `clinic-scheduling`。
+- `/dental-training-sop`：以口腔护理培训与院感专家视角研读原始资料，联网检索国内官方规范（国家卫健委、WS/T 标准、中华口腔医学会 CSA）及国际权威指南（ADA、FDI、CDC、WHO），产出带出处引用的培训 `.pptx` 与护理 SOP `.docx` → 精华并入 `clinic-training-program`（PPT 制作分支按 A-8 内建汇报工艺 `clinic-deck-production`）。
 - `/dental-ops-analytics`：清洗并核账企业运营 Excel，按口腔门诊指标体系产出带 WPS 原生可编辑图表的分析工作簿与管理改进建议 → 精华并入 `clinic-operations-analytics`。
 
 ## 数据位置与注意事项

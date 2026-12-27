@@ -49,7 +49,7 @@ description: "口腔门诊运营数据分析技能：数据来源结构核对、
 - 首页结论三行式：总体判断 / 三个关键发现 / 一个建议动作；
 - 数据页：每图注明来源与口径；同比环比表附原始数；工作簿公式只用 WPS 通用经典公式（`SUM`/`SUMIFS`/`COUNTIFS`/`AVERAGE`/`IF`/`IFERROR`，禁 `XLOOKUP`/`LET`/`LAMBDA`），图表用原生可编辑图表；
 - 交付前必检：`document_recalculate` 零报错落盘 + `document_render` 排版无重叠截断；
-- 汇报 PPT：本技能产出数据页与结论页内容，版式由老总调度 `ppt-expert` 协作；
+- 汇报 PPT：数据页与结论页内容取自本技能报告，成稿按汇报工艺技能 `clinic-deck-production` 自产（内容+版式同岗）；
 - **患者红线（V-D）**：患者相关数据一律聚合统计（人次、转化率），全程用 visit-id 或不含个体标识的聚合数；任何能定位到个人的就诊细节（某患者消费了什么）零出现。
 
 初稿交 evidence/（按轮次命名），终稿由老总签发后落 outputs/nurse/。

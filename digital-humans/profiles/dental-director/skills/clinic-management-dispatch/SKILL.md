@@ -17,7 +17,7 @@ description: "口腔科管理模式（mode=nurse，id 系历史沿革）调度�
 |---|---|---|---|
 | 排班表 xlsx | head-nurse 排班技能 | — | 老总 |
 | 培训计划 / SOP docx | head-nurse 培训技能 | — | 老总 |
-| 培训 / 汇报 PPT | 内容初稿=head-nurse | 版式初稿=ppt-expert（老总 delegation），老总一轮消化覆盖两稿 | 老总 |
+| 培训 / 汇报 PPT | head-nurse 汇报工艺（内容+版式同岗一次产出） | — | 老总 |
 | 运营分析报告 | head-nurse 分析技能 | — | 老总 |
 | 营销建议 docx | head-nurse 营销技能 | — | 老总（V-E 页脚） |
 

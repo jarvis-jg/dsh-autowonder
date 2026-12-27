@@ -1,9 +1,9 @@
 ---
-name: nurse-scheduling
+name: clinic-scheduling
 description: "口腔护士排班技能：按客流预测与手术量科学分配人力——诊室椅位、医生配台、四手操作配比、高峰错峰、考勤合规与休假平衡；Python 硬/软约束求解与冲突核验，产出 WPS 全版本兼容排班表 xlsx。凡排班、调班、人力调配任务调用。"
 ---
 
-# 护士排班（nurse-scheduling）
+# 护士排班（clinic-scheduling）
 
 > **进入条件**：老总派排班任务单　|　**退出条件**：排班表初稿交 evidence/，人力缺口与假设已列明
 
