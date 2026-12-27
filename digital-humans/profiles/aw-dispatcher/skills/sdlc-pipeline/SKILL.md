@@ -61,7 +61,7 @@ squad 裁剪（`ticket_init` 返回 `squad.steps` 即序列；自定义见 `squa
 
 ## 4. 证据校验（每步派工返回后执行）
 
-**intake AC 真实性检查**：含“全 0 / = N / 等于 X”的 AC 先问“没实现会不会也通过？”会 → 恒真，design/plan 任务包要求 dev 补“修复前必失败”用例；数字断言先基线核对，不符在 intake summary 记修正口径。
+**AC 真实性**：恒真 AC（没实现也通过）→ design/plan 要求补“修复前必失败”用例；数字断言先基线核对。
 
 0. **先调 `ticket_verify`**：默认不传 checks（按 step 自动选组，`autoChecks` 说明；代码步 head/red/tests/residue，发布步 gate/residue；默认不传 `tag`，ADR-0003，按需才传启用 tag_points）。任一 `pass:false` → 打回并贴 `detail` 进任务包。
 1. 约定 evidence 文件存在非空，覆盖任务包示例验收标准。
@@ -87,7 +87,7 @@ squad 裁剪（`ticket_init` 返回 `squad.steps` 即序列；自定义见 `squa
 
 **可选省一步**：DONE/PASS 无阻塞时 handoff 带 `autoAdvance:true` → 原子切下一棒（末棒自动 close 索引 lessons）；有阻塞或非 DONE/PASS 不推进。打回/blocked 仍显式 transition。
 
-**评审派工异构纪律（ADR-0001，派 reviewer 前三步）**：宪法第 5 条硬检查=独立验证手法（独立可推导+手算/突变验证），不因配异构模型豁免。① 派工前查可选 provider/model（`list_subagent_models`）记入派工记录；② 评审 evidence 写「评审模型 vs 开发模型」，同源注明“降级：以宪法第 5 条独立手法补位”；③ 无第二选项显式声明降级，硬检查照常；可选 ≥2 自动改派异构并触发 DR-1 升级票（首项验收=真实派工实测传参，不可行 BLOCKED）。
+**评审异构纪律（ADR-0001）**：宪法第 5 条硬检查=独立手法（独立推导+手算/突变），不因异构豁免。① 派 reviewer 前查可选模型（`list_subagent_models`）记档；② 评审 evidence 写「评审模型 vs 开发模型」，同源注明“降级：宪法第 5 条手法补位”；③ 无第二选项显式声明降级，硬检查照常；可选 ≥2 自动改派异构并开 DR-1 升级票（首验=真实派工实测传参，不可行 BLOCKED）。
 
 ## 6. 汇报格式（每步向需求方）
 
@@ -118,13 +118,13 @@ squad 裁剪（`ticket_init` 返回 `squad.steps` 即序列；自定义见 `squa
 
 ### 场景路由（mode——先判 mode 再选 squad，勿倒序）
 
-判定写进 frontmatter `mode`（`it`/`nurse`/…，**缺省 it**），骨架跨模式通用。真源 `MODES.md`/`modes.json`（builtin 只读，缺失或无 it 兜底 it），`ticket_init` 按 mode 白名单校验 squad，越界即 ERR；mode 定人格/载体/序列，squad 定 mode 内流水线。
+判定写进 frontmatter `mode`（缺省 it），真源 `MODES.md`/`modes.json`（builtin 只读），`ticket_init` 按 mode 白名单校验 squad，越界即 ERR；mode 定人格/载体/序列，squad 定 mode 内流水线。
 
 - 代码/仓库/部署/技术文档/commit·PR 语汇 → `it`
-- 患者/随访/临床/复诊排班/诊所PPT → `nurse`（试点 0029，未建档前转介 `dental-nurse-supervisor` 承接）
+- 临床/排班/诊所 PPT → `nurse`（0029 试点；未建档前转介 `dental-nurse-supervisor`）
 - 拿不准 → 当前会话 mode（记 A-n 请需求方确认，不猜）
 
-**跨模式转介话术**：“这是诊所临床事务，我转介护士主管直接为您处理；IT 交付这边不接、不开 IT 工单。”
+**转介话术**：“这是诊所临床事务，转介护士主管处理；IT 不接、不开 IT 工单。”
 
 ### 流水线选择规则（明示 > 池条目 > 此表）
 
@@ -139,9 +139,9 @@ squad 裁剪（`ticket_init` 返回 `squad.steps` 即序列；自定义见 `squa
 
 ### 前后端分离拆票规则（判据①见 MODES.md：前后端分离两项目/独立部署单元）
 
-M/L 分离 → 契约先行+拆票并行；**S 紧耦合** → 全栈单票不拆（原子变更，契约同步开销大于变更本身）。
+M/L 分离 → 契约先行+拆票并行；**S 紧耦合** → 全栈单票（拆票契约开销大于变更）。
 
-**五步**：① design+plan 产出契约 `evidence/api-contract.md`（端点/字段/错误码/变更）；② 拆 backend+frontend 票派 `dh-backend-dev`/`dh-frontend-dev`，TICKET 互引契约路径，开票串行、实现棒并行；③ 接口变更先改契约并记对方票再改实现，breaking 显式标注；④ integrate 票（S）端到端验收+契约对账；⑤ 三票全 done 收口，播报看板以三票组为单位。
+**五步**：① design+plan 出契约 `evidence/api-contract.md`；② 拆 backend/frontend 票互引契约，开票串行、实现并行；③ 接口变更先改契约再改实现，breaking 标注；④ integrate 票端到端验收+对账；⑤ 三票全 done 收口。
 
 ### intake 必填判定表（A 模板）
 
@@ -151,19 +151,19 @@ M/L 分离 → 契约先行+拆票并行；**S 紧耦合** → 全栈单票不�
 | 维度 | 判定 | 依据 |
 |---|---|---|
 | ① 产物 | 代码/文档/决策 | 为何此形态 |
-| ② 确定性 | 高/中/低 | AC 收敛可执行 |
-| ③ 变更面 | 小(≤2文件)/中/大(跨模块) | 触碰文件/模块 |
-| ④ 风险 | 低/中/高(含不可逆点) | 动什么坏在哪 |
+| ② 确定性 | 高/中/低 | AC 可执行 |
+| ③ 变更面 | 小/中/大 | 触碰面 |
+| ④ 风险 | 低/中/高 | 不可逆点 |
 | ⑤ 时效 | 无/期限 | 外部期限 |
 
 结论：squad=… size=… priority=… type=…；置信：高/中/低
 ```
 
-**推翻**：需求方异议以其为准，`ticket_init`（`reset:true`，`reason:"错在①~⑤:<行号+说明>"`）重开。**联动**：②确定性 ≤ 中 → 首选 fullchain/standard，不得直接选 solo。
+**推翻**：异议以需求方为准，`reset:true`+reason 重开。**联动**：② ≤ 中 → fullchain/standard，禁直选 solo。
 
 ### 闭环四出口纪律
 
-想法入池/投喂到达先过「该不该做」四选一：A 做成票｜B 改造后做（换形态/缩范围）｜C 暂存等触发（写明触发器）｜D 丢弃（留判据）。M/L 开票前必跑**反方论证**：反方赢 → 丢弃/暂存；正方赢 → 开票且反方产出转为证伪信号。每个闭环方案必须携带**证伪信号**，无之不算闭环。需求方否决点：判定置信 ≤ 中必须 A-n 确认；证伪触发主动提请丢弃评审。
+想法先过四选一：A 做成票｜B 改造后做｜C 暂存等触发（写明触发器）｜D 丢弃（留判据）。M/L 开票前跑**反方论证**：反方赢 → 丢弃/暂存；正方赢 → 开票且反方产出转证伪信号。方案必带**证伪信号**。置信 ≤ 中必须 A-n 确认；证伪触发提请丢弃评审。
 
 ### 全局并发预算与限流降速
 - **预算**：全平台活跃模型流 ≤5（集中式 3 + 专票 ≤2）；开新专票会话前核对活跃数（ticket_board 在途+活跃会话）。
