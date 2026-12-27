@@ -66,6 +66,9 @@ window.__ModuleLoader__.load({
       'proj.id': '项目 ID', 'proj.name': '显示名', 'proj.repo': '仓库（本地绝对路径 / http(s):// / ssh:// / git@）', 'proj.branch': '生产分支',
       'proj.port': '预览端口（0=自动）', 'proj.install': 'install 命令', 'proj.build': 'build 命令', 'proj.test': 'test 命令', 'proj.start': 'start 命令', 'proj.health': 'health（URL 或命令）',
       'proj.portInvalid': '端口须为 0–65535 的整数，留空 = 自动', 'proj.validate': '校验', 'proj.validated': '校验通过', 'proj.empty': '还没有项目。点「新建项目」注册仓库：路径、生产分支与预览四件套。', 'proj.remoteUnverified': '远程仓库：注册不校验，prepare 时验证',
+      // WI-2026-0040: friendly waiting state while the workspace cannot be determined yet
+      // (board data not loaded / every workspace has zero tickets). Not an error.
+      'proj.waiting': '看板数据尚未就绪：项目配置按工作区存放，需要看板先加载出工单才能确定工作区；就绪后会自动加载',
       'new.project': '项目', 'new.projectManual': '手动填仓库（不用项目）',
       'detail.project': '项目', 'detail.codeRoot': '工作副本', 'detail.preview': '预览',
       'detail.previewRunning': '运行中 :{port}', 'detail.previewStopped': '未运行', 'detail.previewUrl': '预览地址',
@@ -113,6 +116,8 @@ window.__ModuleLoader__.load({
       'proj.id': 'Project ID', 'proj.name': 'Name', 'proj.repo': 'Repo (absolute path / http(s):// / ssh:// / git@)', 'proj.branch': 'Production branch',
       'proj.port': 'Preview port (0 = auto)', 'proj.install': 'install command', 'proj.build': 'build command', 'proj.test': 'test command', 'proj.start': 'start command', 'proj.health': 'health (URL or command)',
       'proj.portInvalid': 'Port must be an integer 0–65535; blank = auto', 'proj.validate': 'Validate', 'proj.validated': 'Validation passed', 'proj.empty': 'No projects yet. Use "New project" to register a repo: path, production branch and preview commands.', 'proj.remoteUnverified': 'Remote repo is validated at prepare time',
+      // WI-2026-0040: friendly waiting state while the workspace cannot be determined yet.
+      'proj.waiting': 'Board data is not ready yet: projects are stored per workspace, which is determined once tickets load — it will load automatically.',
       'new.project': 'Project', 'new.projectManual': 'Manual repo (no project)',
       'detail.project': 'Project', 'detail.codeRoot': 'Working copy', 'detail.preview': 'Preview',
       'detail.previewRunning': 'running :{port}', 'detail.previewStopped': 'not running', 'detail.previewUrl': 'Preview URL',
@@ -576,9 +581,15 @@ window.__ModuleLoader__.load({
       const [kind, setKind] = useState('')
       const [only, setOnly] = useState('')
       const load = useCallback(() => {
+        // WI-2026-0040: empty-workspace guard — no request until the workspace is known;
+        // clears stale err/data so the panel shows the loading state and self-heals once
+        // the workspace arrives (load is keyed on workspace/q/kind).
+        if (!workspace) { setErr(null); setData(null); return Promise.resolve() }
         const usp = new URLSearchParams({ workspace })
         if (q) usp.set('q', q); if (kind) usp.set('kind', kind)
-        return api(`/autowonder/lessons?${usp}`).then(setData).catch((e) => setErr(String(e.message || e)))
+        return api(`/autowonder/lessons?${usp}`)
+          .then((d) => { setErr(null); setData(d) }) // WI-2026-0040: success clears err (no sticky banner)
+          .catch((e) => setErr(String(e.message || e)))
       }, [workspace, q, kind])
       useEffect(() => { const id = setTimeout(load, q ? 250 : 0); return () => clearTimeout(id) }, [load])
 
@@ -620,7 +631,15 @@ window.__ModuleLoader__.load({
       const [err, setErr] = useState(null)
       const [form, setForm] = useState(null) // null = list mode, object = edit mode
       const [busy, setBusy] = useState(false)
-      const load = useCallback(() => api(`/autowonder/projects?workspace=${encodeURIComponent(workspace)}`).then(setData).catch((e) => setErr(String(e.message || e))), [workspace])
+      const load = useCallback(() => {
+        // WI-2026-0040: empty-workspace guard — never send `workspace=` to the backend (it
+        // answers 400 "workspace required"); show the friendly waiting state instead and
+        // self-heal automatically once the workspace becomes known (load is keyed on it).
+        if (!workspace) { setErr(null); setData(null); return Promise.resolve() }
+        return api(`/autowonder/projects?workspace=${encodeURIComponent(workspace)}`)
+          .then((d) => { setErr(null); setData(d) }) // WI-2026-0040: success clears err (no sticky banner)
+          .catch((e) => setErr(String(e.message || e)))
+      }, [workspace])
       useEffect(() => { setForm(null); load() }, [load])
       const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
       const emptyProject = () => ({ id: '', name: '', repo: '', prodBranch: 'main', preview: { port: 0, install: '', build: '', test: '', start: '', health: '' } })
@@ -659,7 +678,8 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
             h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm(emptyProject()) }, tr('proj.new')))))
       let body
-      if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
+      if (!workspace && !err) body = h('div', { className: 'aw-empty' }, tr('proj.waiting'))
+      else if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
       else if (!data) body = h('div', { className: 'aw-empty' }, tr('page.loading'))
       else if (form) {
         body = h('div', { className: 'aw-modal' }, h('div', { className: 'aw-modal-box', role: 'dialog', 'aria-modal': true },
