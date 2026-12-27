@@ -1,0 +1,246 @@
+/**
+ * WI-2026-0049 — 工具返回值 output schema 契约测试（先红后绿）。
+ *
+ * 现象：index.js 六个 ticket_* 工具的 output.schema 共用空 OBJ（{type:'object',additionalProperties:false}
+ * 且无 properties）→ handler 返回的任何带字段对象都被 DSH 工具层拒（ToolOutputError「返回输出违反 schema」），
+ * 而副作用（写盘 / frontmatter 推进）已经落盘——0038/0047 dev 与调度员会话每次调用均实报。
+ *
+ * 本文件把「真实 execute 返回」对「注册到 ctx.tools.register 的 output.schema」逐工具校验：
+ * mockCtx + apply() 拿注册定义（照 change-bus.test.js），fixture 工单 + fixture repo 上真实调用
+ * execute（照 workspace-e2e.test.js），再对 schema 校验返回值。修法是补齐 properties 声明
+ * （保持 additionalProperties:false 严格风格——修声明，不弱化校验）。
+ *
+ * 校验器为 ajv 风格子集自实现，语义对齐 @deepseek-ai/dsh-tools validateJsonSchemaValue 强制子集：
+ * 支持 type（单值）/ properties / required / additionalProperties:false / items / oneOf；
+ * properties 声明了但值缺失（或 undefined，经 lj() lossless 后已被剔除）的键跳过子校验；
+ * 违规不截断，全部列出（与运行时 ToolOutputError 的 violations 一致）。
+ * Run: node --test test/output-schema.test.js   (from autowonder-bundle/)
+ */
+process.env.AUTOWONDER_NO_SELF_RELOAD = '1' // apply() 里不得真的起 self-reload 监听
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+
+import { apply } from '../index.js'
+import { initTicket, loadSquads, transition } from '../lib/ticket-store.js'
+import { validateProject, saveProject } from '../lib/project-store.js'
+import { makeRepo } from '../test-support/git-fixture.js'
+
+/* ── mini 校验器：语义对齐 @deepseek-ai/dsh-tools 的强制 JSON-Schema 子集 ── */
+
+function validate(schema, value, path = 'value') {
+  const v = []
+  if (schema.oneOf) {
+    const matches = schema.oneOf.filter((b) => validate(b, value, path).length === 0).length
+    if (matches !== 1) v.push(`"${path}" must match exactly one oneOf branch (matched ${matches})`)
+    return v
+  }
+  const t = schema.type
+  if (t === undefined) return v // 无约束节点：值已是 lossless JSON（handler 经 lj() 包装）
+  switch (t) {
+    case 'object': {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) { v.push(`"${path}" must be an object`); return v }
+      for (const k of schema.required || []) {
+        if (!(k in value) || value[k] === undefined) v.push(`missing required property "${path}.${k}"`)
+      }
+      for (const [k, sub] of Object.entries(schema.properties || {})) {
+        if (!(k in value) || value[k] === undefined) continue
+        v.push(...validate(sub, value[k], `${path}.${k}`))
+      }
+      if (schema.additionalProperties === false) {
+        for (const k of Object.keys(value)) {
+          if (!(k in (schema.properties || {}))) v.push(`"${path}.${k}" is not a declared property (additionalProperties: false)`)
+        }
+      }
+      return v
+    }
+    case 'array': {
+      if (!Array.isArray(value)) { v.push(`"${path}" must be an array`); return v }
+      if (schema.items) value.forEach((x, i) => v.push(...validate(schema.items, x, `${path}[${i}]`)))
+      return v
+    }
+    case 'string': if (typeof value !== 'string') v.push(`"${path}" must be a string`); return v
+    case 'boolean': if (typeof value !== 'boolean') v.push(`"${path}" must be a boolean`); return v
+    case 'number': if (typeof value !== 'number' || !Number.isFinite(value)) v.push(`"${path}" must be a number`); return v
+    case 'integer': if (typeof value !== 'number' || !Number.isInteger(value)) v.push(`"${path}" must be an integer`); return v
+    case 'null': if (value !== null) v.push(`"${path}" must be null`); return v
+    default: return v
+  }
+}
+
+/** 校验「execute 真实返回」对「注册的 output.schema」；违规全列出，断言失败信息可直接当差集清单读。 */
+async function executeConforms(defs, name, args, exec = {}) {
+  const def = defs[name]
+  assert.ok(def, `工具 ${name} 已注册`)
+  const value = await def.execute(args, exec)
+  const violations = validate(def.output.schema, value)
+  assert.deepEqual(violations, [], `${name} 返回值违反其 output.schema（声明漂移）：\n${violations.join('\n')}`)
+  return value
+}
+
+/* ── mockCtx（照 change-bus.test.js：保存完整 def 而不只是名字）── */
+
+function mockCtx() {
+  const listeners = new Map()
+  const effects = []
+  const registered = { tools: [], web: [] }
+  const on = (name, fn) => {
+    if (!listeners.has(name)) listeners.set(name, [])
+    listeners.get(name).push(fn)
+    return () => {
+      const l = listeners.get(name) || []
+      const i = l.indexOf(fn)
+      if (i >= 0) l.splice(i, 1)
+      return i >= 0
+    }
+  }
+  return {
+    listeners, effects, registered,
+    logger: { info() {}, warn() {}, error() {} },
+    get: () => undefined,
+    effect: (fn, label) => { effects.push({ fn, label }) },
+    on,
+    emit: (name, ...args) => { for (const fn of listeners.get(name) || []) fn(...args) },
+    tools: { register: (def) => { registered.tools.push(def) } },
+    webServer: { register: () => {} },
+  }
+}
+
+/** 注册表快照：apply 一次，拿全部六个工具的完整定义（output.schema + execute）。 */
+function toolDefs() {
+  const ctx = mockCtx()
+  apply(ctx, {})
+  const defs = Object.fromEntries(ctx.registered.tools.map((d) => [d.name, d]))
+  assert.deepEqual(Object.keys(defs).sort(), ['ticket_board', 'ticket_handoff', 'ticket_init', 'ticket_transition', 'ticket_verify', 'ticket_workspace'])
+  return defs
+}
+
+/** fixture：注册项目 + 开票（带 project → fm.project/branch 就位），返回 workspace 上下文。 */
+async function world(prefix, { serverFixture = false } = {}) {
+  const ws = await mkdtemp(join(tmpdir(), prefix))
+  await mkdir(join(ws, 'tickets'), { recursive: true })
+  const { root, mainSha } = await makeRepo(ws, { serverFixture })
+  const p = await validateProject(ws, {
+    id: 'fixture', name: 'Fixture', repo: root, prodBranch: 'main',
+    preview: { install: '', build: 'true', test: 'node --test', start: 'node server.js', health: 'http://127.0.0.1:{port}/health' },
+  })
+  await saveProject(ws, p)
+  const open = async (id, extra = {}) => initTicket(ws, await loadSquads(join(ws, 'squads')), {
+    id, title: 't', type: 'bug', squad: 'solo', repo: root, project: 'fixture', body: 'b', ...extra,
+  })
+  return { ws, root, mainSha, open, cleanup: () => rm(ws, { recursive: true, force: true }) }
+}
+
+/* ── 结构断言：schema 保持严格风格，防退回空 OBJ ── */
+
+test('0049 ①: 六个工具的 output.schema 都是严格对象 schema（additionalProperties:false 且声明了 properties）', () => {
+  const defs = toolDefs()
+  for (const [name, def] of Object.entries(defs)) {
+    const s = def.output.schema
+    assert.equal(s.type, 'object', `${name}.schema.type`)
+    assert.equal(s.additionalProperties, false, `${name}.schema 保持 additionalProperties:false（修声明，不弱化校验）`)
+    assert.ok(s.properties && Object.keys(s.properties).length > 0, `${name}.schema 必须声明 properties（空 OBJ = 只允许空对象返回）`)
+  }
+})
+
+/* ── board / transition / handoff / init：账本面四工具 ── */
+
+test('0049 ②: ticket_board 返回（含 blocked_reason / stale / expectedMinutes 条件字段）符合 schema', async () => {
+  const defs = toolDefs()
+  const { ws, open, cleanup } = await world('aw-osc-board-')
+  try {
+    const id = 'WI-2099-0491'
+    await open(id)
+    // 条件字段构造：fm.updated 拨到过去 + 写入 blocked_reason → board 行出现 stale/expectedMinutes/blocked_reason
+    const f = join(ws, 'tickets', id, 'TICKET.md')
+    const text = await readFile(f, 'utf8')
+    await writeFile(f, text.replace(/^updated: .*$/m, 'updated: 2026-01-01T00:00:00+08:00\nblocked_reason: 测试阻塞'))
+    await executeConforms(defs, 'ticket_board', { workspace: ws })
+  } finally { await cleanup() }
+})
+
+test('0049 ③: ticket_transition 返回（含 delegationHint 分支）符合 schema', async () => {
+  const defs = toolDefs()
+  const { ws, open, cleanup } = await world('aw-osc-tr-')
+  try {
+    const id = 'WI-2099-0492'
+    await open(id)
+    // exec 无 agent 会话 → callerCapability depth=0/preset=null → 岗位派工必附 delegationHint
+    await executeConforms(defs, 'ticket_transition', { workspace: ws, id, status: 'implementing', step: 'implement', assignee: 'dev', summary: 's' })
+  } finally { await cleanup() }
+})
+
+test('0049 ④: ticket_handoff 返回（opens/ruleGaps/autoAdvance 推进分支）符合 schema', async () => {
+  const defs = toolDefs()
+  const { ws, open, cleanup } = await world('aw-osc-hd-')
+  try {
+    const id = 'WI-2099-0493'
+    await open(id)
+    // solo：intake → implement 先落位，autoAdvance 才有「下一步」可推
+    await transition(ws, { id, status: 'implementing', step: 'implement', assignee: 'dev', summary: 's' })
+    await executeConforms(defs, 'ticket_handoff', {
+      workspace: ws, id, role: 'dev', step: 'implement', verdict: 'DONE',
+      opens: ['D:契约测试登记', 'R:minor: 轻微问题'], ruleGaps: [{ rule: '缺一条规范', source: '公约' }], autoAdvance: true,
+    })
+  } finally { await cleanup() }
+})
+
+test('0049 ⑤: ticket_init 三个分支（created / exists / reset）均符合 schema', async () => {
+  const defs = toolDefs()
+  const { ws, root, open, cleanup } = await world('aw-osc-in-')
+  try {
+    const id = 'WI-2099-0494'
+    await executeConforms(defs, 'ticket_init', { workspace: ws, id, title: 't', type: 'bug', squad: 'solo', repo: root, project: 'fixture', body: 'b', currentState: 'absent' })
+    await executeConforms(defs, 'ticket_init', { workspace: ws, id }) // exists 分支
+    await executeConforms(defs, 'ticket_init', { workspace: ws, id, reset: true, reason: '错在①~⑤：契约测试重置' }) // reset 分支
+    await open('WI-2099-0495') // 重置后再开一张，保持账本面健康（防测试间互染）
+  } finally { await cleanup() }
+})
+
+/* ── verify：autoChecks 主路径（真跑 preview_gate）+ repo 缺失早退分支 ── */
+
+test('0049 ⑥: ticket_verify 返回（autoChecks 主路径，preview_gate 真跑）符合 schema', async () => {
+  const defs = toolDefs()
+  const { ws, open, cleanup } = await world('aw-osc-vf-', { serverFixture: true })
+  try {
+    const id = 'WI-2099-0496'
+    await open(id)
+    await executeConforms(defs, 'ticket_verify', { workspace: ws, id }) // 空 checks → pickChecks 自动选
+  } finally { await cleanup() }
+})
+
+test('0049 ⑦: ticket_verify 早退分支（repo 不存在 → { id, pass:false, results:[], error }）符合 schema', async () => {
+  const defs = toolDefs()
+  const { ws, open, cleanup } = await world('aw-osc-ve-')
+  try {
+    const id = 'WI-2099-0497'
+    await open(id)
+    const f = join(ws, 'tickets', id, 'TICKET.md')
+    await writeFile(f, (await readFile(f, 'utf8')).replace(/^repo: .*$/m, 'repo: /nonexistent/repo-for-verify-early-exit'))
+    await executeConforms(defs, 'ticket_verify', { workspace: ws, id })
+  } finally { await cleanup() }
+})
+
+/* ── workspace：prepare（fresh/reuse）→ start → status → stop 全链 ── */
+
+test('0049 ⑧: ticket_workspace prepare/start/status/stop 全链返回均符合 schema', async () => {
+  const defs = toolDefs()
+  const { ws, open, cleanup } = await world('aw-osc-ws-', { serverFixture: true })
+  try {
+    const id = 'WI-2099-0498'
+    await open(id)
+    const prep = await executeConforms(defs, 'ticket_workspace', { workspace: ws, id, action: 'prepare' })
+    assert.equal(prep.reused, false)
+    await executeConforms(defs, 'ticket_workspace', { workspace: ws, id, action: 'prepare' }) // 复用分支 reused:true
+    const st = await executeConforms(defs, 'ticket_workspace', { workspace: ws, id, action: 'start', options: { port: 0 } })
+    assert.equal(st.running, true)
+    const stat = await executeConforms(defs, 'ticket_workspace', { workspace: ws, id, action: 'status' })
+    assert.equal(stat.running, true)
+    await executeConforms(defs, 'ticket_workspace', { workspace: ws, id, action: 'stop' })
+    const dead = await executeConforms(defs, 'ticket_workspace', { workspace: ws, id, action: 'status' })
+    assert.equal(dead.running, false)
+  } finally { await cleanup() }
+})

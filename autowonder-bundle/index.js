@@ -17,7 +17,143 @@ import { defaultDeps, handleSafe } from './lib/routes.js'
 import { setChangeBus, recordRuleGaps, listRuleGaps } from './lib/ticket-store.js'
 
 const JSON_OUT = (value) => [{ type: 'text', text: JSON.stringify(value, null, 1) }]
-const OBJ = { type: 'object', additionalProperties: false }
+
+/**
+ * WI-2026-0049 — 逐工具精确 output schema。
+ *
+ * 之前六个工具共用空 OBJ（`{type:'object',additionalProperties:false}` 且无 properties）：JSON-Schema
+ * 语义下这只允许空对象返回，而各 handler 的真实返回一律带字段 → DSH 工具层每次调用都抛
+ * ToolOutputError「返回输出违反 schema」，副作用（写盘 / 推进）却已经落盘（0038/0047 dev 实报）。
+ *
+ * 修声明，不弱化校验：字段集按 lib/ 各 handler 的实际 return 审计（差集清单见本票
+ * evidence/code-delivery.md）；条件字段声明为 optional（运行时对「声明了但值缺失」的键跳过子校验）；
+ * 可空字段用 oneOf 分支（运行时 type 为单值，不接受 `['number','null']` 数组形态）。
+ * 契约测试 test/output-schema.test.js 把真实 execute 返回对下面的 schema 校验，锁住声明与实现漂移。
+ */
+const S = {
+  str: { type: 'string' },
+  bool: { type: 'boolean' },
+  num: { type: 'number' },
+  strArr: { type: 'array', items: { type: 'string' } },
+  /** 时间戳类字段可能为 null（如 board 行 created 缺失/不可解析时）。 */
+  numOrNull: { oneOf: [{ type: 'number' }, { type: 'null' }] },
+  /** transition/handoff 共用的 {status,step,assignee} 位置快照。 */
+  stepPos: {
+    type: 'object', additionalProperties: false, required: ['status', 'step', 'assignee'],
+    properties: { status: { type: 'string' }, step: { type: 'string' }, assignee: { type: 'string' } },
+  },
+}
+
+const BOARD_ROW = {
+  type: 'object', additionalProperties: false,
+  required: ['id', 'title', 'squad', 'size', 'status', 'step', 'assignee', 'priority', 'repo', 'project', 'branch', 'minutes', 'createdAt', 'openItems', 'blockingOpen', 'evidence', 'stepMinutes', 'lastActivity'],
+  properties: {
+    id: S.str, title: S.str, squad: S.str, size: S.str, status: S.str, step: S.str,
+    assignee: S.str, priority: S.str, repo: S.str, project: S.str, branch: S.str,
+    minutes: S.numOrNull, createdAt: S.numOrNull, stepMinutes: S.numOrNull, lastActivity: S.numOrNull,
+    openItems: S.num, blockingOpen: S.num, evidence: S.num,
+    // 条件字段（board 行按工单状态追加）
+    blocked_reason: S.str, expectedMinutes: S.num, stale: S.bool, activityStale: S.bool,
+  },
+}
+// 单票读失败时的降级行：只有 id + error。
+const BOARD_ERROR_ROW = {
+  type: 'object', additionalProperties: false, required: ['id', 'error'],
+  properties: { id: S.str, error: S.str },
+}
+const BOARD_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['workspace', 'tickets'],
+  properties: { workspace: S.str, tickets: { type: 'array', items: { oneOf: [BOARD_ROW, BOARD_ERROR_ROW] } } },
+}
+
+const TRANSITION_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['id', 'from', 'to', 'at', 'blockingOpen', 'canProceed'],
+  properties: {
+    id: S.str, from: S.stepPos, to: S.stepPos, at: S.str,
+    blockingOpen: S.strArr, canProceed: S.bool,
+    // 条件字段：hint=仍有阻塞时；lessons*/promoteError=status done 时；ruleGapsOpen=done 且有 open gaps；delegationHint=调用者无派工权时（index.js 补写）
+    hint: S.str, delegationHint: S.str, lessonsIndexed: S.num, lessonsIndexError: S.str,
+    lessonsPromoted: S.strArr, promoteError: S.str, ruleGapsOpen: S.num,
+  },
+}
+
+const AUTO_ADVANCE = {
+  type: 'object', additionalProperties: false, required: ['advanced'],
+  properties: { advanced: S.bool, reason: S.str, to: S.stepPos }, // reason 与 to 互斥出现
+}
+const HANDOFF_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['id', 'section', 'opened', 'closed', 'open', 'blockingOpen', 'canProceed', 'hint'],
+  properties: {
+    id: S.str, section: S.num, opened: S.strArr, closed: S.strArr, open: S.strArr,
+    blockingOpen: S.strArr, canProceed: S.bool, hint: S.str,
+    // 条件字段：openActions=有可行动项时；autoAdvance=调用者要求时；lessonsIndexed=autoAdvance 推到 done 时；
+    // ruleGapsRegistered/ruleGapsOpen=本棒登记了规范缺口时（index.js 补写）
+    openActions: S.strArr, autoAdvance: AUTO_ADVANCE, lessonsIndexed: S.num,
+    ruleGapsRegistered: S.num, ruleGapsOpen: S.strArr,
+  },
+}
+
+// fm 键集 = initTicket 落盘的 frontmatter（reset 分支是旧 fm 拷贝，同键集）；全 string，optional（分支间有差异）。
+const FM_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  properties: {
+    id: S.str, title: S.str, type: S.str, squad: S.str, mode: S.str, size: S.str,
+    status: S.str, assignee: S.str, step: S.str, priority: S.str, repo: S.str,
+    project: S.str, branch: S.str, deploy_target: S.str, created: S.str, updated: S.str,
+  },
+}
+const SQUAD_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['name', 'steps', 'roles'],
+  properties: { name: S.str, steps: S.strArr, roles: S.strArr },
+}
+const LESSON_HINT = {
+  type: 'object', additionalProperties: false, required: ['id', 'title', 'body', 'tags', 'from'],
+  properties: { id: S.str, title: S.str, body: S.str, tags: S.strArr, from: S.str },
+}
+const INIT_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['action', 'id', 'dir'],
+  properties: {
+    action: S.str, id: S.str, dir: S.str,
+    // exists 分支：status/step/hint；created/reset 分支：fm/squad/warnings/next/lessonHints（历史经验命中时）
+    status: S.str, step: S.str, hint: S.str,
+    fm: FM_SCHEMA, squad: SQUAD_SCHEMA, warnings: S.strArr, next: S.str,
+    lessonHints: { type: 'array', items: LESSON_HINT },
+  },
+}
+
+const VERIFY_CHECK = {
+  type: 'object', additionalProperties: false, required: ['check', 'pass', 'detail'],
+  properties: { check: S.str, pass: S.bool, detail: S.str, skipped: S.bool, warningOnly: S.bool },
+}
+const VERIFY_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['id', 'pass', 'results'],
+  properties: {
+    id: S.str, pass: S.bool, results: { type: 'array', items: VERIFY_CHECK },
+    // error=repo 缺失早退；failed=未过检查名；autoChecks=非显式 checks 时（step 可能缺——TICKET.md 不可读时）；
+    // previewUrl/previewGateLog=跑了 preview_gate 时；evidenceLog=落盘成功时
+    error: S.str, failed: S.strArr,
+    autoChecks: { type: 'object', additionalProperties: false, required: ['checks', 'reason'], properties: { step: S.str, checks: S.strArr, reason: S.str } },
+    previewUrl: S.str, previewGateLog: S.str, evidenceLog: S.str,
+  },
+}
+
+// 四个 action 的返回并集：id 是唯一公共键，其余全部 optional。
+const WORKSPACE_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['id'],
+  properties: {
+    id: S.str,
+    // prepare：project/repo/codeRoot/branch/baseCommit/reused（+dirty/detail=复用且 code/ 脏；+crossVolumeFallback/detail=跨设备回退）
+    project: S.str, repo: S.str, codeRoot: S.str, branch: S.str, baseCommit: S.str, reused: S.bool,
+    dirty: S.bool, crossVolumeFallback: S.bool,
+    // start / status：运行态（healthy 仅新起且探测后存在；reused 仅复用分支；uptimeSec 仅运行中）
+    running: S.bool, pid: S.num, port: S.num, startedAt: S.str, log: S.str, url: S.str,
+    healthy: S.bool, uptimeSec: S.num,
+    // stop / status 条件：stopped/killed（stop）；reason/stale/detail（stop 拒绝误杀、status 死进程）
+    stopped: S.bool, killed: S.str, reason: S.str, stale: S.bool, detail: S.str,
+  },
+}
 
 /**
  * WI-2026-0018 ①: the checker layer takes the runtime layer through verify's third `deps`
@@ -110,11 +246,11 @@ export function apply(ctx, config) {
   const stopReload = startSelfReload(ctx, { log: ctx.logger })
   ctx.effect(() => () => stopReload(), 'autowonder: self-reload')
 
-  ctx.tools.register(defineTool({
+ctx.tools.register(defineTool({
     name: 'ticket_board',
     description: '列出工作区 tickets/ 下所有工单：ID、标题、squad 模式、规模、status、当前 step、assignee、已用时间、阻塞原因、未核销编号数。用于查看进度或选择下一张要处理的工单。只读。',
-    parameters: { workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录' } },
-    output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
+    parameters: { workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' } },
+    output: { schema: BOARD_SCHEMA, render: (_a, v) => JSON_OUT(v) },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       return lj(board)(ws(ctx, args, exec))
@@ -125,7 +261,7 @@ export function apply(ctx, config) {
     name: 'ticket_init',
     description: `创建或重置一张工单。创建：按模板生成 tickets/<id>/{TICKET.md,HANDOFF.md,LOG.md,evidence/}，校验 frontmatter 必填项，判定 squad 序列是否可用。重置（reset:true）：把 evidence/ 现有文件移到 evidence/_stale/，frontmatter 回到 intake，LOG 追加"重置重跑"一行，HANDOFF 保留历史。返回工单目录、校验结果和 squad 序列。`,
     parameters: {
-      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录' },
+      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' },
       id: { type: 'string', required: true, description: '工单 ID，形如 WI-2026-0004' },
       title: { type: 'string', description: '一句话标题（创建时必填）' },
       type: { type: 'string', description: 'feature | bug | task | spike' },
@@ -147,7 +283,7 @@ export function apply(ctx, config) {
       reason: { type: 'string', description: '可选。仅 reset:true 时用：重置归因（格式「错在①~⑤：<说明>」）' },
       note: { type: 'string', description: 'LOG 里记一行的话（可选）' },
     },
-    output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
+    output: { schema: INIT_SCHEMA, render: (_a, v) => JSON_OUT(v) },
     async execute(args, exec) {
       const workspace = ws(ctx, args, exec)
       // WI-2026-0014: creating with a project fills repo from the registry (ERR_UNKNOWN_PROJECT if dangling).
@@ -166,7 +302,7 @@ export function apply(ctx, config) {
     name: 'ticket_transition',
     description: `推进工单状态：更新 frontmatter（status/step/assignee/rounds/commits/blocked_reason），追加 history 条目，并在 LOG.md 追加一行。合法迁移由 squads 序列 + 调度员决定；本工具只负责原子写入和记录，不做流程判断。每次派工前（to: 进行中）和每步核验后（to: 本步结论）各调用一次。`,
     parameters: {
-      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录' },
+      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' },
       id: { type: 'string', required: true, description: '工单 ID' },
       status: { type: 'string', required: true, description: 'intake | clarifying | planning | implementing | reviewing | testing | releasing | done | blocked | cancelled' },
       step: { type: 'string', required: true, description: '当前步骤名，如 design+plan / implement / reviewing / testing / releasing / close' },
@@ -177,7 +313,7 @@ export function apply(ctx, config) {
       blocked_reason: { type: 'string', description: 'status=blocked 时必填：原因与所需决策' },
       size: { type: 'string', description: '可选，intake 判定后写入 S/M/L' },
     },
-    output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
+    output: { schema: TRANSITION_SCHEMA, render: (_a, v) => JSON_OUT(v) },
     async execute(args, exec) {
       const r = await lj(transition)(ws(ctx, args, exec), args)
       const roleAssigned = !['dispatcher', 'human'].includes(args.assignee)
@@ -193,7 +329,7 @@ export function apply(ctx, config) {
     name: 'ticket_handoff',
     description: `在 HANDOFF.md 追加一棒记录并维护编号登记表。opens：本棒新产出的编号（如 dev 交 QA 的 D-1、评审的 R-1、设计风险 DR-1、测试缺陷 DEF-1、假设 A-1），closes：本棒核销的编号（如 QA 关掉 D-1）。工具校验：closes 的编号必须已登记且 open；同前缀编号自动续号。返回当前所有 open 编号，调度员据此判断能否推进（有未核销的 R/DEF 阻塞项不得推进）。`,
     parameters: {
-      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录' },
+      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' },
       id: { type: 'string', required: true, description: '工单 ID' },
       role: { type: 'string', required: true, description: '本棒岗位：pm | dev | reviewer | qa | release | dispatcher' },
       step: { type: 'string', required: true, description: '本棒步骤名' },
@@ -208,7 +344,7 @@ export function apply(ctx, config) {
       autoAdvance: { type: 'boolean', description: '可选。verdict 为 DONE/PASS 且无阻塞编号时，原子地把工单切到下一棒（status/step/assignee），省掉一次 ticket_transition；有阻塞或 verdict 非 DONE/PASS 时不推进（返回 autoAdvance.reason）' },
       ruleGaps: { type: 'array', items: { type: 'object', properties: { rule: { type: 'string', description: '缺的规范一句话' }, source: { type: 'string', description: '公约 | 技能 | CLAUDE.md' } }, required: ['rule'], additionalProperties: false }, description: '规范缺口：本棒 R/DEF 是哪条规范没覆盖导致的；登记后 close 时由调度员分流' },
     },
-    output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
+    output: { schema: HANDOFF_SCHEMA, render: (_a, v) => JSON_OUT(v) },
     async execute(args, exec) {
       const workspace = ws(ctx, args, exec)
       const r = await lj(handoff)(workspace, args)
@@ -233,14 +369,14 @@ export function apply(ctx, config) {
 - residue：无 src/server.js 类服务进程、无多余 worktree、无 /tmp/wi-* 残留
 调度员核验每步必调；任一 fail → 打回。`,
     parameters: {
-      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录' },
+      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' },
       id: { type: 'string', required: true, description: '工单 ID' },
       checks: { type: 'array', items: { type: 'string' }, description: '要做的检查子集；省略 = 全部适用的' },
       test_cmd: { type: 'string', description: '测试命令，默认 npm test' },
       tag: { type: 'string', description: 'tag_points 检查用的 tag 名，如 v0.3.0' },
       main: { type: 'string', description: '主分支名，默认 main' },
     },
-    output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
+    output: { schema: VERIFY_SCHEMA, render: (_a, v) => JSON_OUT(v) },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       return lj(verify)(ws(ctx, args, exec), args, VERIFY_DEPS)
@@ -251,12 +387,12 @@ export function apply(ctx, config) {
     name: 'ticket_workspace',
     description: '工单工作副本与预览环境：prepare（幂等 clone 到 tickets/<id>/code/，分支 aw/<id>，基点=生产分支 HEAD，frontmatter 记 project/base_commit）；start（起预览 server：端口分配+PID+日志+健康轮询）；stop（杀进程树）；status（查运行状态）。prepare 重复调用复用不重建（reused:true）。',
     parameters: {
-      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录' },
+      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' },
       id: { type: 'string', required: true, description: '工单 ID' },
       action: { type: 'string', required: true, description: 'prepare | start | stop | status' },
       options: { type: 'object', description: '{ port?, readyTimeout?, project?, force? }：start 传端口与健康超时；prepare 可传 project 覆盖与 force:true 重建无效 code/' },
     },
-    output: { schema: OBJ, render: (_a, v) => JSON_OUT(v) },
+    output: { schema: WORKSPACE_SCHEMA, render: (_a, v) => JSON_OUT(v) },
     isConcurrencySafe: () => false,
     async execute(args, exec) {
       const workspace = ws(ctx, args, exec)
