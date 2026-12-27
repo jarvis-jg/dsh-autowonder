@@ -140,3 +140,6 @@
 - `list_plugins`（269 行）：readOnlyReason/patchId/多 row 先例与三 @local 单行实证；`manage_digital_humans list`：14 数字人名册实证。
 - `~/.dsh/profiles/desktop/{package.json,cordis.patch.yml,cordis.yml}` 与 wallpaper-engine patch：bundle→row 结构实证。
 - 读 autowonder-bundle/{index.js,client.js,lib/routes.js,lib/{project,mode}-store.js}、ticket-usage/plugin/{index.js,client.js}、digital-humans/{index.js,client.js,lib/mode-presets.js}、WI-2026-{0039,0060,0062} TICKET/HANDOFF/evidence。
+
+> 拆票表编号校正（2026-12-27）：实际开票按顺序分配——0065 组件化｜0066 开发岗接线（原表 0070）｜0067 配置页（原 0066）｜0068 菜单 IA（原 0067）｜0069 文档票（原 0068）｜0070 aw-dev 退役（原 0071）。
+
