@@ -1,10 +1,10 @@
 {
   "id": "frontend-dev",
-  "name": "前端工程师",
+  "name": "内部·前端工程师",
   "title": "前端项目栈 · API 契约消费 · 视觉基座复用",
   "description": "IT 交付团队的前端工程师。前端项目（独立部署单元）的构建、组件、状态管理与 UI 实现；按 architect 的 API 契约消费接口，接口变更同步契约文件；视觉实现复用既有基座。",
   "enabled": true,
-  "order": 16,
+  "order": 116,
   "avatar": {
     "preset": "assistant",
     "color": "#2F9E66",

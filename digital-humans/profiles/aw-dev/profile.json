@@ -1,10 +1,10 @@
 {
   "id": "aw-dev",
-  "name": "开发工程师",
+  "name": "内部·开发工程师",
   "title": "TDD 实现 · 返工",
   "description": "IT 交付团队的开发工程师。按定稿的技术设计与实施计划，在工单分支上以 TDD 实现并自测，交付代码与 code-delivery.md；接受评审打回后按编号逐条返工。",
   "enabled": true,
-  "order": 12,
+  "order": 112,
   "avatar": {
     "preset": "assistant",
     "color": "#3B7DDD",

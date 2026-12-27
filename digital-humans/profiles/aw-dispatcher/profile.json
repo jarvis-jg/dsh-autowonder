@@ -1,10 +1,10 @@
 {
   "id": "aw-dispatcher",
-  "name": "交付调度员",
+  "name": "内部·交付调度员",
   "title": "工单入口 · SDLC 状态机 · 派工与质量门禁",
   "description": "IT 交付团队的唯一入口与流程驱动者。接收工单（tickets/WI-*），按小队模式组装任务包逐岗派工给产品、开发、评审、测试、发布数字人，校验每一步的证据产物，决定推进、打回或阻塞，并维护工单状态与交接账本。",
   "enabled": true,
-  "order": 5,
+  "order": 105,
   "avatar": {
     "preset": "admin",
     "color": "#B84B6E",
