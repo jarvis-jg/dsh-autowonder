@@ -81,9 +81,11 @@ export async function handle(request, deps) {
   if (method === 'POST' && sub === '/assumption') {
     const b = body || {}
     if (!b.workspace || !b.id || b.n == null) return BAD('workspace, id, n required')
-    return r(200, await deps.resolveAssumption(deps.resolveWorkspace(b.workspace), b.id, {
+    const workspace = deps.resolveWorkspace(b.workspace)
+    // WI-2026-0030 R-1: inject modes so the reject+newTitle auto-ticket path validates like POST /ticket (DEC-3).
+    return r(200, await deps.resolveAssumption(workspace, b.id, {
       n: b.n, decision: b.decision, note: b.note, newTitle: b.newTitle, newSquad: b.newSquad,
-    }))
+    }, await deps.loadModes(workspace)))
   }
 
   if (method === 'POST' && sub === '/ticket') {

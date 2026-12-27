@@ -1014,8 +1014,11 @@ function notifyTicketChanged(payload) {
  * Close an assumption A-n on behalf of the requester.
  * decision 'accept' → closed (requester confirms the default). 'reject' → closed and, when
  * `newTitle` is given, a follow-up ticket is created carrying the rejection note in its body.
+ * WI-2026-0030 R-1 — `modes` is caller-injected like initTicket's 4th param (one-way dependency
+ * preserved): the follow-up ticket validates against the ORIGINAL ticket's fm.mode (default it),
+ * failing with the same ERR semantics as ticket_init; omitted → legacy behavior unchanged.
  */
-export async function resolveAssumption(ws, id, { n, decision, note, newTitle, newSquad }) {
+export async function resolveAssumption(ws, id, { n, decision, note, newTitle, newSquad }, modes) {
   const dir = ticketDir(ws, id)
   return withLock(dir, async () => {
     if (decision !== 'accept' && decision !== 'reject') throw new Error('ERR_BAD_DECISION: decision 必须是 accept 或 reject')
@@ -1037,11 +1040,14 @@ export async function resolveAssumption(ws, id, { n, decision, note, newTitle, n
     if (decision === 'reject' && newTitle) {
       const squads = await loadSquads(join(ws, 'squads'))
       const nextId = nextTicketId(ws, id)
+      // WI-2026-0030 R-1 — inherit the original ticket's fm.mode (absent = default it, which
+      // initTicket never writes back as a key) so the follow-up cannot escape the whitelist.
       const created = await initTicket(ws, squads, {
         id: nextId, title: newTitle, type: 'feature', squad: newSquad || t.fm.squad || 'standard',
+        mode: t.fm.mode,
         repo: t.fm.repo,
         body: `# ${newTitle}\n\n## 背景\n需求方推翻了 ${id} 的假设 A-${n}：「${item.desc}」。\n\n## 需求方的意见\n${note || '（未填写）'}\n\n## 目标\n（待补：按上面的意见改什么）\n\n## 范围\n- 包含：\n- 不包含：\n\n## 验收标准\n1. \n`,
-      })
+      }, modes)
       out.followUp = { id: nextId, dir: created.dir }
     }
     return out
