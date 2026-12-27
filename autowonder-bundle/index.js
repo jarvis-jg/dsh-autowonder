@@ -120,6 +120,7 @@ const INIT_SCHEMA = {
     status: S.str, step: S.str, hint: S.str,
     fm: FM_SCHEMA, squad: SQUAD_SCHEMA, warnings: S.strArr, next: S.str,
     lessonHints: { type: 'array', items: LESSON_HINT },
+    sizeBasis: S.str, // WI-2026-0051：规模口径按载体选定（bytes 缺省 | lines），随 init 返回
   },
 }
 
