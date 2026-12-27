@@ -9,7 +9,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises'
+import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
@@ -20,7 +20,14 @@ import { BUILTIN_SQUADS } from '../lib/ticket-store.js'
 // 存在性探测全部注入：单测不依赖真实 ~/.dsh/digital-humans（DR-1 降级分支单独注入 'unknown'）。
 const OK = { profileExists: () => true }
 
-async function tmpWs() { return mkdtemp(join(tmpdir(), 'aw-mode-')) }
+// quickfix 不是代码内置 squad（BUILTIN_SQUADS 只有四条），而是 workspace 的 squads/quickfix.yaml
+// 声明——tmp 工作区写入同款 yaml（与 routes.test.js world() 一致：roles=dev/qa/release）。
+async function tmpWs() {
+  const ws = await mkdtemp(join(tmpdir(), 'aw-mode-'))
+  await mkdir(join(ws, 'squads'), { recursive: true })
+  await writeFile(join(ws, 'squads', 'quickfix.yaml'), 'steps:\n  - implement\n  - testing\n  - releasing\nroles:\n  - dev\n  - qa\n  - release\n')
+  return ws
+}
 
 /** 与 modes.json 落盘结构同构的自定义模式；squads 用内置 quickfix（loadSquads 恒含内置四条+quickfix 无需 yaml）。 */
 const NURSE = {
@@ -81,7 +88,7 @@ test('损坏 JSON：loadModes 兜底缺省 it（读侧可用）；saveMode 拒�
     assert.deepEqual(modes.map((m) => m.id), ['it'], 'DEC-4：损坏 → 兜底缺省 it')
     await assert.rejects(() => saveMode(ws, NURSE, OK), /ERR_MODES_CORRUPT/, '写侧拒绝覆盖损坏数据')
     await assert.rejects(() => deleteMode(ws, 'x'), /ERR_MODES_CORRUPT/)
-    assert.match(await readFile(join(ws, 'modes.json'), 'utf8'), /^.. oops/, '原损坏内容未被改写')
+    assert.match(await readFile(join(ws, 'modes.json'), 'utf8'), /^\{ oops/, '原损坏内容未被改写')
     // 顶层非数组同罪
     await writeFile(join(ws, 'modes.json'), '{"id":"nurse"}')
     await assert.rejects(() => saveMode(ws, NURSE, OK), /ERR_MODES_CORRUPT/)
@@ -96,7 +103,7 @@ test('CRUD：首个 save 种子化 it + 自定义落盘回读；同名 id 更新
     const onDisk = JSON.parse(await readFile(join(ws, 'modes.json'), 'utf8'))
     assert.deepEqual(onDisk.map((m) => m.id), ['it', 'nurse'], 'DEC-4：it 与自定义同清单落盘（种子）')
     assert.equal(onDisk[0].builtin, true)
-    assert.equal(onDisk[1].builtin, undefined, '自定义条目不带内置标记')
+    assert.equal(onDisk[1].builtin, false, '自定义条目显式 builtin:false（与内置 true 相对）')
     const reread = await loadModes(ws)
     assert.equal(reread[1].id, 'nurse')
     assert.deepEqual(reread[1].roleBindings, NURSE.roleBindings)
@@ -143,7 +150,7 @@ test('validateMode 硬错：未知 squad 引用 / bindings 值 ∉ roles / 数�
     )
     await assert.rejects(() => validateMode(ws, NURSE, { profileExists: () => false }), /ERR_UNKNOWN_PROFILE/, 'dispatcher 不存在')
     await assert.rejects(
-      () => validateMode(ws, { ...NURSE, roles: ['ghost-dh'] }, OK),
+      () => validateMode(ws, { ...NURSE, roles: ['ghost-dh'], roleBindings: {} }, { profileExists: () => false }),
       /ERR_UNKNOWN_PROFILE/, 'roles 成员不存在同样硬错',
     )
   } finally { await rm(ws, { recursive: true, force: true }) }
