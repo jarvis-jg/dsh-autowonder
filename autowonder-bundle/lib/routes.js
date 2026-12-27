@@ -173,11 +173,17 @@ export function activeModelStreamsOf(payload) {
   return lists.reduce((n, ts) => n + inFlightOf(ts), 0) + RESIDENT_MODEL_STREAMS
 }
 
-/** Board view-model: { activeModelStreams, budget, withinBudget } — or null when unusable. */
-export function concurrencyOf(payload) {
+/**
+ * Board view-model: { activeModelStreams, budget, withinBudget } — or null when unusable.
+ * WI-2026-0067（ADR-0004 D3 / 契约 §3）：budget 参数化——不传 = CONCURRENCY_BUDGET（默认 5，
+ * 既有调用与测试零改动）；GET /concurrency 路由传「主工作区 autowonder.json 现读值」，估算
+ * 口径（上界=在途+常驻 1）不变，徽章/KPI 客户端零改动联动。DR-4：budget 取主工作区配置值，
+ * 聚合在途流跨工作区（单用户主工作区场景影响极小，徽章文案标「估算」）。
+ */
+export function concurrencyOf(payload, budget = CONCURRENCY_BUDGET) {
   const streams = activeModelStreamsOf(payload)
   if (streams == null) return null
-  return { activeModelStreams: streams, budget: CONCURRENCY_BUDGET, withinBudget: streams <= CONCURRENCY_BUDGET }
+  return { activeModelStreams: streams, budget, withinBudget: streams <= budget }
 }
 
 /* ───────────────────────── WI-2026-0031: backlog（tickets/_backlog.md，文件即状态） ───────────────────────── */
@@ -581,7 +587,18 @@ export async function handle(request, deps, opts = {}) {
         if (Array.isArray(b.tickets)) groups.push({ workspace: w.path, title: w.title || basename(w.path), tickets: b.tickets })
       } catch { /* workspace unreadable: skip */ }
     }
-    return r(200, concurrencyOf({ groups }))
+    // WI-2026-0067 — budget 值源 = 主工作区 autowonder.json 现读（契约 §3）：每次请求读文件，
+    // 保存即时生效。读不到（无 defaultWorkspace）/文件缺失/损坏/语义垃圾 → 回落 CONCURRENCY_
+    // BUDGET——徽章是 best-effort 数据面，配置损坏绝不把看板打成 400（静默降级契约）。
+    let budget = CONCURRENCY_BUDGET
+    try {
+      const mainWs = deps.defaultWorkspace?.()
+      if (mainWs) {
+        const cfg = await deps.readConfig(deps.resolveWorkspace(mainWs))
+        if (Number.isInteger(cfg?.config?.concurrency)) budget = cfg.config.concurrency
+      }
+    } catch { /* config 不可用 → 默认预算，徽章数据面从不阻断看板 */ }
+    return r(200, concurrencyOf({ groups }, budget))
   }
 
   /* ───────────────────────── WI-2026-0067: GET/POST /config（工单配置，ADR-0004 D3） ───────────────────────── */

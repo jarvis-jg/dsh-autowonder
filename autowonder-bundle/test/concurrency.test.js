@@ -12,7 +12,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, mkdir } from 'node:fs/promises'
+import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -114,4 +114,43 @@ test('GET /concurrency: aggregates boards across workspaces, skips missing dirs 
     await rm(ws2, { recursive: true, force: true })
     await rm(ws, { recursive: true, force: true })
   }
+})
+
+/* ── 3. WI-2026-0067 — budget 值源接线（契约 §3：主工作区 autowonder.json 现读） ── */
+
+test('concurrencyOf: budget 参数化——不传 = 默认 5（既有调用零改动），传值生效', () => {
+  const payload = { tickets: [ticket('A', 'implementing', 'S'), ticket('B', 'testing', 'M'), ticket('C', 'reviewing', 'L')] } // 3 在途 + 常驻 1 = 4
+  assert.deepEqual(concurrencyOf(payload), { activeModelStreams: 4, budget: 5, withinBudget: true })
+  assert.deepEqual(concurrencyOf(payload, 12), { activeModelStreams: 4, budget: 12, withinBudget: true })
+  assert.deepEqual(concurrencyOf(payload, 3), { activeModelStreams: 4, budget: 3, withinBudget: false }, '贴线语义随 budget 走')
+  assert.equal(concurrencyOf({ junk: 1 }, 12), null, 'junk 形态仍 null（徽章降级缝隙不受参数影响）')
+})
+
+test('GET /concurrency: budget 现读主工作区配置；缺失/损坏/垃圾值回落 5（静默降级，不 400）', async () => {
+  const ws = await mkdtemp(join(tmpdir(), 'aw-conc-cfg-'))
+  try {
+    const base = {
+      ...defaultDeps(null),
+      listWorkspaces: () => [{ path: ws, title: 'ws' }],
+      board: async () => ({ workspace: ws, tickets: [ticket('A', 'implementing', 'S'), ticket('B', 'testing', 'M')] }), // 2+1=3
+      defaultWorkspace: () => ws,
+    }
+    // 配置值生效：workspace 根 autowonder.json 存在 → budget=9
+    await writeFile(join(ws, 'autowonder.json'), JSON.stringify({ concurrency: 9, sort: { dim: 'id', dir: 'desc' } }))
+    const out = await handle({ method: 'GET', path: '/concurrency', query: q({}) }, base)
+    assert.deepEqual(out.body, { activeModelStreams: 3, budget: 9, withinBudget: true })
+
+    // 语义垃圾值：读侧净化 → 回落默认 5（normalizeConfig）
+    await writeFile(join(ws, 'autowonder.json'), JSON.stringify({ concurrency: 0, sort: { dim: 'x' } }))
+    assert.equal((await handle({ method: 'GET', path: '/concurrency', query: q({}) }, base)).body.budget, 5)
+
+    // 文件缺失 → 5
+    await rm(join(ws, 'autowonder.json'))
+    assert.equal((await handle({ method: 'GET', path: '/concurrency', query: q({}) }, base)).body.budget, 5)
+
+    // 损坏 → 5（徽章 best-effort：配置损坏绝不把看板打成 400）
+    await writeFile(join(ws, 'autowonder.json'), 'oops')
+    const corrupt = await handle({ method: 'GET', path: '/concurrency', query: q({}) }, base)
+    assert.deepEqual(corrupt.body, { activeModelStreams: 3, budget: 5, withinBudget: true })
+  } finally { await rm(ws, { recursive: true, force: true }) }
 })
