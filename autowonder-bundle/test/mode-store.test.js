@@ -195,6 +195,7 @@ test('validateMode 必填与格式：缺 id/name/dispatcher → ERR_MISSING_FIEL
       await assert.rejects(() => validateMode(ws, input, OK), /ERR_MISSING_FIELD/, drop)
     }
     await assert.rejects(() => validateMode(ws, { ...NURSE, id: 'Bad_ID' }, OK), /ERR_BAD_MODE_ID/)
+    await assert.rejects(() => validateMode(ws, { ...NURSE, name: '名'.repeat(81) }, OK), /ERR_BAD_NAME/, 'R-2：name 超长（>80 字）用独立错误码，非缺字段')
     await assert.rejects(() => validateMode(ws, null, OK), /ERR_MISSING_FIELD/)
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
