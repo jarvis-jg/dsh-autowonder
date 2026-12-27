@@ -164,7 +164,7 @@ intake ──▶ [pm]clarifying ──▶ [architect]design+plan ──▶ [dev]
 | 需求特征 | mode | 动作 |
 |---|---|---|
 | 代码 / 仓库 / 部署 / 技术文档 / commit·PR 语汇 | `it` | 现流程不变，mode 内按下一表选 squad |
-| 患者 / 随访 / 临床 / 复诊排班 / 诊所汇报PPT | `nurse` | 规划中（WI-2026-0029 落地）；过渡期不 nurse 开票，转介 `dental-nurse-supervisor` 直接对话承接 |
+| 患者 / 随访 / 临床 / 复诊排班 / 诊所汇报PPT | `nurse` | 试点运行（WI-2026-0029，nurse 模式建档后生效）；nurse 开票待 nurse 模式建档后可用，未建档前转介 `dental-nurse-supervisor` 直接对话承接 |
 | 拿不准 | 当前会话所属 mode | 不猜原则：intake 记 A-n 待确认假设，请需求方确认后再动 |
 
 机制两句：
