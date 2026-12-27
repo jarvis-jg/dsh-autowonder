@@ -21,6 +21,14 @@ import {
   toggleProfile,
 } from './lib/store.js'
 import { buildPresetDefinition } from './lib/preset-builder.js'
+import {
+  MODE_CHANGED,
+  modeShadowId,
+  isBuiltinMode,
+  isValidModeId,
+  readModesLoose,
+  buildModePresetDefinition,
+} from './lib/mode-presets.js'
 
 export const name = 'digital-humans'
 export const inject = ['agentPresets', 'webServer', 'tools']
@@ -80,6 +88,71 @@ export async function apply(ctx, config) {
     return next
   }
 
+  /* ───────────── WI-2026-0053 — 模式→会话预设桥（内存投影，不落第三份文件） ───────────── */
+
+  /** modeId → mode 快照：事件/恢复扫描喂入；dispatcher profile 变更级联时按快照重算（AC5）。 */
+  const modePresets = new Map()
+
+  function warn(msg) {
+    ctx.logger?.warn?.(`digital-humans: ${msg}`)
+  }
+
+  /**
+   * 单个模式预设重算：先注销桥 id（agentPresets.register 同 id 抛 Duplicate），再按两真源
+   * （modes.json 条目 + dispatcher profile）重算注册。builtin / 停用 / 调度员缺失 → 保持注销
+   * 并告警（AC6/AC7/AC8）；Duplicate → 捕获+warn+跳过，先到先得（DR-1）。全程 serialize 调用。
+   */
+  async function syncModePreset(mode) {
+    const modeId = mode?.id
+    if (!isValidModeId(modeId)) {
+      warn(`模式 id 非法，跳过模式预设：${String(modeId)}`)
+      return
+    }
+    modePresets.set(modeId, mode)
+    const presetId = modeShadowId(modeId)
+    await unregisterPreset(presetId)
+    if (disposed) return
+    if (isBuiltinMode(mode)) return // AC6：it / builtin:true 全通道过滤（桥侧保险）
+    if (mode.enabled === false) return // AC7：停用 → 保持注销
+    let full = null
+    try {
+      full = await getProfile(dataDir, mode.dispatcher)
+    } catch (err) {
+      warn(`模式 "${modeId}" 的调度员 "${mode.dispatcher}" 读取失败，跳过模式预设：${String(err?.message ?? err)}`)
+      return
+    }
+    if (!full || !full.enabled) {
+      warn(`模式 "${modeId}" 的调度员 "${mode.dispatcher}" 不存在或已停用，跳过模式预设（保存/恢复该数字人后自动跟随）`)
+      return
+    }
+    const def = buildModePresetDefinition(mode, full)
+    try {
+      const disposer = await ctx.agentPresets.register(def)
+      if (disposed) {
+        await disposer()
+        return
+      }
+      registrations.set(presetId, disposer) // 桥 id 进 registrations → 卸载清理/孤儿清扫自动覆盖
+    } catch (err) {
+      // DR-1：预设 id 撞车（数字人 id 恰为 mode-<x> 或跨工作区同名）→ 先到先得，不炸
+      warn(`模式预设 "${presetId}" 注册失败（撞车或挂载错误），跳过：${String(err?.message ?? err)}`)
+    }
+  }
+
+  /** 删除模式 → 注销桥预设（registrations 无则 no-op，幂等）。 */
+  async function dropModePreset(modeId) {
+    modePresets.delete(modeId)
+    if (!isValidModeId(modeId)) return
+    await unregisterPreset(modeShadowId(modeId))
+  }
+
+  /** dispatcher profile 变更级联（AC5/DR-3）：名下模式按快照重算（悬空 → 注销 + warn）。 */
+  async function syncModePresetsOf(dispatcherId) {
+    for (const mode of [...modePresets.values()]) {
+      if (mode?.dispatcher === dispatcherId) await syncModePreset(mode)
+    }
+  }
+
   async function unregisterPreset(id) {
     const dispose = registrations.get(id)
     if (!dispose) return
@@ -95,7 +168,10 @@ export async function apply(ctx, config) {
     await unregisterPreset(id)
     if (disposed) return
     const full = await getProfile(dataDir, id)
-    if (!full || !full.enabled) return
+    if (!full || !full.enabled) {
+      await syncModePresetsOf(id) // dispatcher 消失/停用 → 名下模式预设一并注销（DR-3 安全方向）
+      return
+    }
     const def = buildPresetDefinition(full, full.dir, full.skills)
     const disposer = await ctx.agentPresets.register(def)
     if (disposed) {
@@ -103,12 +179,16 @@ export async function apply(ctx, config) {
       return
     }
     registrations.set(id, disposer)
+    await syncModePresetsOf(id) // AC5：profile 保存/停启/技能变更 → 名下模式预设跟随重算
   }
 
   async function syncAll() {
     const profiles = await listProfiles(dataDir)
     const activeIds = new Set(profiles.filter(p => p.enabled).map(p => p.id))
+    // 桥预设以 modeShadowId 为键（dh-mode-<id>），不属 profile 清扫范围——由事件/恢复扫描管理
+    const bridgeIds = new Set([...modePresets.keys()].filter(isValidModeId).map(modeShadowId))
     for (const id of [...registrations.keys()]) {
+      if (bridgeIds.has(id)) continue
       if (!activeIds.has(id)) await unregisterPreset(id)
     }
     for (const profile of profiles) {
@@ -192,6 +272,7 @@ export async function apply(ctx, config) {
       return serialize(async () => {
         await unregisterPreset(id)
         const removed = await deleteProfile(dataDir, id)
+        await syncModePresetsOf(id) // DR-3：悬空 dispatcher → 名下模式预设注销 + warn，不残留
         return { removed, id, presetId: presetIdFor(id) }
       })
     },
@@ -235,6 +316,79 @@ export async function apply(ctx, config) {
 
   await ensureSeeded(dataDir, defaultsDir)
   await syncAll()
+
+  /**
+   * 重启/热重载恢复扫描（AC4/DR-2/DR-5）：ctx.get('workspaceRegistry') 枚举工作区
+   * （v3 mainDirectory 读法照抄 autowonder routes.js listWorkspaces 先例）+ cwd 兜底，
+   * 逐工作区宽松读 modes.json（损坏 → 跳过，绝不写回）→ 过滤 builtin → 重算注册。
+   * 事件是 best-effort：装载/热重载窗口内丢失的事件由本扫描兜底，事件只管及时性。
+   */
+  function listWorkspaceDirs() {
+    const dirs = []
+    let sawRegistry = false
+    try {
+      const reg = ctx.get('workspaceRegistry')
+      if (reg && typeof reg.list === 'function') {
+        sawRegistry = true
+        const list = reg.list() || []
+        for (const w of list) {
+          const envId = w?.defaultEnvironmentId
+          const main = envId ? reg?.environments?.mainDirectory?.(envId) : undefined
+          if (typeof main === 'string' && main) dirs.push(main)
+          for (const legacy of [w?.path, w?.directory, w?.cwd]) {
+            if (typeof legacy === 'string' && legacy) dirs.push(legacy)
+          }
+        }
+      }
+    } catch { /* registry 不可得 → cwd 兜底（DR-2） */ }
+    try {
+      const wd = ctx.get('workingDirectory')
+      const cwd = wd ? (wd.cwd ?? (typeof wd.current === 'function' ? wd.current() : undefined)) : undefined
+      if (typeof cwd === 'string' && cwd) dirs.push(cwd)
+    } catch { /* ignore */ }
+    if (!sawRegistry) warn('workspaceRegistry 不可得，模式预设恢复扫描退化为 cwd 兜底（DR-2）')
+    if (!dirs.length) dirs.push(process.cwd())
+    return [...new Set(dirs)]
+  }
+
+  async function syncModePresetsAll() {
+    for (const dir of listWorkspaceDirs()) {
+      const modes = await readModesLoose(dir)
+      for (const mode of modes) {
+        if (isBuiltinMode(mode)) continue
+        try {
+          await syncModePreset(mode)
+        } catch (err) {
+          warn(`模式 "${mode?.id}" 恢复注册失败，跳过：${String(err?.message ?? err)}`)
+        }
+      }
+    }
+  }
+
+  // 恢复扫描入 serialize 队列：与既有 profile 操作/后续事件 handler 串行，不抢写 registrations
+  await serialize(() => syncModePresetsAll())
+
+  /**
+   * 桥事件（autowonder 落盘成功后 emit）：created/updated 带 mode 快照、deleted 带 id。
+   * handler 只做增量（重算/注销），全程 serialize；任何异常降级为 warn 不炸（DR-5）。
+   */
+  const offModeEvents = ctx.on(MODE_CHANGED, (e) => {
+    if (!e || typeof e !== 'object' || typeof e.action !== 'string') return
+    serialize(async () => {
+      try {
+        if (e.action === 'deleted') {
+          await dropModePreset(typeof e.id === 'string' ? e.id : '')
+          return
+        }
+        const mode = e.mode && typeof e.mode === 'object' && typeof e.mode.id === 'string' ? e.mode : null
+        if (!mode) return
+        await syncModePreset(mode)
+      } catch (err) {
+        warn(`mode-changed 事件处理失败：${String(err?.message ?? err)}`)
+      }
+    })
+  })
+  ctx.effect(() => offModeEvents, 'digital-humans: mode bridge')
 
   ctx.effect(() => async () => {
     disposed = true
