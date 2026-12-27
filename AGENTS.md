@@ -32,4 +32,4 @@ AutoWonder 工单流水线的家。
 - **卸载 / 移除 / 禁用任何插件前，必须先向需求方逐一列出名并确认**；不接受「清理插件」「移除多余的」这类宽泛指令直接执行
 - 修改 `~/.dsh` 下任何文件前先向需求方说明
 - 遇到报错先查源码 / 官方文档，不猜 API 名
-- 数字人相关问题：口腔诊所事务找 `dental-nurse-supervisor`，IT 交付找 `aw-dispatcher` / `aw-pm` / `aw-dev` / `aw-reviewer` / `aw-qa` / `aw-release`
+- 数字人相关问题：口腔诊所事务找 `dental-nurse-supervisor`，IT 交付找 `aw-dispatcher` / `aw-pm` / `frontend-dev` + `backend-dev`（开发双岗，ADR-0004：implement 棒按 R1/R2/R3 文件面路由择岗）/ `aw-reviewer` / `aw-qa` / `aw-release`（全栈单岗 `aw-dev` 待退役 WI-2026-0070）

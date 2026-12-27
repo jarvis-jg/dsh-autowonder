@@ -12,12 +12,14 @@
 |---|---|---|---|
 | 交付调度员 | `dh-aw-dispatcher` | **唯一入口**；状态机、派工、证据校验、打回/阻塞 | `sdlc-pipeline` |
 | 产品经理 | `dh-aw-pm` | 需求澄清、PRD、验收标准；AI 工单加 §10「AI 能力与评估」；按需 `evidence/prototype.html`（可体验样张）/ `evidence/evals.md` | `requirement-clarification`、`prototype-and-evals` |
-| 开发工程师 | `dh-aw-dev` | 技术设计、计划、TDD 实现、返工 | `tech-design-planning` / `tdd-implementation` / `systematic-debugging` |
+| 前端工程师 | `dh-frontend-dev` | 插件前端文件面：原生 h() 渲染、CSS 字符串、locale、页面交互与视觉；跨面票按契约消费 | `frontend-contract-dev` |
+| 后端工程师 | `dh-backend-dev` | 插件服务端文件面：index.js、lib/*、patch manifest、package.json、服务端测试；跨面票缺省主岗兼改前端面 | `backend-contract-dev` |
+| 开发工程师（全栈，待退役 WI-2026-0070） | `dh-aw-dev` | 技术设计、计划、TDD 实现、返工 | `tech-design-planning` / `tdd-implementation` / `systematic-debugging` |
 | 代码评审员 | `dh-aw-reviewer` | 独立审查、问题分级编号、复审核销 | `code-review` |
 | 测试工程师 | `dh-aw-qa` | 用例矩阵、验收测试、回归 | `acceptance-testing` |
 | 发布工程师 | `dh-aw-release` | 分支收尾、tag、部署/冒烟/回滚 | `release-finish` |
 
-调度员的 `subagent` 工具已开放 `agent_preset`（允许列表 = 上面 5 个岗位），派工时子代理以对应岗位的人设与技能工作。
+调度员的 `subagent` 工具已开放 `agent_preset`（允许列表 = 上面岗位，由模式 roles 池映射 `dh-<id>`；开发双岗接线后含 `dh-frontend-dev` / `dh-backend-dev`），派工时子代理以对应岗位的人设与技能工作。
 
 ### 协议文件（工作区根目录，所有数字人自动加载）
 

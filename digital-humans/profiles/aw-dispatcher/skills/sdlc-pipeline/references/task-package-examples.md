@@ -76,12 +76,12 @@
 禁止：不要写业务代码；不要启动服务或做实验；不要改工单其余文件；不合并、不打 tag、不部署。
 ```
 
-前后端分离拆票（M/L）时，design+plan 另须产出 API 契约 `evidence/api-contract.md`（端点/请求响应字段/错误码/变更记录）。
+开发岗路由（ADR-0004）：R2 跨面票（常态）任务包须显式跨面声明（「本票跨面，主岗 X，兼改 Y 面」），design+plan 已产出契约 `evidence/api-contract.md`（端点/请求响应字段/错误码/变更记录）时按契约对齐；R3 拆票并行的子票同样互引契约。preset 按文件面择岗：`dh-frontend-dev`（前端面）／`dh-backend-dev`（后端面）。
 
-## implement → dh-aw-dev
+## implement → dh-frontend-dev / dh-backend-dev（R1/R2/R3 择岗）
 
 ```
-你是【开发工程师】，为工单 WI-2026-0001 执行步骤「implement」。
+你是【前端/后端开发工程师（按路由择岗）】，为工单 WI-2026-0001 执行步骤「implement」。
 先读：TICKET.md、HANDOFF.md、evidence/design.md、evidence/plan.md（solo 模式无 design/plan 则直接读工单验收标准）
 代码库：/abs/repo；在分支 wi/WI-2026-0001 上工作；开始前记录 base_commit。
 工单规模：S（预计 ≤ 10 分钟；code-delivery.md ≤ 5 KB）

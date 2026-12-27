@@ -46,6 +46,8 @@
 | **S/M 票** | 集中式：调度员只做开票/派工/记账/核验/发布，实现一律派子代理（方案 A，2026-12-27；亲写仅限单行热修） | 调度员代记 | 收口与 merge/push 同链；值守每轮 merge↔票据对账 |
 | **L 票** | 专票会话：看板「在调度员会话中打开」→ dh-aw-dispatcher preset | 会话自记（真岗位隔离） | 停滞时巡检提示开专票会话；开票自动化待 uiWorkspace API 可达 |
 
+implement 棒双岗路由（ADR-0004，2026-12-27 接线）：按文件面择岗——前端面（client.js/locale/CSS/交互）→ `dh-frontend-dev`；后端面（index.js/lib/patch manifest/package.json/服务端测试）→ `dh-backend-dev`。**R1** 单面票直派；**R2** 跨面票（常态缺省）主区域择一，任务包显式跨面声明，design+plan 出 `evidence/api-contract.md` 契约对齐；**R3** 仅 L／跨插件双 client／两面均重 >150 行时拆 backend+frontend 两票并行、integrate 收口。机器键 dev 不变（legalTransition 守卫），modes.json it.roleBindings：dev=backend-dev（缺省主岗）、dev-frontend / dev-backend 按面落位；R2 票 QA 验证项覆盖两面 AC。
+
 注意：M/L 专票会话当前**一键手动开**（看板详情按钮）；无人值守自动开专票会话需 uiWorkspace API，未验证前不做。
 
 ### 发布约定（2026-12-27 拍板）
