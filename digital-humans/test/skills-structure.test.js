@@ -91,28 +91,39 @@ test('T4 A-7 纯化：三线框架 §1 已剥离，四问模板与 V-A~V-E 红�
   }
 })
 
-test('T5 AC2 三线下沉：共享 clinic-three-lines.md 落位且含三线定义', async () => {
+test('T5 AC2 三线下沉（r2/R-1）：仓内母本落位 + 三技能各自 references/clinic-three-lines.md 逐字节一致', async () => {
   const p = join(PROFILES, 'head-nurse', 'skills', 'references', 'clinic-three-lines.md')
-  assert.equal(await exists(p), true, '共享 references/clinic-three-lines.md 缺失')
-  const raw = await readFile(p, 'utf8')
+  assert.equal(await exists(p), true, '仓内母本 skills/references/clinic-three-lines.md 缺失')
+  const canonical = await readFile(p, 'utf8')
   for (const line of ['医疗质量线', '经营线', '团队线']) {
-    assert.ok(raw.includes(line), `三线定义缺失：${line}`)
+    assert.ok(canonical.includes(line), `三线定义缺失：${line}`)
   }
-  assert.ok(raw.includes('主线条'), '缺「主线条与牵连线条」归位用法说明')
+  assert.ok(canonical.includes('主线条'), '缺「主线条与牵连线条」归位用法说明')
+  for (const name of ['nurse-scheduling', 'nurse-training-program', 'clinic-operations-analytics']) {
+    const copyPath = join(PROFILES, 'head-nurse', 'skills', name, 'references', 'clinic-three-lines.md')
+    assert.equal(await exists(copyPath), true, `${name}: 技能自身 references/clinic-three-lines.md 拷贝缺失（运行时仅可达技能目录内 references）`)
+    const copy = await readFile(copyPath, 'utf8')
+    assert.equal(copy, canonical, `${name}: 拷贝与仓内母本不一致（逐字节断言防漂移）`)
+  }
 })
 
-test('T6 AC2 三份合并技能各含三线归属引用行', async () => {
+test('T6 AC2 三份合并技能各含三线归属引用行（r2/R-1：相对技能自身目录解析，禁旧共享路径）', async () => {
   for (const name of ['nurse-scheduling', 'nurse-training-program', 'clinic-operations-analytics']) {
     const { raw } = await readSkill('head-nurse', name)
-    assert.ok(raw.includes('clinic-three-lines'), `${name}: 缺三线归属引用（clinic-three-lines.md）`)
+    assert.ok(raw.includes('`references/clinic-three-lines.md`'), `${name}: 缺三线归属引用（references/clinic-three-lines.md）`)
+    assert.ok(!raw.includes('skills/references/clinic-three-lines.md'), `${name}: 残留旧共享路径 skills/references/clinic-three-lines.md（运行时死链）`)
   }
 })
 
 test('T7 references 随迁/裁剪：排班规则模板与 KPI 词典原样随迁，SOP 结构文件删 PPT 半段', async () => {
   const sched = await readFile(join(PROFILES, 'head-nurse', 'skills', 'nurse-scheduling', 'references', 'rules-template.md'), 'utf8')
   assert.ok(sched.includes('排班与管理规则模板'), 'rules-template.md 随迁缺失')
+  assert.ok(!sched.includes('自动加载'), 'rules-template.md 残留「自动加载」旧语义（r2/R-3：head-nurse instructionFiles=[]，自动加载为假）')
+  assert.ok(!/复制到.*工作区.*根目录/.test(sched), 'rules-template.md 残留「复制到工作区根目录」旧语义（r2/R-3）')
   const kpi = await readFile(join(PROFILES, 'head-nurse', 'skills', 'clinic-operations-analytics', 'references', 'dental-kpi-framework.md'), 'utf8')
   assert.ok(kpi.includes('KPI 口径词典'), 'dental-kpi-framework.md 随迁缺失')
+  const ana = (await readSkill('head-nurse', 'clinic-operations-analytics')).raw
+  assert.ok(ana.includes('references/dental-kpi-framework.md'), '分析技能缺 KPI 词典入口句（r2/R-2：随迁文件孤儿化）')
   const sop = await readFile(join(PROFILES, 'head-nurse', 'skills', 'nurse-training-program', 'references', 'sop-and-ppt-structure.md'), 'utf8')
   assert.ok(sop.includes('SOP'), 'sop 结构文件随迁缺失')
   assert.doesNotMatch(sop, /培训 PPT 教学大纲骨架/, 'PPT 半段未裁剪（A-8 口径：PPT 归 ppt-expert）')
