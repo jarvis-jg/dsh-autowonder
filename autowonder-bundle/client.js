@@ -48,10 +48,10 @@ window.__ModuleLoader__.load({
       // the Chinese values (later object-literal keys win), so zh cards showed "stale Xm".
       'card.stale': '超时', 'card.staleHint': '当前步骤用时超过预期的 2 倍',
       'card.activityStale': '产出停滞', 'card.activityStaleHint': '最近产出（evidence / 提交）距今超过预期的 2 倍',
-      // WI-2026-0021: board sort selector + per-ticket usage badge.
-      'page.sort': '排序', 'sort.createdDesc': '创建时间 ↓（新→旧）', 'sort.createdAsc': '创建时间 ↑（旧→新）',
-      'sort.usageDesc': '工单用量 ↓（多→少）', 'sort.usageAsc': '工单用量 ↑（少→多）',
-      'sort.unavailable': '用量数据不可用，已按创建时间排序',
+      // WI-2026-0059: 排序=维度×方向两个独立下拉；创建时间维度退役（批量开票共用 createdAt，排序失真）。
+      'sort.dim': '排序维度', 'sort.dim.id': '工单号', 'sort.dim.usage': '工单用量',
+      'sort.dir': '排序方向', 'sort.dir.desc': '降序', 'sort.dir.asc': '升序',
+      'sort.unavailable': '用量数据不可用，已按工单号排序',
       'card.usage': '用量',
       // WI-2026-0024: rule gaps — drawer section + header badge.
       'detail.ruleGaps': '规范缺口', 'detail.noRuleGaps': '无未分流缺口', 'badge.ruleGaps': '未分流规范缺口',
@@ -118,10 +118,10 @@ window.__ModuleLoader__.load({
       'role.dispatcher': 'dispatcher', 'role.pm': 'pm', 'role.dev': 'dev', 'role.reviewer': 'reviewer', 'role.qa': 'qa', 'role.release': 'release', 'role.human': 'human',
       'card.stale': 'stale', 'card.staleHint': 'this step has taken more than 2× the expected time',
       'card.activityStale': 'stalled', 'card.activityStaleHint': 'no output (evidence / commits) for more than 2× the expected time',
-      // WI-2026-0021: board sort selector + per-ticket usage badge.
-      'page.sort': 'Sort', 'sort.createdDesc': 'Created ↓ (newest first)', 'sort.createdAsc': 'Created ↑ (oldest first)',
-      'sort.usageDesc': 'Usage ↓ (most first)', 'sort.usageAsc': 'Usage ↑ (least first)',
-      'sort.unavailable': 'Usage data unavailable — sorted by creation time',
+      // WI-2026-0059: sort = dimension × direction (two independent dropdowns); the created-time dimension is retired (batch-created tickets share one createdAt — the sort was distorted).
+      'sort.dim': 'Sort dimension', 'sort.dim.id': 'Ticket ID', 'sort.dim.usage': 'Ticket usage',
+      'sort.dir': 'Sort direction', 'sort.dir.desc': 'Descending', 'sort.dir.asc': 'Ascending',
+      'sort.unavailable': 'Usage data unavailable — sorted by ticket ID',
       'card.usage': 'usage',
       // WI-2026-0024: rule gaps — drawer section + header badge.
       'detail.ruleGaps': 'Rule gaps', 'detail.noRuleGaps': 'No unrouted gaps', 'badge.ruleGaps': 'Unrouted rule gaps',
@@ -328,6 +328,51 @@ window.__ModuleLoader__.load({
       if (abs >= 1e6) return trim1(v / 1e6) + 'M'
       if (abs >= 1e3) return trim1(v / 1e3) + 'k'
       return String(Math.round(v))
+    }
+
+    /* ───────── WI-2026-0059 — board sort dim×dir（UI 实际走的排序路径）─────────
+     * 维度=工单号：WI-2026-NNNN 按**数字后缀**比较（无数字后缀/一方无 → 回退整串字符串比较）；
+     * 创建时间维度退役（需求方实证：批量开票共用同一 createdAt，排序失真），0021 的 created
+     * 分支不再被 UI 触达。方向独立成轴：desc=新票在前（默认）。工单用量保留为第二维度（0021
+     * 引入，本票未撤），无数据票据沿用 V-d 语义：两个方向都沉底、不随方向翻转。
+     * 注意：上方 lib/board-sort.js 镜像**原样保留**——test/board-sort.test.js 以「client==lib
+     * 四模式逐一一致」做漂移断言，而 lib 与该测试均不在本票范围（恰 client.js+package.json）；
+     * created 比较代码仅存在于该漂移镜像中，active 路径与 UI/键集已无 created。 */
+    const SORT_DIMS = ['id', 'usage']
+    const SORT_DIRS = ['desc', 'asc']
+    const DEFAULT_SORT_DIM = 'id'
+    const DEFAULT_SORT_DIR = 'desc'
+    const DEFAULT_SORT_PREF = `${DEFAULT_SORT_DIM}-${DEFAULT_SORT_DIR}` // 'id-desc' 新票在前
+    const SORT_PREFS = SORT_DIMS.flatMap((d) => SORT_DIRS.map((r) => `${d}-${r}`))
+    function normalizeSortPref(v, fallback = DEFAULT_SORT_PREF) { return SORT_PREFS.includes(v) ? v : fallback }
+    // 'WI-2026-0059' → 59（数字后缀）；无结尾数字 → null（调用方回退整串比较）。
+    function ticketIdSuffix(id) { const m = /(\d+)$/.exec(String(id == null ? '' : id)); return m ? Number(m[1]) : null }
+    function compareTicketIds(a, b) {
+      const sa = String(a == null ? '' : a)
+      const sb = String(b == null ? '' : b)
+      const na = ticketIdSuffix(sa)
+      const nb = ticketIdSuffix(sb)
+      if (na !== null && nb !== null) return na === nb ? 0 : (na < nb ? -1 : 1)
+      return sa === sb ? 0 : (sa < sb ? -1 : 1) // 非数字（或一方非数字）→ 字符串回退
+    }
+    function compareTicketsByDim(a, b, dim, dir, usageMap) {
+      if (dim === 'usage') {
+        const ua = usageEntryOf(usageMap, a.id)
+        const ub = usageEntryOf(usageMap, b.id)
+        if (!ua && ub) return 1 // V-d：无数据沉底，两个方向都不翻
+        if (ua && !ub) return -1
+        if (ua && ub) {
+          const d = ub.tokens - ua.tokens
+          if (d !== 0) return dir === 'desc' ? d : -d
+        }
+        return 0
+      }
+      const c = compareTicketIds(a && a.id, b && b.id)
+      return dir === 'asc' ? c : -c
+    }
+    function sortGroupedTicketsDimDir(grouped, dim, dir, usageMap) {
+      const entries = grouped instanceof Map ? [...grouped.entries()] : Array.isArray(grouped) ? grouped : []
+      return entries.map(([ws, list]) => [ws, [...(Array.isArray(list) ? list : [])].sort((x, y) => compareTicketsByDim(x, y, dim, dir, usageMap))])
     }
 
     /* ───────── WI-2026-0024 — rule gaps (client copy) ─────────
@@ -1019,14 +1064,16 @@ window.__ModuleLoader__.load({
       const [err, setErr] = useState(null)
       const [auto, setAuto] = useState(true)
       const [filter, setFilter] = useState('all')
-      // WI-2026-0021 V-b/V-i — sort selector: persisted preference (localStorage aw.sortMode),
-      // default created-desc (创建时间倒序), junk values fall back to the default.
-      const [sortMode, setSortMode] = useState(() => { try { return normalizeSortMode(localStorage.getItem('aw.sortMode') || undefined) } catch { return DEFAULT_SORT_MODE } })
-      useEffect(() => { try { localStorage.setItem('aw.sortMode', sortMode) } catch {} }, [sortMode])
+      // WI-2026-0059 — sort = { dim, dir }：维度与方向两个独立下拉；默认 id-desc（工单号降序，
+      // 新票在前）。持久化沿用现状：同一 localStorage 键 aw.sortMode 存合并值 'dim-dir'；
+      // 旧值（created-desc 等）不在新键集 → 按垃圾值回默认，不新增持久化行为。
+      const [sortPref, setSortPref] = useState(() => { try { return normalizeSortPref(localStorage.getItem('aw.sortMode') || undefined) } catch { return DEFAULT_SORT_PREF } })
+      useEffect(() => { try { localStorage.setItem('aw.sortMode', sortPref) } catch {} }, [sortPref])
+      const [sortDim, sortDir] = sortPref.split('-') // 两个受控下拉各取一半
       // WI-2026-0021 V-c — per-ticket usage from /ticket-usage/summary (cross-plugin data,
       // pure front-end composition; the ticket-usage HTTP routes are untouched). Tri-state:
       // undefined = loading, null = unavailable (2s AbortController timeout / HTTP error /
-      // unexpected shape) → usage options disabled + preference falls back to created-desc.
+      // unexpected shape) → usage 维度选项禁用 + 偏好回退工单号降序（id-desc）。
       // Silent degrade: the board must NEVER fail to load because usage data is broken.
       const [usageMap, setUsageMap] = useState(undefined)
       useEffect(() => {
@@ -1041,7 +1088,7 @@ window.__ModuleLoader__.load({
         return () => { alive = false; clearTimeout(timer); if (ac) ac.abort() }
       }, [])
       const usageAvailable = usageMap instanceof Map
-      useEffect(() => { if (usageMap === null && (sortMode === 'usage-desc' || sortMode === 'usage-asc')) setSortMode(DEFAULT_SORT_MODE) }, [usageMap, sortMode])
+      useEffect(() => { if (usageMap === null && sortDim === 'usage') setSortPref(DEFAULT_SORT_PREF) }, [usageMap, sortDim])
       const [selected, setSelected] = useState(() => { try { return JSON.parse(localStorage.getItem('aw.selected') || 'null') } catch { return null } })
       const [showNew, setShowNew] = useState(false)
       const [tab, setTab] = useState(() => { try { return localStorage.getItem('aw.tab') || 'tickets' } catch { return 'tickets' } })
@@ -1084,14 +1131,14 @@ window.__ModuleLoader__.load({
       useEffect(() => { if (!toastMsg) return; const id = setTimeout(() => setToastMsg(null), 3200); return () => clearTimeout(id) }, [toastMsg])
 
       const all = useMemo(() => (data?.groups || []).flatMap((g) => g.tickets.map((x) => ({ ...x, workspace: g.workspace }))), [data])
-      // V-b: default order is now creation time desc (was minutes desc). V-e: sorting happens
-      // per workspace group — the group structure and the group order are untouched.
+      // WI-2026-0059: 默认顺序=工单号降序（新票在前）；创建时间维度已撤。V-e 语义不变：
+      // 排序发生在分组内——分组结构与组间顺序不动。
       const shown = useMemo(() => all.filter((x) => filter === 'all' || x.status === filter), [all, filter])
       const groups = useMemo(() => {
         const m = new Map()
         for (const x of shown) { if (!m.has(x.workspace)) m.set(x.workspace, []); m.get(x.workspace).push(x) }
-        return sortGroupedTickets(m, sortMode, usageMap)
-      }, [shown, sortMode, usageMap])
+        return sortGroupedTicketsDimDir(m, sortDim, sortDir, usageMap)
+      }, [shown, sortDim, sortDir, usageMap])
       const active = all.filter((x) => !['done', 'cancelled'].includes(x.status)).length
       const openInDispatcher = (id) => {
         const uiWorkspace = ctx.get('uiWorkspace')
@@ -1128,11 +1175,12 @@ window.__ModuleLoader__.load({
           h('div', { className: 'aw-header-right' },
             tab === 'tickets' && h('select', { className: 'aw-select', value: filter, onChange: (e) => setFilter(e.target.value), 'aria-label': t('page.filterAll') },
             h('option', { value: 'all' }, t('page.filterAll')), ...['intake', 'implementing', 'reviewing', 'testing', 'releasing', 'blocked', 'done'].map((s) => h('option', { key: s, value: s }, t('status.' + s)))),
-            tab === 'tickets' && h('select', { className: 'aw-select', value: sortMode, onChange: (e) => setSortMode(e.target.value), 'aria-label': t('page.sort'), title: usageAvailable ? undefined : t('sort.unavailable') },
-            h('option', { value: 'created-desc' }, t('sort.createdDesc')),
-            h('option', { value: 'created-asc' }, t('sort.createdAsc')),
-            h('option', { value: 'usage-desc', disabled: !usageAvailable }, t('sort.usageDesc')),
-            h('option', { value: 'usage-asc', disabled: !usageAvailable }, t('sort.usageAsc'))),
+            tab === 'tickets' && h('select', { className: 'aw-select', value: sortDim, onChange: (e) => setSortPref(`${e.target.value}-${sortDir}`), 'aria-label': t('sort.dim'), title: usageAvailable ? undefined : t('sort.unavailable') },
+            h('option', { value: 'id' }, t('sort.dim.id')),
+            h('option', { value: 'usage', disabled: !usageAvailable }, t('sort.dim.usage'))),
+            tab === 'tickets' && h('select', { className: 'aw-select', value: sortDir, onChange: (e) => setSortPref(`${sortDim}-${e.target.value}`), 'aria-label': t('sort.dir') },
+            h('option', { value: 'desc' }, t('sort.dir.desc')),
+            h('option', { value: 'asc' }, t('sort.dir.asc'))),
             tab === 'tickets' && h(React.Fragment, null,
             h('label', { className: 'aw-check' }, h('input', { type: 'checkbox', checked: auto, onChange: (e) => setAuto(e.target.checked) }), t('page.auto')),
             h('button', { type: 'button', className: 'aw-btn', onClick: load }, t('page.refresh')),
@@ -1180,7 +1228,9 @@ window.__ModuleLoader__.load({
       // lib/board-sort.js primitives, drift-checked by test/board-sort.test.js.
       // Test surface for node --test (no React runtime needed): inline copies of lib primitives,
       // drift-checked by test/board-sort.test.js (0021) and test/rule-gaps.test.js (0024).
-      __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf },
+      // 0059：__pure 双面——lib 镜像原语（仅供 test/board-sort.test.js 漂移守卫）+ 新的
+      // dim×dir 排序原语（UI active 路径），沿用 0021 起的 __pure 测试面模式。
+      __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf, SORT_DIMS, SORT_DIRS, DEFAULT_SORT_DIM, DEFAULT_SORT_DIR, DEFAULT_SORT_PREF, normalizeSortPref, ticketIdSuffix, compareTicketIds, compareTicketsByDim, sortGroupedTicketsDimDir },
     }
   },
 })
