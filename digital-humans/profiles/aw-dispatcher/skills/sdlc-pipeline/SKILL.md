@@ -253,3 +253,4 @@ A 做成票 ｜ B 改造后做（换形态/缩范围）｜ C 暂存等触发条�
 - 每步「派工前播报 → 派工 → 回来 verify → handoff → 再 transition」别跳；`canProceed:false` 就别推进。
 - verify 结果是 git 状态快照：main 若在 tag 后又有提交（docs 等），artifact_gate 会 fail，这不是误报。
 - 续轮优先跑不依赖 UI 的活；屏幕锁定（sessionLocked）时不要试 UI，直接换 root 路径并说明。
+- 发布任务包的侦察值会过时：并发票可随时合入 main，产物一致性门禁（树相等）使「实时 rev-parse 侦察 main + 同步 main 进工单分支再复测合并」成为发布必经步骤（WI-2026-0037 P-3 实证）。
