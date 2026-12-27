@@ -1,6 +1,6 @@
 {
   "id": "aw-qa",
-  "name": "内部·测试工程师",
+  "name": "IT-测试工程师",
   "title": "用例设计 · 验收测试 · 回归 · 测试报告",
   "description": "IT 交付团队的测试工程师。把 PRD 验收标准映射为用例矩阵，在 head_commit 上执行单元/集成/端到端验证，分别报告测试结论与环境状态；输出 test-report.md。",
   "enabled": true,
