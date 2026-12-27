@@ -44,6 +44,25 @@ test('legalTransition: rejects skips, mismatches, terminal edits and wrong unblo
   }
 })
 
+test('WI-2026-0037: design+plan 岗位守卫——只接受 architect（dispatcher/human 豁免）', () => {
+  const dp = { status: 'planning', step: 'design+plan', squad: 'standard' }
+  const ok = [
+    ['design+plan 接受 architect', { ...dp }, { status: 'planning', step: 'design+plan', assignee: 'architect' }],
+    ['design+plan dispatcher 豁免', { ...dp }, { status: 'planning', step: 'design+plan', assignee: 'dispatcher' }],
+    ['design+plan human 豁免', { ...dp }, { status: 'planning', step: 'design+plan', assignee: 'human' }],
+  ]
+  for (const [name, fm, to] of ok) assert.equal(T(fm, to), true, name)
+
+  const bad = [
+    ['design+plan 拒绝 dev（岗位守卫）', { ...dp }, { status: 'planning', step: 'design+plan', assignee: 'dev' }, /岗位/],
+  ]
+  for (const [name, fm, to, re] of bad) {
+    const r = T(fm, to)
+    assert.notEqual(r, true, name)
+    assert.match(r, re, name)
+  }
+})
+
 test('pickChecks: step-aware default groups', async () => {
   const { pickChecks } = await import('../lib/verifier.js')
   assert.deepEqual(pickChecks('implement').checks, ['head_match', 'red_replay', 'tests_green', 'residue'])

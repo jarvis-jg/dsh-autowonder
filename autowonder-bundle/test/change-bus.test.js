@@ -65,7 +65,7 @@ test('④ setChangeBus 注入：init/transition 事件带 kind/id/status/step �
   const off = setChangeBus((e) => events.push(e)) // 挂在 world() 之前，init 事件也被捕获
   const { ws, id, cleanup } = await world()
   try {
-    await transition(ws, { id, status: 'planning', step: 'design+plan', assignee: 'dev', summary: 's' })
+    await transition(ws, { id, status: 'planning', step: 'design+plan', assignee: 'architect', summary: 's' })
     assert.deepEqual(events.map((e) => e.kind), ['init', 'transition'])
     assert.deepEqual(events[0], { kind: 'init', id, status: 'intake', step: 'intake' })
     assert.deepEqual(events[1], { kind: 'transition', id, status: 'planning', step: 'design+plan' })
@@ -77,7 +77,7 @@ test('④ 未设置总线（或已卸载）= 零行为变化：写入照常成�
   try {
     const off = setChangeBus(() => {})
     off() // 立即卸载——等价于默认状态
-    const r = await transition(ws, { id, status: 'planning', step: 'design+plan', assignee: 'dev', summary: 's' })
+    const r = await transition(ws, { id, status: 'planning', step: 'design+plan', assignee: 'architect', summary: 's' })
     assert.equal(r.ok !== false, true)
     const text = await readFile(join(ws, 'tickets', id, 'TICKET.md'), 'utf8')
     assert.match(text, /status: planning/)
@@ -88,7 +88,7 @@ test('④ 总线监听器抛错不得破坏写入（死订阅者隔离）', asyn
   const { ws, id, cleanup } = await world()
   const off = setChangeBus(() => { throw new Error('dead bus') })
   try {
-    const r = await transition(ws, { id, status: 'planning', step: 'design+plan', assignee: 'dev', summary: 's' })
+    const r = await transition(ws, { id, status: 'planning', step: 'design+plan', assignee: 'architect', summary: 's' })
     assert.equal(r.ok !== false, true, '写入不受死总线影响')
   } finally { off(); await cleanup() }
 })
@@ -100,7 +100,7 @@ test('④ 兼容：既有 onTicketChanged 回调与总线并行到达（互不�
   const offBus = setChangeBus((e) => busEvents.push(e))
   const offCb = onTicketChanged((e) => cbEvents.push(e))
   try {
-    await transition(ws, { id, status: 'planning', step: 'design+plan', assignee: 'dev', summary: 's' })
+    await transition(ws, { id, status: 'planning', step: 'design+plan', assignee: 'architect', summary: 's' })
     assert.equal(busEvents.length, 1)
     assert.equal(cbEvents.length, 1)
     assert.equal(busEvents[0].kind, 'transition')
@@ -138,7 +138,7 @@ test('④ index.js apply：store 写盘 → ctx.emit 到达；SSE 端点经 ctx.
     assert.ok(writes.some((w) => w.includes('data: {"kind":"manual","id":' + JSON.stringify(id) + '}')), `手动 emit 到达 SSE：${writes}`)
 
     // 真实链路：store 写盘 → setChangeBus → ctx.emit → ctx.on(SSE) → res.write
-    await transition(ws, { id, status: 'planning', step: 'design+plan', assignee: 'dev', summary: 's' })
+    await transition(ws, { id, status: 'planning', step: 'design+plan', assignee: 'architect', summary: 's' })
     assert.ok(writes.some((w) => w.includes('"kind":"transition"') && w.includes('"status":"planning"')), `store 事件到达 SSE：${writes.join(' | ')}`)
 
     // req close → ctx.on 的 disposer 被调（连接级清理），之后再 emit 不再写入

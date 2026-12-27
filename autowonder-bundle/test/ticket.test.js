@@ -72,7 +72,7 @@ test('init → transition → handoff → board lifecycle', async () => {
 
     // transition: intake → planning → implementing (the deterministic state machine rejects skipping design+plan)
     await assert.rejects(() => transition(ws, { id: 'WI-2099-0001', status: 'implementing', step: 'implement', assignee: 'dev', summary: '跳步' }), /非法迁移.*先做 design\+plan/)
-    await transition(ws, { id: 'WI-2099-0001', status: 'planning', step: 'design+plan', assignee: 'dev', summary: '派 dev | 设计', size: 'M' })
+    await transition(ws, { id: 'WI-2099-0001', status: 'planning', step: 'design+plan', assignee: 'architect', summary: '派 architect | 设计', size: 'M' })
     const tr1 = await transition(ws, { id: 'WI-2099-0001', status: 'implementing', step: 'implement', assignee: 'dev', summary: '派 dev | 实现' })
     assert.equal(tr1.from.status, 'planning')
     assert.equal(tr1.to.status, 'implementing')
@@ -156,7 +156,12 @@ test('custom squad from yaml overrides built-in', async () => {
     const s = await loadSquads(join(ws, 'squads'))
     assert.deepEqual(s.quick.steps, ['implement', 'testing'])
     assert.deepEqual(s.solo.steps, ['implement', 'testing', 'releasing'], 'malformed override keeps built-in')
-  } finally { await rm(ws, { recursive: true, force: true }) }
+} finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('WI-2026-0037: SKILL_FOR_ROLE 补 architect → aw-architect（lessons promote / tags 认岗）', async () => {
+  const store = await import('../lib/ticket-store.js')
+  assert.equal(store.SKILL_FOR_ROLE?.architect, 'aw-architect')
 })
 
 test('verifier: head_match / artifact_gate / tag_points / residue against demo-api', async () => {
