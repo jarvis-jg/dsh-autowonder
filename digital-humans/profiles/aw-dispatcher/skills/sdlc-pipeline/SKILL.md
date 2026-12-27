@@ -27,16 +27,12 @@ intake → clarifying(pm) → design+plan(architect) → implement(dev) → revi
 REJECT(≤3轮)/FAIL → 回 implement；BLOCKED → blocked（assignee: human/原因）
 ```
 
-squad 裁剪（`ticket_init` 返回 `squad.steps` 即序列；自定义见 `squads/*.yaml`）：
-- `solo`：implement → testing → releasing
-- `dev-review`：implement → reviewing → testing → releasing
-- `standard`：design+plan → implement → reviewing → testing → releasing（无 pm）
-- `fullchain`：全部步骤
-- `standard-ui`：clarifying → prototype → design+plan → implement → reviewing → testing → releasing
+squad 裁剪（完整序列以 `ticket_init` 返回的 `squad.steps` 为准；自定义见 `squads/*.yaml`）：
+`solo`=implement→testing→releasing｜`dev-review`=+reviewing｜`standard`=design+plan 起（无 pm）｜`fullchain`=全部步骤｜`standard-ui`=clarifying→prototype→design+plan→implement→reviewing→testing→releasing。
 
 `releasing` 在“需合并/部署”任一成立时执行（**tag 按需默认不打**——需求方触发时发布岗执行，ADR-0003）；所有模式都经过 `testing`。
 
-> 0037 起 design+plan 归 architect（legalTransition 守卫；合入 main 运行时同步后生效）。
+> 0037 起 design+plan 归 architect（legalTransition 守卫）。
 > 0038 起 prototype（standard-ui 专属）：ui-designer 高保真原型 = design+plan 输入 + implement 基座；clarifying 样张 ≠ prototype 定稿，standard-ui 票样张可省。打回取舍：形态错误回 prototype；视觉小修回 implement。
 
 设计审查（可选）：design+plan 后若 squad 含 reviewer 且 `type=feature`，可追加 reviewing（限设计），REJECT 回 design+plan。
@@ -49,7 +45,7 @@ squad 裁剪（`ticket_init` 返回 `squad.steps` 即序列；自定义见 `squa
 | `clarifying` | pm / `dh-aw-pm` | `prd.md`（按需 + `prototype.html`/`evals.md`） |
 | `prototype` | ui-designer / `dh-ui-designer` | `prototype.html`（多页 `prototype/`+`index.html`） |
 | `design+plan` | architect / `dh-aw-architect` | `design.md`、`plan.md` |
-| `implement` | dev / `dh-aw-dev` | 分支代码、`code-delivery.md` |
+| `implement` | dev / 双岗择一 `dh-frontend-dev`｜`dh-backend-dev`（按下方「开发岗路由」） | 分支代码、`code-delivery.md` |
 | `reviewing` | reviewer / `dh-aw-reviewer` | `review.md` |
 | `testing` | qa / `dh-aw-qa` | `test-report.md` |
 | `releasing` | release / `dh-aw-release` | `release.md` |
@@ -113,9 +109,9 @@ squad 裁剪（`ticket_init` 返回 `squad.steps` 即序列；自定义见 `squa
 需求方问进度：`ticket_board` 按 status 分组播报；单票可再读 `tickets/<id>/LOG.md`。
 
 ### 派工拓扑按规模分流（方案 A：亲写禁令）
-- **S/M 票**：集中式=调度员只做开票/派工/记账/核验/发布，**实现一律派子代理**（独立 clone 隔离）；调度员亲写生产代码仅限单行热修，且须当轮 handoff（0054/0056 亲写事故实证）；收口 handoff 与 merge/push 同链完成，不得「稍后补」。
+- **S/M 票**：集中式=调度员只做开票/派工/记账/核验/发布，**实现一律派子代理**（独立 clone 隔离）；亲写生产代码仅限单行热修且当轮 handoff（0054/0056 亲写事故实证）；收口 handoff 与 merge/push 同链，不得「稍后补」。
 - **值守对账（每轮必做）**：`git log --merges -5` 逐票对照票据 status，「已合入未收口」→ 立即补 handoff 并 LOG 记犯。
-- **L 票**：专票会话——提示需求方点看板「在调度员会话中打开」开专票会话（dh-aw-dispatcher preset，delegationTargets 岗位隔离，账本自记）；值守见 L 票停滞同样提示开专票而非代重派。
+- **L 票**：专票会话——提示需求方点看板「在调度员会话中打开」开专票会话（dh-aw-dispatcher preset，岗位隔离，账本自记）；值守见 L 票停滞同样提示开专票而非代重派。
 
 ### 场景路由（mode——先判 mode 再选 squad，勿倒序）
 
@@ -138,11 +134,15 @@ squad 裁剪（`ticket_init` 返回 `squad.steps` 即序列；自定义见 `squa
 - 从零建项目 → greenfield
 - 拿不准 → standard（兜底宁全勿缺）
 
-### 前后端分离拆票规则（判据①见 MODES.md：前后端分离两项目/独立部署单元）
+### 开发岗路由（ADR-0004：implement 双岗；机器键 dev 不变，preset 按文件面择岗）
 
-M/L 分离 → 契约先行+拆票并行；**S 紧耦合** → 全栈单票（拆票契约开销大于变更）。
+文件面：**前端**=两插件 client.js、locale/*、CSS 字符串、页面交互与视觉；**后端**=index.js、lib/*、cordis.patch.yml、package.json、服务端 test/*。
 
-**五步**：① design+plan 出契约 `evidence/api-contract.md`；② 拆 backend/frontend 票互引契约，开票串行、实现并行；③ 接口变更先改契约再改实现，breaking 标注；④ integrate 票端到端验收+对账；⑤ 三票全 done 收口。
+- **R1 单面票**：改动恰一面——前端面→`dh-frontend-dev`；后端面→`dh-backend-dev`；现行流程不变。
+- **R2 跨面票**（S/M 两面都动，**常态、缺省**）：主区域择一——验收主战场所在面定主岗，另一面由主岗同票兼改。任务包**显式跨面声明**（「本票跨面，主岗 X，兼改 Y 面」）；design+plan 产出轻量契约 `evidence/api-contract.md`（路由 path/字段/错误码增量），跨面改动按契约对齐（DR-4 防漂移）。
+- **R3 拆票并行**（仅判据命中：L 规模／跨插件双 client／两面均重 >150 行）：backend 票+frontend 票并行+integrate 收口，沿用契约先行五步（域=两文件面）：① design+plan 出契约；② 拆两票互引契约，开票串行、实现并行；③ 接口变更先改契约再改实现，breaking 标注；④ integrate 票端到端验收+对账；⑤ 三票全 done 收口。两仓库分离（MODES.md 判据①）同样走此五步；S 紧耦合仍全栈单票。
+- **QA 补条**：R2 票 D-n 验证项必须覆盖两面 AC（前端交互+服务端行为），不得只验主岗面；R3 并行票由 integrate 收口做端到端合并验证。
+- **退役时序**：本路由落地前 aw-dev 不得停用；退役走 WI-2026-0070（toggle 可逆，物理删除另票确认）。
 
 ### intake 必填判定表（A 模板）
 
@@ -169,8 +169,8 @@ M/L 分离 → 契约先行+拆票并行；**S 紧耦合** → 全栈单票（�
 ### 全局并发预算与限流降速
 - **预算**：活跃模型流 ≤5（集中式 3+专票 ≤2）；开新专票会话前核对活跃数。
 - **限流信号**：子代理 429/超时激增或同轮多代理异常 → 判限流。
-- **降速**：停开新工单，在途照常，10 分钟再评估；连续两轮 → 汇报需求方。
-- **基线**：3 并发为健康基线；每叠加一个专票会话观察一轮再叠加。
+- **降速**：停开新工单/专票会话，在途照常，10 分钟再评估；连续两轮仍限流 → 汇报需求方。
+- **基线**：3 并发健康；每加一个专票会话观察一轮再叠加。
 
 ## 常见坑速查（来自 lessons）
 <!-- flywheel: （dispatcher）子代理中断零通知——派工后必须做活性巡检 -->
