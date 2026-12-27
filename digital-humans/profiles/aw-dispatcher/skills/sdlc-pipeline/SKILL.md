@@ -83,7 +83,7 @@ squad 裁剪（`ticket_init` 返回 `squad.steps` 即序列；自定义见 `squa
 
 **human 硬停点**（assignee=human，不靠假设推进）：① intake 现状确认有出入；② design+plan 关键决策（如 `type:module`）未获接受不进 implement；③ 边界产品决策（PRD“待决策”/Q-n BLOCKED）不替拍；④ releasing 前最终验收（push/上线/对外）无授权 → BLOCKED。
 
-**经验飞轮（自动）**：done 时工具自动：① 同一 K-n 标题第二票再现 → 晋升进对应岗位 SKILL「常见坑速查」（`lessonsPromoted`）；② handoff `ruleGaps:[{rule,source}]` 缺口挂 `ruleGapsOpen`——close 前分流到公约/技能/CLAUDE.md，再 `resolveRuleGap` 或删。
+**经验飞轮**：done 时工具：① 同一 K-n 标题第二票再现 → 晋升进对应岗位 SKILL「常见坑速查」（`lessonsPromoted`）；② handoff `ruleGaps:[{rule,source}]` 缺口挂 `ruleGapsOpen`——close 前分流到公约/技能/CLAUDE.md，再 `resolveRuleGap` 或删。
 
 **可选省一步**：DONE/PASS 无阻塞时 handoff 带 `autoAdvance:true` → 原子切下一棒（末棒自动 close 索引 lessons）；有阻塞或非 DONE/PASS 不推进。打回/blocked 仍显式 transition。
 
@@ -167,8 +167,8 @@ M/L 分离 → 契约先行+拆票并行；**S 紧耦合** → 全栈单票（�
 想法先过四选一：A 做成票｜B 改造后做｜C 暂存等触发（写明触发器）｜D 丢弃（留判据）。M/L 开票前跑**反方论证**：反方赢 → 丢弃/暂存；正方赢 → 开票且反方产出转证伪信号。方案必带**证伪信号**。置信 ≤ 中必须 A-n 确认；证伪触发提请丢弃评审。
 
 ### 全局并发预算与限流降速
-- **预算**：全平台活跃模型流 ≤5（集中式 3 + 专票 ≤2）；开新专票会话前核对活跃数（ticket_board 在途+活跃会话）。
-- **限流信号**：子代理报错 429/rate limit/超时激增，或同轮多代理异常 → 判限流。
+- **预算**：活跃模型流 ≤5（集中式 3+专票 ≤2）；开新专票会话前核对活跃数。
+- **限流信号**：子代理 429/超时激增或同轮多代理异常 → 判限流。
 - **降速**：停开新工单/专票会话，在途照常，10 分钟再评估；连续两轮仍限流 → 汇报需求方。
 - **成本熔断（G3）**：usage budgetExceeded=true（日 tokens ≥ 阈值，缺省 200 万）→ 停开新工单。
 - **基线**：3 并发为健康基线；每叠加一个专票会话观察一轮再叠加。
