@@ -80,6 +80,9 @@ window.__ModuleLoader__.load({
       'mode.builtin': '内置', 'mode.readonly': '只读',
       'mode.id': '模式 ID', 'mode.name': '显示名', 'mode.dispatcher': '调度人格（数字人 id，可填 dh- 前缀）', 'mode.roles': '角色池（逗号分隔数字人 id）', 'mode.bindings': '选角表（每行 绑定键=数字人id，如 dev=aw-dev）', 'mode.squads': '流水线库（逗号分隔 squad id）', 'mode.carrier': '载体类型', 'mode.redaction': '脱敏标识', 'mode.entry': '入口话术（可选）',
       'mode.empty': '还没有自定义模式。内置 IT 交付模式只读展示；点「新建模式」注册自定义模式。', 'mode.invalid': '校验未通过', 'mode.validated': '校验通过', 'mode.confirmDelete': '确定删除模式 {id} ？引用它的工单不再按此模式校验',
+      // WI-2026-0061: friendly waiting state while the workspace cannot be determined yet
+      // (same wording pattern as proj.waiting / backlog.waiting from WI-2026-0040).
+      'mode.waiting': '看板数据尚未就绪：模式配置按工作区存放，需要看板先加载出工单才能确定工作区；就绪后会自动加载',
       'new.mode': '模式',
       // WI-2026-0031: 「待办池」第五页签（backlog CRUD + 立即开票，值守 S2 联动）。
       'tab.backlog': '待办池',
@@ -149,6 +152,9 @@ window.__ModuleLoader__.load({
       'mode.builtin': 'built-in', 'mode.readonly': 'read-only',
       'mode.id': 'Mode ID', 'mode.name': 'Name', 'mode.dispatcher': 'Dispatcher (digital-human id, dh- prefix accepted)', 'mode.roles': 'Role pool (comma-separated ids)', 'mode.bindings': 'Bindings (one per line: key=digital-human id, e.g. dev=aw-dev)', 'mode.squads': 'Pipeline pool (comma-separated squad ids)', 'mode.carrier': 'Carrier type', 'mode.redaction': 'Redaction marker', 'mode.entry': 'Entry note (optional)',
       'mode.empty': 'No custom modes yet. The built-in IT mode is read-only; use "New mode" to register one.', 'mode.invalid': 'Validation failed', 'mode.validated': 'Validation passed', 'mode.confirmDelete': 'Delete mode {id}? Tickets created with it will no longer validate against it',
+      // WI-2026-0061: friendly waiting state while the workspace cannot be determined yet
+      // (same wording pattern as proj.waiting / backlog.waiting from WI-2026-0040).
+      'mode.waiting': 'Board data is not ready yet: modes are stored per workspace, which is determined once tickets load — it will load automatically.',
       'new.mode': 'Mode',
       // WI-2026-0031: fifth "Backlog" tab (backlog CRUD + open-now, duty S2 linkage).
       'tab.backlog': 'Backlog',
@@ -816,7 +822,16 @@ window.__ModuleLoader__.load({
       const [form, setForm] = useState(null) // null = list mode, object = edit mode
       const [formErr, setFormErr] = useState(null)
       const [busy, setBusy] = useState(false)
-      const load = useCallback(() => api(`/autowonder/modes?workspace=${encodeURIComponent(workspace)}`).then(setData).catch((e) => setErr(String(e.message || e))), [workspace])
+      const load = useCallback(() => {
+        // WI-2026-0061: same empty-workspace guard as projects/backlog (WI-2026-0040) — never
+        // send `workspace=` to the backend (it answers 400 "workspace required"); show the
+        // friendly waiting state instead and self-heal once the workspace becomes known
+        // (load is keyed on it, so the refresh button and the effect recover automatically).
+        if (!workspace) { setErr(null); setData(null); return Promise.resolve() }
+        return api(`/autowonder/modes?workspace=${encodeURIComponent(workspace)}`)
+          .then((d) => { setErr(null); setData(d) }) // WI-2026-0061: success clears err (no sticky banner)
+          .catch((e) => setErr(String(e.message || e)))
+      }, [workspace])
       useEffect(() => { setForm(null); setFormErr(null); load() }, [load])
       const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
       const bindingsText = (b) => Object.entries(b || {}).map(([k, v]) => `${k}=${v}`).join('\n')
@@ -872,7 +887,8 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
           h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm({ id: '', name: '', dispatcher: '', rolesText: '', squadsText: '', bindings: '', carrierType: '', redaction: '', entry: '' }) }, tr('mode.new'))))
       let body
-      if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
+      if (!workspace && !err) body = h('div', { className: 'aw-empty' }, tr('mode.waiting'))
+      else if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
       else if (!data) body = h('div', { className: 'aw-empty' }, tr('page.loading'))
       else if (form) {
         body = h('div', { className: 'aw-modal' }, h('div', { className: 'aw-modal-box', role: 'dialog', 'aria-modal': true },
