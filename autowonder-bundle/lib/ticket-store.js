@@ -20,7 +20,7 @@ const execFileP = promisify(execFile)
 
 const WID_RE = /^WI-\d{4}-\d{3,}$/
 const STATUSES = ['intake', 'clarifying', 'planning', 'implementing', 'reviewing', 'testing', 'releasing', 'done', 'blocked', 'cancelled']
-const ASSIGNEES = ['dispatcher', 'pm', 'dev', 'reviewer', 'qa', 'release', 'human']
+const ASSIGNEES = ['dispatcher', 'pm', 'architect', 'dev', 'reviewer', 'qa', 'release', 'human']
 const SQUADS = ['solo', 'dev-review', 'standard', 'fullchain']
 const SIZES = ['S', 'M', 'L']
 const TYPES = ['feature', 'bug', 'task', 'spike']
@@ -42,7 +42,7 @@ export const BUILTIN_SQUADS = {
   fullchain: { steps: ['clarifying', 'design+plan', 'implement', 'reviewing', 'testing', 'releasing'], roles: ['pm', 'dev', 'reviewer', 'qa', 'release'] },
 }
 const STEP_ROLE = {
-  clarifying: 'pm', 'design+plan': 'dev', implement: 'dev', reviewing: 'reviewer', testing: 'qa', releasing: 'release', close: 'dispatcher',
+  clarifying: 'pm', 'design+plan': 'architect', implement: 'dev', reviewing: 'reviewer', testing: 'qa', releasing: 'release', close: 'dispatcher',
 }
 const STEP_STATUS = {
   intake: 'intake', clarifying: 'clarifying', 'design+plan': 'planning', implement: 'implementing',
