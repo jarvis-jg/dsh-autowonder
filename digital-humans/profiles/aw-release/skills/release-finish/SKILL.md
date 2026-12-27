@@ -98,3 +98,4 @@ description: "分支收尾与发布：核对测试通过的 head_commit，合并
 - 依赖用 `npm ci`，别 `npm install`（会回写 lock）。
 - 被 git 跟踪的产物（dist/libs/release）要核对子树哈希无变化。
 - 回滚预案写在 release.md（一句就够，未触发也写）。
+- 多会话并行仓库：merge/tag 前**必先** `git fetch origin` + `git log main..origin/main` 比对（缓存 origin/main 判断会在 push 时才暴露分叉，WI-2026-0030 踩坑）；版本撞车顺延本票 minor、不动他人已发布 tag；origin 非 bare 的 main 落地走 origin 本地 `merge --ff-only`（0037/0023/0039/0030 惯例），落地前查 reflog 先例 + origin untracked 零相交。
