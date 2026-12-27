@@ -42,44 +42,7 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/ticket-usage/summary` | 完整快照（含 `budget` / `exceeded` 预算字段）；`?refresh=1` 强制重建 |
+| GET | `/ticket-usage/summary` | 完整快照；`?refresh=1` 强制重建 |
 | GET | `/ticket-usage/export.csv` | 工单级 CSV（防公式注入） |
 
 两个路由都要求 Host owner 会话。
-
-## 预算与值守熔断联动（WI-2026-0032）
-
-本插件自身**不阻断**任何请求——熔断决策在值守侧。它只把「当日用量 vs 日预算」的对比写进 `/summary`，供值守循环读取汇报。
-
-### 配置方法
-
-| 项 | 值 |
-|---|---|
-| 环境变量 | `DAILY_BUDGET_TOKENS` |
-| 缺省 | `2000000`（200 万 tokens/日） |
-| 合法值 | 正整数；其余（非数字、0、负数、小数）一律忽略并回退缺省，同时打一条 warn 日志 |
-| 生效时机 | 每次 summary 重建时读取（面板刷新或 `?refresh=1` 即重建）——改环境变量后无需重启，下一次重建生效 |
-
-### `/summary` 新增字段
-
-```json
-{
-  "budget": { "budget": 2000000, "usedToday": 650000, "ratio": 0.325 },
-  "exceeded": false
-}
-```
-
-- `budget.budget`：当日预算（tokens）
-- `budget.usedToday`：今日（本地时间）各会话 tokens 合计——工单棒次 + 调度员 + 非工单/直跑，与「近 14 天趋势」同一口径
-- `budget.ratio`：`usedToday / budget`
-- 顶层 `exceeded`：`ratio >= 1` 时为 `true`（恰好触线也算超限）
-
-### 值守侧消费说明
-
-值守循环（改动不在本票范围）轮询 `GET /ticket-usage/summary`：读到 `exceeded: true` 即按值守侧口径汇报/熔断（例如停止派发新工单、通知需求方）。超预算时本插件照常服务——面板、CSV、summary 均不受影响，只是多带预算字段。
-
-## 预算横幅与调度员熔断信号（WI-2026-0047）
-
-- **口径说明**：本插件的计费数据是模型实际报告的 tokens（输入/输出），没有人民币换算，因此日预算阈值的单位是 **tokens/日**（缺省 2,000,000，可用环境变量 `DAILY_BUDGET_TOKENS` 覆盖）。
-- **警告横幅**：工单用量页在 `budget.ratio >= 1`（与 `exceeded` 同判据）时，于页首渲染一条显著的 warn 色横幅（`.tu-banner--budget`，令牌对照 autowonder-bundle 0045 `aw-warn`），文案直接写明「调度员停止开新工单，在途工单照常」。阈值内不渲染。
-- **熔断字段**：`/summary` 顶层新增 `budgetExceeded`（布尔，与 `exceeded` 等值、同一 `ratio >= 1` 边界），供调度员 SKILL / 值守循环以明确字段名读取「预算已超，停止开新工单」信号。
