@@ -58,7 +58,7 @@ window.__ModuleLoader__.load({
       // WI-2026-0036: global concurrency budget badge (估算口径见 lib/routes.js activeModelStreamsOf).
       'badge.concurrency': '并发 {n}/{b}',
       'badge.concurrencyHint': '活跃模型流估算（上界）：在途工单每票 1 + 常驻值守/巡检 2；预算 5，超预算转黄提示降速',
-      'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
+      'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain', 'squad.greenfield': 'greenfield', 'squad.decision': 'decision', 'squad.standard-ui': 'standard-ui',
       'msg.presetUnavailable': '无法发起会话：uiWorkspace 不可用', 'msg.saved': '已保存',
       'tab.projects': '项目',
       'proj.title': '项目', 'proj.subtitle': '共 {n} 个项目：仓库、生产分支与预览四件套。命令经 sh -c 执行；start 从 AW_PORT/PORT 读端口；health 支持 http(s):// URL（{port} 占位）或命令。',
@@ -128,7 +128,7 @@ window.__ModuleLoader__.load({
       // WI-2026-0036: global concurrency budget badge (estimation seam: lib/routes.js activeModelStreamsOf).
       'badge.concurrency': 'Concurrency {n}/{b}',
       'badge.concurrencyHint': 'Active model streams estimate (upper bound): 1 per in-flight ticket + 2 resident duty/patrol sessions; budget 5 — amber means over, throttle new sessions',
-      'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain',
+      'squad.solo': 'solo', 'squad.quickfix': 'quickfix', 'squad.dev-review': 'dev-review', 'squad.standard': 'standard', 'squad.fullchain': 'fullchain', 'squad.greenfield': 'greenfield', 'squad.decision': 'decision', 'squad.standard-ui': 'standard-ui',
       'msg.presetUnavailable': 'Cannot start session: uiWorkspace unavailable', 'msg.saved': 'Saved',
       'tab.projects': 'Projects',
       'proj.title': 'Projects', 'proj.subtitle': '{n} projects: repo, production branch and preview commands. Commands run via sh -c; start reads AW_PORT/PORT; health accepts an http(s):// URL ({port} placeholder) or a command.',
@@ -169,8 +169,9 @@ window.__ModuleLoader__.load({
    Class names unchanged (JS references untouched). */
 .aw-page{height:100%;overflow:auto;padding:calc(24px + var(--dsh-frame-top-clearance, 0px)) 28px 40px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px;box-sizing:border-box}
 .aw-container{max-width:1240px;margin:0 auto}
+.aw-panel-inner{max-width:980px;margin:0 auto}
 .aw-header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}
-.aw-header>div:first-child{flex:1 1 240px;min-width:220px}
+.aw-header>div:first-child{flex:1 1 auto;min-width:220px}
 .aw-title{font-size:21px;font-weight:600;line-height:1.3;margin:0 0 4px}
 .aw-sub{color:var(--dsw-alias-label-secondary);margin:0;font-size:13px;line-height:1.5}
 .aw-actions{display:flex;gap:8px;align-items:center;flex:none;flex-wrap:wrap;justify-content:flex-end}
@@ -957,7 +958,7 @@ window.__ModuleLoader__.load({
         h('div', null, h('h1', { className: 'aw-title' }, tr('backlog.title')), h('p', { className: 'aw-sub' }, tr('backlog.subtitle').replace('{n}', data?.counts?.total ?? 0))),
         h('div', { className: 'aw-actions' },
           h('span', { className: 'aw-conbadge', title: tr('backlog.openHint') }, tr('backlog.count.inflight').replace('{n}', active ?? 0)),
-          data?.counts && h('span', { className: 'aw-gapbadge', title: tr('backlog.subtitle') }, tr('backlog.count.pending').replace('{n}', data.counts.digest)),
+          data?.counts?.digest > 0 && h('span', { className: 'aw-gapbadge', title: tr('backlog.subtitle') }, tr('backlog.count.pending').replace('{n}', data.counts.digest)),
           !form && h(React.Fragment, null,
             h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
             h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm({ title: '', priority: 'P2', squad: 'solo', source: '' }) }, tr('backlog.add')))))
@@ -973,8 +974,8 @@ window.__ModuleLoader__.load({
       const row = (e) => h('li', { key: e.id, className: 'assumption' },
         h('span', { className: 'id' }, e.id),
         h('span', { className: 'aw-tags' },
-          h('span', { className: 'aw-tag' }, e.priority),
-          h('span', { className: 'aw-tag' }, e.size || ''),
+          e.priority ? h('span', { className: 'aw-tag' }, e.priority) : null,
+          e.size ? h('span', { className: 'aw-tag' }, e.size) : null,
           e.section === 'S' && e.squad ? h('span', { className: 'aw-tag' }, tr('squad.' + e.squad) || e.squad) : null,
           e.status === 'opened'
             ? h('span', { className: 'aw-tag' }, `${tr('backlog.statusOpened')}${e.ticketId ? ` · ${e.ticketId}` : ''}`)
