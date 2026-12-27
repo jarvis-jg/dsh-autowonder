@@ -88,6 +88,7 @@ tickets/WI-<年>-<序号>/           # 工单根目录（kebab，例如 tickets/
 - **TDD 合规可独立复核**（调度员核验 implement 时执行）：用 `git worktree add --detach <tmp> <RED 提交>` 在隔离目录复跑测试，确认先失败后通过；用完 `git worktree remove` + `git worktree prune`。比只读 `code-delivery.md` 的自述可靠。
 - **产物一致性门禁**（发布岗合并后必检）：`git diff <head_commit> <main> --stat` 为空，且两端 `git rev-parse <ref>^{tree}` 相同 ⇒ 发布产物 == 被测产物。**tag 是按需动作（ADR-0003，2026-12-27 需求方拍板）**：发布链默认不打 tag；需求方触发打 tag 时本门禁是前置，tag 必须等于清单版本。
 - **版本号策略**：仓库有版本清单（`package.json#version` 等）时，**开发**在 implement 最后一个提交按语义化版本升版本号；**发布**的 tag 必须等于清单版本号，不一致 → BLOCKED（发布岗不得自行改清单，那会破坏产物一致性）。没有版本清单的仓库，发布岗按 breaking/feature/fix 推断。
+- **autoAdvance 不空转**（2026-12-27，WI-2026-0063 ruleGap 分流）：`handoff autoAdvance` 只切棒、不产证据——含 testing/releasing 的流水线（quickfix 等）里，每棒的约定证据文件必须由对应岗位实际产出（testing → `test-report.md`，releasing → `release.md`）；evidence/ 为空的棒视为未完成，调度员不得凭 handoff 文案收口。
 
 ## 4. 质量底线（所有岗位）
 
@@ -114,7 +115,9 @@ tickets/WI-<年>-<序号>/           # 工单根目录（kebab，例如 tickets/
 | 调度员 | `aw-dispatcher` | 流程状态机、任务包组装、证据校验、打回与推进 | 高推理 |
 | 产品 | `aw-pm` | 需求澄清、范围与验收标准、PRD | 高推理 |
 | 架构师 | `aw-architect` | 技术方案与架构设计、ADR 起草、技术风险评估、技术未知点反哺（不写实现） | 高推理 |
-| 开发 | `aw-dev` | 设计落地、TDD 实现、返工 | 高推理 |
+| 开发（前端面） | `frontend-dev` | 插件前端文件面：原生 h() 渲染、CSS 字符串、locale、页面交互与视觉；无构建步；跨面票按 `evidence/api-contract.md` 契约消费 | 高推理 |
+| 开发（后端面） | `backend-dev` | 插件服务端文件面：index.js、lib/*（stores/routes/verifier）、cordis.patch.yml、package.json、服务端测试；跨面票缺省主岗兼改前端面 | 高推理 |
+| 开发（全栈，待退役） | `aw-dev` | 设计落地、TDD 实现、返工——双岗接线已落地（ADR-0004），退役走 WI-2026-0070 | 高推理 |
 | 评审 | `aw-reviewer` | 独立代码审查、问题编号 | 高推理，**与开发不同模型/供应商**（异构互验：两模型盲点不同，比同模型双实例更能抓问题；全链路课 27 讲） |
 | 测试 | `aw-qa` | 用例设计、回归、验收测试、报告 | 中 |
 | 发布 | `aw-release` | 分支收尾、版本、部署与回滚 | 中 |

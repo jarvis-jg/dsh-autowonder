@@ -17,6 +17,11 @@ roles:
   - ui-designer
   - architect
   - dev
+  # implement 位双岗（ADR-0004）：机器键 dev 保留（legalTransition 守卫 + lesson 权重），
+  # preset 按文件面择岗——R1 单面票直派 / R2 跨面票主区域择一（缺省主岗 backend-dev）/
+  # R3 拆票并行；数字人绑定见 modes.json it.roleBindings（dev / dev-frontend / dev-backend）。
+  - dev-frontend # 前端面 → frontend-dev
+  - dev-backend  # 后端面 → backend-dev
   - reviewer
   - qa
   - release
