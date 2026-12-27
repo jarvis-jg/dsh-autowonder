@@ -2,6 +2,9 @@
  * WI-2026-0077 T-1 — digital-humans 技能内容结构校验（内容工程票，无 JS 实现代码）。
  * WI-2026-0078 增量 — ADR-0005 v5 A-8 乙案 + A-5：clinic-deck-production 第七技能、
  * 两技能去 nurse 前缀（clinic-scheduling / clinic-training-program）、调度判定表 PPT 行自产化。
+ * WI-2026-0080 增量 — ADR-0005 v5 A-10：clinic-management-dispatch 流程册自
+ * dental-director 整体迁移至新调度岗 clinic-dispatcher/skills/；老总侧拆出业务册
+ * clinic-business-review（V-C 独立复核/终审签发标准/按线检验点）；T3/T4/T10/T13 断言对象随之落位。
  *
  * 校验面（ADR-0005 T2 / D3 回收合并方案 + A-7 调度纯化决议 + DR-1）：
  * 1. head-nurse 六技能 + dental-director 调度技能 frontmatter 与 markdown 结构完整；
@@ -71,13 +74,17 @@ test('T2 每份现役技能字符数 ≤ 8192（store.js SKILL_WARN_CHARS 同口
   }
 })
 
-test('T3 技能更名完成：调度技能 + 排班/培训两技能去 nurse 前缀（0078 A-5），旧目录不复存在', async () => {
+test('T3 技能更名与迁移：流程册迁 clinic-dispatcher（0080 A-10）、排班/培训去 nurse 前缀（0078 A-5）、旧目录不复存在', async () => {
   const oldDir = join(PROFILES, 'dental-director', 'skills', 'nurse-management-dispatch')
   assert.equal(await exists(oldDir), false, '旧目录 nurse-management-dispatch 仍在（应已更名）')
-  const { raw, fm } = await readSkill('dental-director', 'clinic-management-dispatch')
+  const migratedDir = join(PROFILES, 'dental-director', 'skills', 'clinic-management-dispatch')
+  assert.equal(await exists(migratedDir), false, 'dental-director 侧流程册未迁移（0080 A-10 应整体迁至 clinic-dispatcher）')
+  const { raw, fm } = await readSkill('clinic-dispatcher', 'clinic-management-dispatch')
   assert.equal(fm.name, 'clinic-management-dispatch')
   assert.match(raw, /^# /m, '缺一级标题')
   assert.ok(raw.length <= SKILL_WARN_CHARS, `字符数 ${raw.length} 超预算`)
+  const biz = await readSkill('dental-director', 'clinic-business-review')
+  assert.equal(biz.fm.name, 'clinic-business-review', '老总业务册 clinic-business-review 落位失败')
   for (const [oldName, newName] of [['nurse-scheduling', 'clinic-scheduling'], ['nurse-training-program', 'clinic-training-program']]) {
     assert.equal(await exists(join(PROFILES, 'head-nurse', 'skills', oldName)), false, `旧目录 ${oldName} 仍在（A-5 应已更名）`)
     const r = await readSkill('head-nurse', newName)
@@ -85,18 +92,26 @@ test('T3 技能更名完成：调度技能 + 排班/培训两技能去 nurse 前
   }
 })
 
-test('T4 A-7 纯化：三线框架 §1 已剥离，四问模板与 V-A~V-E 红线保留', async () => {
-  const { raw } = await readSkill('dental-director', 'clinic-management-dispatch')
+test('T4 A-7 纯化+A-10 拆分：调度册留四问与 V-A/B/D/E 流程红线、V-C 转介；业务册持 V-C 复核与签发标准', async () => {
+  const { raw } = await readSkill('clinic-dispatcher', 'clinic-management-dispatch')
   assert.doesNotMatch(raw, /经营三线框架（拆解的坐标系）/, '§1 三线框架段未剥离')
   // 四问任务单结构模板（D3 对抗④：结构框架保留在调度技能）
   assert.match(raw, /要什么产物/, '四问缺失：要什么产物')
   assert.match(raw, /给谁看/, '四问缺失：给谁看')
   assert.match(raw, /判断标准/, '四问缺失：判断标准')
   assert.match(raw, /数据从哪来/, '四问缺失：数据从哪来')
-  // V 红线五件套
-  for (const v of ['V-A', 'V-B', 'V-C', 'V-D', 'V-E']) {
-    assert.ok(raw.includes(v), `红线 ${v} 缺失`)
+  // 流程红线四件套在调度册；V-C 拆出（只留转介）
+  for (const v of ['V-A', 'V-B', 'V-D', 'V-E']) {
+    assert.ok(raw.includes(v), `调度册流程红线 ${v} 缺失`)
   }
+  assert.ok(raw.includes('V-C'), '调度册缺 V-C 转介（复核归老总业务册）')
+  assert.ok(!raw.includes('复算'), 'V-C 复核方法未拆出（应归业务册）')
+  const biz = (await readSkill('dental-director', 'clinic-business-review')).raw
+  for (const a of ['复算', '突变思维', '签发', '逐条编号']) {
+    assert.ok(biz.includes(a), `业务册缺业务判断锚点：${a}`)
+  }
+  assert.ok(biz.includes('按线核对'), '业务册缺三线文字提及（按线检验点）')
+  assert.ok(!biz.includes('clinic-three-lines.md'), '业务册残留三线文件路径（跨档案死链，应纯文字提及——0080 R-1/R-2）')
 })
 
 test('T5 AC2 三线下沉：仓内母本落位 + 各技能 references/clinic-three-lines.md 逐字节一致（0078 起含 clinic-deck-production）', async () => {
@@ -168,8 +183,11 @@ test('T9 AC4 归档快照：dental-nurse-supervisor 三技能+references 只读�
 test('T10 AC3 引用同步：dental-director profile.json 技能名指向新名且 JSON 可解析', async () => {
   const prof = JSON.parse(await readFile(join(PROFILES, 'dental-director', 'profile.json'), 'utf8'))
   const extra = JSON.stringify(prof)
-  assert.ok(extra.includes('clinic-management-dispatch'), 'profile.json 未指向新技能名')
+  assert.ok(extra.includes('clinic-business-review'), 'dental-director profile.json 未指向业务册 clinic-business-review（0080）')
+  assert.ok(!extra.includes('clinic-management-dispatch'), 'dental-director profile.json 残留流程册引用（0080 已迁移调度岗）')
   assert.ok(!extra.includes('nurse-management-dispatch'), 'profile.json 残留旧技能名 nurse-management-dispatch')
+  const disp = JSON.parse(await readFile(join(PROFILES, 'clinic-dispatcher', 'profile.json'), 'utf8'))
+  assert.ok(JSON.stringify(disp).includes('clinic-management-dispatch'), 'clinic-dispatcher profile.json 未指向流程册（迁移后指向）')
 })
 
 test('T11 结构完整性：head-nurse 七技能（0077 六技能 + 0078 A-8 汇报工艺第七技能）', async () => {
@@ -195,9 +213,11 @@ test('T12 AC3 引用同步：head-nurse profile.json 技能名指向新名 + 汇
   assert.ok(prof.persona.guardrails.includes('ppt-design-mastery'), 'persona.guardrails 缺全局技能加载指引')
 })
 
-test('T13 AC2 调度判定表 PPT 行自产化：clinic-management-dispatch 零 ppt-expert 表述', async () => {
-  const { raw } = await readSkill('dental-director', 'clinic-management-dispatch')
-  assert.ok(!raw.includes('ppt-expert'), '调度技能残留 ppt-expert 双段协作表述（A-8 乙案应自产）')
+test('T13 AC2 零 ppt-expert：调度册与业务册均零 ppt-expert 表述，判定表 PPT 行自产口径在位', async () => {
+  const { raw } = await readSkill('clinic-dispatcher', 'clinic-management-dispatch')
+  const biz = (await readSkill('dental-director', 'clinic-business-review')).raw
+  assert.ok(!raw.includes('ppt-expert'), '调度册残留 ppt-expert 表述（A-8 乙案应自产）')
+  assert.ok(!biz.includes('ppt-expert'), '业务册残留 ppt-expert 表述')
   assert.ok(raw.includes('同岗一次产出'), '判定表缺「内容+版式同岗一次产出」自产口径')
 })
 
