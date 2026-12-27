@@ -9,6 +9,9 @@
  * 边界注：delegationTargets / instructionFiles 快照为 A-9 落版时点值（改前后逐字段
  * 对比证据见票据 evidence/code-delivery.md）；后续票若按拍板调整（如 0080 老总
  * delegation 关闭），须同步更新本快照并在票据中留痕。
+ * WI-2026-0080 留痕：dental-director.delegationTargets 按 A-10 反方③关闭清空
+ * （原 ['head-nurse','ppt-expert']，ppt-expert 系 0078 停用后的死指向）；版本锚点
+ * 按 0080 minor（新档案+技能迁移）升 1.4.0。
  * skills/ 目录零变动由证据侧 git diff 证明（本票 diff 仅 profile.json + package.json），
  * 此处仅做目录名 slug 结构校验，不锁内容清单（0077 在途技能面零冲突）。
  * Run: node --test test/profiles-naming.test.js   (from digital-humans/)
@@ -107,7 +110,8 @@ test('AC2 delegationTargets / instructionFiles 零变动（A-9 落版时点快�
     'aw-release': { delegationTargets: [], instructionFiles: IT_INSTRUCTION_FILES },
     'aw-architect': { delegationTargets: [], instructionFiles: IT_INSTRUCTION_FILES },
     'ui-designer': { delegationTargets: [], instructionFiles: IT_INSTRUCTION_FILES },
-    'dental-director': { delegationTargets: ['head-nurse', 'ppt-expert'], instructionFiles: [] },
+    // 0080 A-10 反方③：delegation 关闭 + ppt-expert 死指向清理（A-9 快照原值 ['head-nurse','ppt-expert']）
+    'dental-director': { delegationTargets: [], instructionFiles: [] },
     'head-nurse': { delegationTargets: [], instructionFiles: [] },
     'ppt-expert': { delegationTargets: [], instructionFiles: [] },
   }
@@ -137,7 +141,7 @@ test('AC2 skills 目录零变动（结构面）：12 档案 skills/ 子目录名
   assert.ok(directorSkills.length >= 1, 'dental-director 应至少持有一个技能目录')
 })
 
-test('版本锚点：0078 新技能 minor 落版 1.3.0（吸收 0079 patch 1.2.1，单调成立；re-sync 重定基）', () => {
+test('版本锚点：0080 新档案+技能迁移 minor 落版 1.4.0（继 0078 落 1.3.0，单调成立）', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '1.3.0')
+  assert.equal(pkg.version, '1.4.0')
 })
