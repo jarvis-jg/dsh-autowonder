@@ -92,6 +92,8 @@ window.__ModuleLoader__.load({
       'mode.builtin': '内置', 'mode.readonly': '只读',
       'mode.id': '模式 ID', 'mode.name': '显示名', 'mode.dispatcher': '调度人格（数字人 id，可填 dh- 前缀）', 'mode.roles': '角色池（逗号分隔数字人 id）', 'mode.bindings': '选角表（每行 绑定键=数字人id，如 dev=aw-dev）', 'mode.squads': '流水线库（逗号分隔 squad id）', 'mode.carrier': '载体类型', 'mode.redaction': '脱敏标识', 'mode.entry': '入口话术（可选）',
       'mode.empty': '还没有自定义模式。内置 IT 交付模式只读展示；点「新建模式」注册自定义模式。', 'mode.invalid': '校验未通过', 'mode.validated': '校验通过', 'mode.confirmDelete': '确定删除模式 {id} ？引用它的工单不再按此模式校验',
+      // WI-2026-0076 (ADR-0005 D1): 载体类型中文标签三映射（模式卡载体标签用；未知 type 原样回显，中文只进展示不进配置）。
+      'mode.carrierType.ticket': '工单载体', 'mode.carrierType.decision': '决策载体', 'mode.carrierType.management-deliverables': '管理交付物',
       // WI-2026-0061: friendly waiting state while the workspace cannot be determined yet
       // (same wording pattern as proj.waiting / backlog.waiting from WI-2026-0040).
       'mode.waiting': '看板数据尚未就绪：模式配置按工作区存放，需要看板先加载出工单才能确定工作区；就绪后会自动加载',
@@ -184,6 +186,8 @@ window.__ModuleLoader__.load({
       'mode.builtin': 'built-in', 'mode.readonly': 'read-only',
       'mode.id': 'Mode ID', 'mode.name': 'Name', 'mode.dispatcher': 'Dispatcher (digital-human id, dh- prefix accepted)', 'mode.roles': 'Role pool (comma-separated ids)', 'mode.bindings': 'Bindings (one per line: key=digital-human id, e.g. dev=aw-dev)', 'mode.squads': 'Pipeline pool (comma-separated squad ids)', 'mode.carrier': 'Carrier type', 'mode.redaction': 'Redaction marker', 'mode.entry': 'Entry note (optional)',
       'mode.empty': 'No custom modes yet. The built-in IT mode is read-only; use "New mode" to register one.', 'mode.invalid': 'Validation failed', 'mode.validated': 'Validation passed', 'mode.confirmDelete': 'Delete mode {id}? Tickets created with it will no longer validate against it',
+      // WI-2026-0076 (ADR-0005 D1): carrier.type labels (three known values; unknown types echo raw on the mode card).
+      'mode.carrierType.ticket': 'Ticket carrier', 'mode.carrierType.decision': 'Decision carrier', 'mode.carrierType.management-deliverables': 'Management deliverables',
       // WI-2026-0061: friendly waiting state while the workspace cannot be determined yet
       // (same wording pattern as proj.waiting / backlog.waiting from WI-2026-0040).
       'mode.waiting': 'Board data is not ready yet: modes are stored per workspace, which is determined once tickets load — it will load automatically.',
@@ -1152,13 +1156,13 @@ window.__ModuleLoader__.load({
           h('div', { className: 'aw-row' },
             field(tr('mode.id'), h('input', { className: 'aw-input', value: form.id, onChange: set('id'), placeholder: 'lowercase-id', disabled: !!form._existing })),
             field(tr('mode.name'), h('input', { className: 'aw-input', value: form.name, onChange: set('name') })),
-            field(tr('mode.dispatcher'), h('input', { className: 'aw-input', value: form.dispatcher, onChange: set('dispatcher'), placeholder: 'dental-nurse-supervisor' }))),
+            field(tr('mode.dispatcher'), h('input', { className: 'aw-input', value: form.dispatcher, onChange: set('dispatcher'), placeholder: 'aw-dispatcher' }))),
           h('div', { className: 'aw-row', style: { gridTemplateColumns: '1fr 1fr' } },
             field(tr('mode.roles'), h('input', { className: 'aw-input', value: form.rolesText, onChange: set('rolesText'), placeholder: 'a, b, c' })),
             field(tr('mode.squads'), h('input', { className: 'aw-input', value: form.squadsText, onChange: set('squadsText'), placeholder: 'standard, quickfix' }))),
           field(tr('mode.bindings'), h('textarea', { className: 'aw-textarea', style: { minHeight: 72 }, value: form.bindings, onChange: set('bindings'), placeholder: 'dev=aw-dev\nreviewer=aw-reviewer' })),
           h('div', { className: 'aw-row', style: { gridTemplateColumns: '1fr 1fr 1fr' } },
-            field(tr('mode.carrier'), h('input', { className: 'aw-input', value: form.carrierType, onChange: set('carrierType'), placeholder: 'case-file' })),
+            field(tr('mode.carrier'), h('input', { className: 'aw-input', value: form.carrierType, onChange: set('carrierType'), placeholder: 'management-deliverables' })),
             field(tr('mode.redaction'), h('input', { className: 'aw-input', value: form.redaction, onChange: set('redaction'), placeholder: 'visit-id' })),
             field(tr('mode.entry'), h('input', { className: 'aw-input', value: form.entry, onChange: set('entry') }))),
           formErr && h('div', { className: 'aw-err' }, `${tr('mode.invalid')}：${formErr}`),
@@ -1175,6 +1179,8 @@ window.__ModuleLoader__.load({
             h('div', { className: 'aw-hint', title: (m.roles || []).join(', ') }, `${tr('mode.dispatcher')}: ${m.dispatcher || '—'}`),
             h('div', { className: 'aw-tags' },
               (m.squads || []).map((s) => h('span', { key: s, className: 'aw-tag' }, tr('squad.' + s) || s)),
+              // WI-2026-0076 (ADR-0005 D1): 载体标签——已知 type 走中文映射，未知 type 原样回显（纯展示层，中文不进配置）。
+              m.carrier?.type ? h('span', { key: 'carrier:' + m.carrier.type, className: 'aw-tag', title: m.carrier.type }, tr('mode.carrierType.' + m.carrier.type) || m.carrier.type) : null,
               m.enabled === false ? h('span', { className: 'aw-tag' }, 'disabled') : null),
             m.builtin ? null : h('div', { style: { display: 'flex', gap: 6 } },
               h('button', { type: 'button', className: 'aw-btn sm', onClick: () => openEdit(m) }, tr('mode.edit')),

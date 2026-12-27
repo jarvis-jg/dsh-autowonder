@@ -41,10 +41,11 @@
 2. **frontend-dev + backend-dev 双角色**：服务前后端分离项目的 M/L 票——契约先行（design+plan 产 API 契约文件）、backend/frontend 两票并行、integrate 票端到端联调收口（拆票规则见调度员技能「前后端分离项目拆票规则」段）；
 3. **选用规则 = 拆分判据①**：部署单元前后端分离且需求可按仓库切开 → 双角色；否则全栈。判据②③④（QA 打回信号 / 单票需并行 / dev 上下文超载）任一触发同样切双角色。
 
-### 模式② 护士主管模式（试点运行 · mode=`nurse`）
+### 模式② 口腔科管理模式（试点运行 · mode=`nurse`）
 
 > **状态**：试点运行（落地票 **WI-2026-0029**——代码侧交付完成：`nurse-mgmt` 流水线 + 三数字人技能包 + 白名单双向校验。**生效前置条件（release 数据动作，未做前模式不可用）**：① 看板「模式」页签 POST /modes 登记 nurse 条目（`squads:['nurse-mgmt']`）；② 三 preset 同步 `~/.dsh` 运行时——操作步骤见工单 evidence/code-delivery.md「release 操作说明」，同步窗口提示同 0037 D-4 先例）。
-> **主场景 = 管理运营助手**（需求方 v2 定义）：排班、培训文档、院感质控、耗材台账、运营数据分析与汇报 PPT；v1 的临床病例载体（case file）设想降级为未来扩展（V-G）。
+> **沿革注记（ADR-0005 D4）**：`mode=nurse` 系历史沿革（0029 试点期定名），语义=口腔科管理模式——显示名已更名，id 与产物目录 `outputs/nurse/` 随 id 保留（工单 frontmatter / 历史票 / 预设 id 全部引用，内部稳定标识不动）。
+> **主场景 = 管理运营助手**（需求方 v2 定义）：排班、培训文档、院感质控、耗材台账、运营数据分析与汇报 PPT；v1 的临床病例载体设想降级为未来扩展（V-G）。
 > **两层迭代**（向上管理架构）：一句话需求 → 部门老总视角拆解 → 护士长产出初稿 → 老总消化（打回回初稿或通过，打回迭代缺省 ≤ 2 轮，超限升级人工，V-B）→ 老总签发产物到 `outputs/nurse/`。
 > **直接对话不变**：临床类日常事务仍找 `dental-nurse-supervisor` 直接对话（与流水线并行互不替代）；IT 调度员收到临床问题按转介话术移交（见技能「场景路由」段）。nurse 票不进值守自动派工（缺口见 §4 演进）。
 
@@ -54,7 +55,7 @@
 | 调度人格 | `dental-director`（部门老总）——**是模式对调度位的选角（modes.json `nurse.dispatcher`），不是新的「模式入口数字人」**，与 0030「数字人只是数字人」解耦原则一致（V-H） |
 | 角色池 | 3 角色：`dental-director`（老总：拆解 / 消化 / 签发）+ `head-nurse`（护士长：执行核心六技能——排班 / 培训六模块 / 院感质控 / 耗材台账 / 运营数据分析 / 营销合规挖掘）+ `ppt-expert`（PPT 专家：**零本地技能，产出 PPT 时加载全局 `ppt-design-mastery`**——跨模式技能复用首次实证）——**纯角色池，不承担模式入口语义** |
 | 流水线库 | `nurse-mgmt`（squads/nurse-mgmt.yaml：clarifying 老总拆解 → design+plan 护士长初稿 → reviewing 老总消化打回或通过 → releasing 老总签发；roles 用机器岗位键 pm/architect/reviewer/release；数字人绑定在 nurse 条目 roleBindings：pm→dental-director / architect→head-nurse / reviewer→dental-director / release→dental-director） |
-| 产物载体 | **管理产物**：真实 docx/xlsx/pptx 文件落 `outputs/nurse/`（脱敏后，releasing 棒经 WPS/office 工具生成；产物目录不入 git）——不再是 case 载体 |
+| 产物载体 | **管理交付物**（载体类型 `management-deliverables`，中文标签见模式卡映射，ADR-0005 D1）：真实 docx/xlsx/pptx 文件落 `outputs/nurse/`（脱敏后，releasing 棒经 WPS/office 工具生成；产物目录不入 git） |
 | 隐私红线 | **患者数据零出现（V-D）**：患者一律 visit-id，不写姓名 / 病历号 / 电话（AGENTS.md 患者隐私条款；红线写进三数字人 guardrails 与全部产物模板，看板展示同规则——纪律写进载体，不靠事后提醒）；员工排班 / 培训类内部信息按需允许并标注「内部使用」 |
 | 营销合规 | **V-E**：营销点挖掘与文案不夸大疗效、不承诺治愈率、不使用未经授权的患者形象与证言；营销类产物页脚固定「供管理层决策参考，对外发布前需合规审查」（head-nurse `marketing-mining-compliance` 技能内置自查清单） |
 | 迭代纪律 | reviewing 打回迭代缺省 ≤ 2 轮，超限升级需求方人工决策（V-B 程序性纪律，写进 dental-director 技能文本与流水线注释，无机制字段） |
@@ -74,7 +75,7 @@
 | **调度人格** | 本模式下负责识别场景、派工与汇报的数字人 preset——可以是复用的 dispatcher，也可以是领域主管扩调度能力（模式里是引用项：modes.json `dispatcher` 字段） | `digital-humans/profiles/<preset>/` + modes.json 条目 |
 | **角色池** | 本模式下可被点名 / 派工的数字人集合（岗位 preset + 池子全员；技能跨人设共享正是 preset 机制的设计）——**纯角色池，不承担模式入口语义** | `digital-humans/profiles/` 并列条目 + modes.json `roles` 字段 |
 | **流水线库** | 本模式可用的岗位排列组合定义（squad yaml）；轻量模式可先不设、走调度员裁量点名 | `squads/*.yaml` + 调度员技能 §1 序列说明 |
-| **产物载体** | 本模式产出物的形态与约定（ticket 文件组 / case file / PPT…），**含该载体的质量门禁与脱敏纪律**——纪律写进载体，不靠事后提醒 | 工作区根约定文档 + 对应 checklist |
+| **产物载体** | 本模式产出物的形态与约定（ticket 文件组 / 管理交付物 / PPT…），**含该载体的质量门禁与脱敏纪律**——纪律写进载体，不靠事后提醒 | 工作区根约定文档 + 对应 checklist |
 
 **加一种模式的最小动作（4 步）**：
 

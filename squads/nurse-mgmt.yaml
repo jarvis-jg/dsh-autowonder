@@ -1,4 +1,4 @@
-# 护士主管模式流水线（WI-2026-0029 试点）——两层迭代管理运营：
+# 口腔科管理模式流水线（WI-2026-0029 试点，ADR-0005 T1 更名；id=nurse 沿革见 MODES.md 模式②）——两层迭代管理运营：
 # clarifying（老总：管理站位拆解 + 产物形态与验收）→ design+plan（护士长：初稿产出）
 # → reviewing（老总：分析消化，打回回 design+plan 或通过）→ releasing（老总：终稿签发 + 产物输出 outputs/nurse/）。
 # 迭代上限（V-B）：reviewing 打回迭代缺省 ≤ 2 轮（程序性纪律，写进 dental-director 技能文本；

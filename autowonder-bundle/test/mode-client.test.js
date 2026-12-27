@@ -70,3 +70,30 @@ test('新建工单表单：mode 下拉（缺省 it）在 squad 之前；squad �
   assert.match(src, /modeEntry\?\.squads/, 'squad 选项按所选 mode.squads 过滤')
   assert.match(src, /mode: form\.mode/, '提交体携带 mode 字段（K-6：字段传递有断言）')
 })
+
+// WI-2026-0076 (ADR-0005 T1/D1)：placeholder 化石清零——「病例档案」术语是需求方误解源头，
+// 化石即误解源头（ADR D1 对抗①）；调度人格占位不得再引导指向已停用的 dental-nurse-supervisor。
+test('WI-2026-0076：placeholder 化石清零——case-file 与已停用 dental-nurse-supervisor 不再出现在 client.js（ADR-0005 D1）', () => {
+  assert.ok(!src.includes('case-file'), 'case-file 化石清零（载体类型占位改 management-deliverables）')
+  assert.ok(!src.includes('dental-nurse-supervisor'), '调度人格占位清零（不再引导指向已停用数字人）')
+  assert.match(src, /placeholder: 'management-deliverables'/, '载体类型占位=management-deliverables（与 nurse.carrier.type 现值一致）')
+  assert.match(src, /placeholder: 'aw-dispatcher'/, '调度人格占位=aw-dispatcher（现役岗通用示例，ADR-0005 D1）')
+})
+
+// WI-2026-0076 (ADR-0005 D1)：载体类型中文标签映射——已知三值走词表（zh/en 成对），未知 type 原样回显；
+// 模式卡 aw-tags 加一枚载体标签，载体从「只在编辑表单可见」变为「卡上一眼可见」。
+const CARRIER_TYPE_KEYS = [
+  'mode.carrierType.ticket', 'mode.carrierType.decision', 'mode.carrierType.management-deliverables',
+]
+
+test('WI-2026-0076：载体类型中文标签三映射双语齐全（ticket/decision/management-deliverables，ADR-0005 D1）', () => {
+  for (const key of CARRIER_TYPE_KEYS) {
+    assert.ok(ZH.includes(`'${key}':`), `DICT_ZH 缺 ${key}`)
+    assert.ok(EN.includes(`'${key}':`), `DICT_EN 缺 ${key}`)
+  }
+})
+
+test('WI-2026-0076：模式卡渲染载体标签——carrier.type 存在才渲染，已知走映射、未知原样回显（ADR-0005 D1）', () => {
+  assert.match(src, /m\.carrier\?\.type \? h\('span', \{ key: 'carrier:'/, '模式卡 aw-tags 渲染载体标签（无 carrier 不渲染）')
+  assert.match(src, /tr\('mode\.carrierType\.' \+ m\.carrier\.type\) \|\| m\.carrier\.type/, '已知 type 走词表映射，未知 type 原样回显兜底')
+})
