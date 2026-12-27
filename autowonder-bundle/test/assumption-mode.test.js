@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
 
 import { initTicket, handoff, resolveAssumption, loadSquads, parseFrontmatter } from '../lib/ticket-store.js'
-import { BUILTIN_MODES, saveMode } from '../lib/mode-store.js'
+import { DEFAULT_MODES, saveMode } from '../lib/mode-store.js'
 import { handle, handleSafe, defaultDeps } from '../lib/routes.js'
 
 const NURSE_MODE = {
@@ -45,7 +45,7 @@ const followUpFm = async (ws) => parseFrontmatter(await readFile(join(ws, 'ticke
 test('① nurse 原票推翻假设自动开票：后续 squad 继承原票（∈nurse.squads）→ 创建成功且后续票 fm.mode=nurse', async () => {
   const ws = await tmpWs()
   try {
-    const modes = [BUILTIN_MODES.it, NURSE_MODE]
+    const modes = [DEFAULT_MODES.it, NURSE_MODE]
     await nurseTicketWithAssumption(ws, modes)
     const out = await resolveAssumption(ws, 'WI-2099-5001', { n: 1, decision: 'reject', note: '按意见另开', newTitle: '后续票' }, modes)
     assert.ok(out.followUp && out.followUp.id === 'WI-2099-5002', '自动开了后续票')
@@ -58,7 +58,7 @@ test('① nurse 原票推翻假设自动开票：后续 squad 继承原票（∈
 test('② 后续 squad 越界（newSquad=standard ∉ nurse.squads）→ ERR_MODE_SQUAD，与 ticket_init 同语义，不产生后续票', async () => {
   const ws = await tmpWs()
   try {
-    const modes = [BUILTIN_MODES.it, NURSE_MODE]
+    const modes = [DEFAULT_MODES.it, NURSE_MODE]
     await nurseTicketWithAssumption(ws, modes)
     await assert.rejects(
       () => resolveAssumption(ws, 'WI-2099-5001', { n: 1, decision: 'reject', note: 'x', newTitle: '后续票', newSquad: 'standard' }, modes),

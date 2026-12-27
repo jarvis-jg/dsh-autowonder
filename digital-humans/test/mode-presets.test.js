@@ -3,7 +3,7 @@
  *
  * 桥的单一真源 = 工作区 modes.json + 该模式 dispatcher 的 profile；模式预设是
  * f(mode, profile) 的内存投影（不落第三份文件，重启从两真源重算）。
- * 常量双向锁定（design §6 落点表 + 0037 P-1 教训）：MODE_CHANGED / BUILTIN_MODE_ID
+ * 常量双向锁定（design §6 落点表 + 0037 P-1 教训）：MODE_CHANGED / DEFAULT_MODE_ID
  * 在 autowonder-bundle lib/mode-store.js 为定义处；本插件绝不跨插件 import——
  * 字面量复制，两端测试各自锁定同一字符串，漂移任一端即红。
  * Run: node --test test/mode-presets.test.js   (from digital-humans/)
@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 import {
-  MODE_CHANGED, BUILTIN_MODE_ID, MODE_PRESET_ORDER,
+  MODE_CHANGED, DEFAULT_MODE_ID, MODE_PRESET_ORDER,
   modeShadowId, isBuiltinMode, modeDisplayName, modeShadowProfile,
   buildModePresetDefinition, readModesLoose,
 } from '../lib/mode-presets.js'
@@ -49,9 +49,9 @@ const NURSE = {
   roles: ['dental-nurse-supervisor', 'head-nurse', 'ppt-expert'],
 }
 
-test('常量双向锁定：MODE_CHANGED 与 autowonder mode-store 定义处逐字节一致；BUILTIN_MODE_ID=it', () => {
+test('常量双向锁定：MODE_CHANGED / DEFAULT_MODE_ID 与 autowonder mode-store 定义处逐字节一致（DEFAULT_MODE_ID=it 仅缺省种子 id，0057 起不参与内置判定）', () => {
   assert.equal(MODE_CHANGED, 'autowonder/mode-changed')
-  assert.equal(BUILTIN_MODE_ID, 'it')
+  assert.equal(DEFAULT_MODE_ID, 'it')
 })
 
 test('modeShadowId：nurse → dh-mode-nurse（MODE_ID_RE⊂SLUG_RE；最长 8+32=40，register 仅要求非空）', () => {
@@ -61,11 +61,29 @@ test('modeShadowId：nurse → dh-mode-nurse（MODE_ID_RE⊂SLUG_RE；最长 8+3
   assert.equal(modeShadowId(longest).length, 40, '最长模式 id（32 位）→ 预设 id 40 位，远短于任何平台上限')
 })
 
-test('isBuiltinMode：it / builtin:true 为真，nurse 为假（AC6 桥侧过滤）', () => {
-  assert.equal(isBuiltinMode({ id: 'it' }), true)
+test('isBuiltinMode：只认 builtin===true 旗标（0057）；id 退出判定，it 无旗标即普通模式', () => {
+  assert.equal(isBuiltinMode({ id: 'it', builtin: true }), true, '旗标为真 → 过滤（AC4 保留给 DSH 原生）')
   assert.equal(isBuiltinMode({ id: 'x', builtin: true }), true)
+  assert.equal(isBuiltinMode({ id: 'it' }), false, '0057：id 不再参与判定，无旗标 it 是普通模式')
+  assert.equal(isBuiltinMode({ id: 'it', builtin: false }), false)
   assert.equal(isBuiltinMode(NURSE), false)
   assert.equal(isBuiltinMode(null), false)
+})
+
+const IT_MODE = {
+  id: 'it', name: 'IT 交付模式', builtin: false, enabled: true,
+  dispatcher: 'aw-dispatcher',
+  roles: ['aw-dispatcher', 'aw-pm', 'aw-dev', 'aw-reviewer', 'aw-qa', 'aw-release'],
+}
+
+test('it 缺省种子同待遇投影（0057）：mode-it / 模式·IT 交付模式 / order=10 / roles 原样', () => {
+  const awDispatcher = { ...DISPATCHER, id: 'aw-dispatcher', name: '调度员' }
+  const shadow = modeShadowProfile(IT_MODE, awDispatcher)
+  assert.equal(shadow.id, 'mode-it')
+  assert.equal(shadow.name, '模式·IT 交付模式')
+  assert.equal(shadow.order, MODE_PRESET_ORDER)
+  assert.deepEqual(shadow.delegationTargets, IT_MODE.roles, 'delegationTargets=it.roles 原样（含 dispatcher 自身）')
+  assert.equal(isBuiltinMode(IT_MODE), false, 'it 条目不再被桥侧过滤')
 })
 
 test('modeDisplayName：模式·<模式名>（A-2）；缺名回退 id', () => {

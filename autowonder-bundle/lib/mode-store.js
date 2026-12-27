@@ -1,7 +1,8 @@
 /**
- * Mode store (WI-2026-0030): a modes.json registry at the workspace root — 内置 it 与自定义模式
- * 同构同清单落盘（需求方拍板 DEC-4），条目 `builtin: true` 只读不可编辑删除；
- * `BUILTIN_MODES` 常量降级为兜底：modes.json 不存在 / 损坏 / 无 it 条目时读侧提供缺省 it
+ * Mode store (WI-2026-0030): a modes.json registry at the workspace root — 模式同构同清单落盘。
+ * WI-2026-0057 语义收敛：内置判定只认 `builtin === true` 旗标（保留给 DSH 原生模式，当前无），
+ * id 完全退出内置判定——it 是缺省种子自定义模式（builtin:false，与自定义模式同待遇，可编辑删除）；
+ * `DEFAULT_MODES` 常量=缺省种子模板：modes.json 不存在 / 损坏 / 无 it 条目时读侧提供缺省 it
  * （保「无配置 → 缺省 it」向后兼容）；写侧对损坏数据拒绝覆盖（ERR_MODES_CORRUPT，不静默清空）。
  *
  * Patterns mirror project-store: ERR_* style errors, withLock serialization, atomicWrite durability.
@@ -14,7 +15,8 @@ import { join } from 'node:path'
 import { withLock, atomicWrite, nowLocal, loadSquads, SIZE_BASES } from './ticket-store.js'
 
 export const MODE_ID_RE = /^[a-z][a-z0-9-]{0,31}$/
-export const BUILTIN_MODE_ID = 'it'
+/** 缺省种子模式 id（WI-2026-0057）：仅供「modes.json 缺失 / 无 it 条目」时补种；不参与内置判定。 */
+export const DEFAULT_MODE_ID = 'it'
 const DH_PREFIX = 'dh-'
 
 /**
@@ -25,15 +27,16 @@ const DH_PREFIX = 'dh-'
 export const MODE_CHANGED = 'autowonder/mode-changed'
 
 /**
- * Fallback constant (DEC-4 降级为兜底). squads = 内置全部（BUILTIN_SQUADS 四条 + 仓内 squads/*.yaml
- * 的 quickfix / greenfield / decision / standard-ui（WI-2026-0038），design §4「内置全部 8 条」）；单测锁定 squads ⊇ 内置四条、
+ * Default-seed template (DEC-4 降级为兜底；WI-2026-0057 种子 builtin:false，同自定义模式待遇)。
+ * squads = 全部（BUILTIN_SQUADS 四条 + 仓内 squads/*.yaml 的 quickfix / greenfield / decision /
+ * standard-ui（WI-2026-0038），design §4「全部 8 条」）；单测锁定 squads ⊇ 内置四条、
  * roles 含 aw-* 六岗（DR-2）。漂移风险由 test/mode-store.test.js 锁定。
  */
-export const BUILTIN_MODES = {
+export const DEFAULT_MODES = {
   it: {
     id: 'it',
     name: 'IT 交付模式',
-    builtin: true,
+    builtin: false,
     enabled: true,
     dispatcher: 'aw-dispatcher',
     roles: ['aw-dispatcher', 'aw-pm', 'aw-dev', 'aw-reviewer', 'aw-qa', 'aw-release'],
@@ -47,9 +50,9 @@ export const BUILTIN_MODES = {
 }
 
 const modesFile = (ws) => join(ws, 'modes.json')
-const fallbackIt = () => JSON.parse(JSON.stringify(BUILTIN_MODES.it))
-const isBuiltinId = (id) => id === BUILTIN_MODE_ID
-const isBuiltin = (m) => !!m && (m.builtin === true || isBuiltinId(m.id))
+const fallbackIt = () => JSON.parse(JSON.stringify(DEFAULT_MODES.it))
+/** WI-2026-0057：内置判定只认旗标；id 完全退出（it 缺省种子同自定义模式待遇）。 */
+const isBuiltin = (m) => !!m && m.builtin === true
 
 /* ───────────────────────── WI-2026-0053: mode change bus ───────────────────────── */
 
@@ -88,15 +91,15 @@ async function readModesRaw(ws) {
 }
 
 /**
- * Read-side list for consumers (ticket_init / GET /modes). DEC-4: missing / corrupt / no-it
- * → the built-in it is prepended so 「无配置 → 缺省 it」 keeps old workspaces working.
+  * Read-side list for consumers (ticket_init / GET /modes). DEC-4: missing / corrupt / no-it
+  * → the default-seed it is prepended so 「无配置 → 缺省 it」 keeps old workspaces working.
  * Read is pure (never writes the fallback to disk).
  */
 export async function loadModes(ws) {
   let arr = null
   try { arr = await readModesRaw(ws) } catch { arr = null } // corrupt → 兜底（读侧可用，写侧仍拒）
   const list = Array.isArray(arr) ? arr : []
-  return list.some((m) => m && m.id === BUILTIN_MODE_ID) ? list : [fallbackIt(), ...list]
+  return list.some((m) => m && m.id === DEFAULT_MODE_ID) ? list : [fallbackIt(), ...list]
 }
 
 /* ───────────────────────── normalize + validate ───────────────────────── */
@@ -195,13 +198,12 @@ export async function validateMode(ws, input, deps = {}) {
 
 /* ───────────────────────── registry CRUD ───────────────────────── */
 
-/** Upsert by id. Serialized per workspace; atomic on disk. builtin modes are read-only (DEC-4). */
+/** Upsert by id. Serialized per workspace; atomic on disk. builtin:true 条目只读（DEC-4 + 0057 旗标语义）。 */
 export async function saveMode(ws, input, deps = {}) {
   const { mode, warnings } = await validateMode(ws, input, deps)
   return withLock(`modes:${ws}`, async () => {
     let arr = await readModesRaw(ws) // corrupt → throws ERR_MODES_CORRUPT: refuse to write over it
-    if (arr === null) arr = [fallbackIt()] // first save seeds the built-in it entry (DEC-4 同清单落盘)
-    if (isBuiltinId(mode.id)) throw new Error(`ERR_MODE_BUILTIN: 模式 "it" 是内置模式（只读），不可编辑、覆盖或同名重建`)
+    if (arr === null) arr = [fallbackIt()] // first save seeds the default it entry (DEC-4 同清单落盘；0057 种子非内置)
     const ts = nowLocal()
     const idx = arr.findIndex((m) => m && m.id === mode.id)
     if (idx >= 0) {
@@ -219,13 +221,13 @@ export async function saveMode(ws, input, deps = {}) {
   })
 }
 
-/** Delete by id. builtin modes (it, or any builtin:true entry) are read-only (DEC-4). */
+/** Delete by id. builtin:true 条目只读（DEC-4 + 0057 旗标语义；it 缺省种子同待遇可删）。 */
 export async function deleteMode(ws, id) {
   return withLock(`modes:${ws}`, async () => {
     const arr = await readModesRaw(ws) ?? []
     const idx = arr.findIndex((m) => m && m.id === id)
     if (idx < 0) throw new Error(`ERR_UNKNOWN_MODE: 模式不存在：${id}（先看板「模式」页确认 id）`)
-    if (isBuiltin(arr[idx])) throw new Error(`ERR_MODE_BUILTIN: 模式 "${id}" 是内置模式（只读），不可删除`)
+    if (isBuiltin(arr[idx])) throw new Error(`ERR_MODE_BUILTIN: 模式 "${id}" 是内置模式（builtin:true，只读），不可删除`)
     arr.splice(idx, 1)
     await atomicWrite(modesFile(ws), `${JSON.stringify(arr, null, 2)}\n`)
     emitModeChanged({ action: 'deleted', workspace: ws, id, total: arr.length })

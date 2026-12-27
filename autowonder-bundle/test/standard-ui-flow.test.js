@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 import { initTicket, loadSquads, transition, handoff, readTicket } from '../lib/ticket-store.js'
-import { BUILTIN_MODES, loadModes } from '../lib/mode-store.js'
+import { DEFAULT_MODES, loadModes } from '../lib/mode-store.js'
 
 const STANDARD_UI_YAML =
   'steps:\n  - clarifying\n  - prototype\n  - design+plan\n  - implement\n  - reviewing\n  - testing\n  - releasing\n' +
@@ -109,7 +109,7 @@ test('standard-ui 集成守卫：prototype 步 assignee=dev 被拒（DR-1 工具
 test('白名单双断言：standard-ui 在 it 白名单内（常量+兜底 loadModes）；对照 exotic 仍 ERR（DEC-3 不 loosening）', async () => {
   const ws = await tmpWs()
   try {
-    assert.ok(BUILTIN_MODES.it.squads.includes('standard-ui'), 'BUILTIN_MODES.it.squads 常量含 standard-ui（A-1）')
+    assert.ok(DEFAULT_MODES.it.squads.includes('standard-ui'), 'DEFAULT_MODES.it.squads 常量含 standard-ui（A-1）')
     const modes = await loadModes(ws)
     assert.equal(modes[0].id, 'it')
     assert.ok(modes[0].squads.includes('standard-ui'), '兜底 it 条目白名单含 standard-ui')

@@ -18,7 +18,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 import { initTicket, transition, loadSquads, resolveRuleGap, recordRuleGaps, carrierSizeBasis, SIZE_BASES } from '../lib/ticket-store.js'
-import { validateMode, BUILTIN_MODES } from '../lib/mode-store.js'
+import { validateMode, DEFAULT_MODES } from '../lib/mode-store.js'
 import { createFixtureRepo, destroyFixtureRepo } from './helpers/fixture-repo.js'
 
 const RULE = '产品式沟通无扩展合同'
@@ -72,7 +72,7 @@ test('resolveRuleGap：routedTo 截断 ≤120；rule 省略时同票条目全核
 /* ── 2. 规模校验按载体选口径 ── */
 
 test('carrierSizeBasis：lines/bytes 合法、非法/未声明/坏 carrier → null（it 缺省 bytes 由 initTicket 补）', () => {
-  assert.equal(carrierSizeBasis(BUILTIN_MODES.it), null, '内置 it 未声明 sizeBasis')
+  assert.equal(carrierSizeBasis(DEFAULT_MODES.it), null, '缺省种子 it 未声明 sizeBasis')
   assert.equal(carrierSizeBasis({ carrier: { type: 'ticket', sizeBasis: 'lines' } }), 'lines')
   assert.equal(carrierSizeBasis({ carrier: { sizeBasis: 'bytes' } }), 'bytes')
   assert.equal(carrierSizeBasis({ carrier: { sizeBasis: 'rows' } }), null, '未知值 → null')
@@ -82,7 +82,7 @@ test('carrierSizeBasis：lines/bytes 合法、非法/未声明/坏 carrier → n
   assert.deepEqual(SIZE_BASES, ['bytes', 'lines'])
 })
 
-const MODES_LINES = [{ ...BUILTIN_MODES.it, id: 'docflow', builtin: false, squads: ['solo'], carrier: { type: 'document', note: 'ADR 类文档产物', sizeBasis: 'lines' } }]
+const MODES_LINES = [{ ...DEFAULT_MODES.it, id: 'docflow', builtin: false, squads: ['solo'], carrier: { type: 'document', note: 'ADR 类文档产物', sizeBasis: 'lines' } }]
 
 test('initTicket 按载体选口径：文档载体 out.sizeBasis=lines；it 缺省 bytes', async () => {
   const ws = await tmpWs()
@@ -90,7 +90,7 @@ test('initTicket 按载体选口径：文档载体 out.sizeBasis=lines；it 缺�
     const squads = await loadSquads(null)
     const rDoc = await initTicket(ws, squads, { id: 'WI-2099-0011', title: '决策票', squad: 'solo', repo: DEMO_REPO, mode: 'docflow' }, MODES_LINES)
     assert.equal(rDoc.sizeBasis, 'lines', '文档载体按行数谈规模')
-    const rIt = await initTicket(ws, squads, { id: 'WI-2099-0012', title: '代码票', squad: 'solo', repo: DEMO_REPO }, [BUILTIN_MODES.it])
+    const rIt = await initTicket(ws, squads, { id: 'WI-2099-0012', title: '代码票', squad: 'solo', repo: DEMO_REPO }, [DEFAULT_MODES.it])
     assert.equal(rIt.sizeBasis, 'bytes', 'ticket 载体缺省字节尺')
   } finally { await rm(ws, { recursive: true, force: true }) }
 })

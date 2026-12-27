@@ -215,15 +215,36 @@ test('delete 事件 → 注销；重复 delete no-op 不炸；再注册链路完
   } finally { await rm(dataDir, { recursive: true, force: true }) }
 })
 
-test('it / builtin:true 全通道过滤（桥侧双保险，AC6；不告警）', async () => {
+test('合成 builtin:true 全通道过滤（AC4 旗标语义保留；不告警）', async () => {
   const { ctx, dataDir, emitEvent } = await boot()
   try {
     const baseline = ctx.warnings.length // boot 时 cwd 兜底告警一次（DR-2），以此为基线
-    emitEvent({ action: 'created', workspace: '/w', mode: { ...NURSE, id: 'it' }, total: 2 })
     emitEvent({ action: 'created', workspace: '/w', mode: { ...NURSE, id: 'zz', builtin: true }, total: 3 })
     await breathe()
-    assert.deepEqual(modeRegs(ctx), [], 'it 与 builtin:true 均不注册')
+    assert.deepEqual(modeRegs(ctx), [], 'builtin:true 不注册（保留给 DSH 原生）')
     assert.equal(ctx.warnings.length, baseline, '过滤是正常路径，不新增告警')
+  } finally { await rm(dataDir, { recursive: true, force: true }) }
+})
+
+test('普通 it 条目同待遇注册成功（0057）：dh-mode-it / order=10 / 模式·IT 交付模式 / roles 原样映射', async () => {
+  const { ctx, dataDir, emitEvent } = await boot()
+  try {
+    await mkdir(join(dataDir, 'aw-dispatcher'), { recursive: true })
+    await writeFile(join(dataDir, 'aw-dispatcher', 'profile.json'), JSON.stringify({
+      id: 'aw-dispatcher', name: '调度员', enabled: true, order: 1, persona: { role: '交付调度' },
+    }))
+    const IT = {
+      id: 'it', name: 'IT 交付模式', builtin: false, enabled: true,
+      dispatcher: 'aw-dispatcher',
+      roles: ['aw-dispatcher', 'aw-pm', 'aw-dev', 'aw-reviewer', 'aw-qa', 'aw-release'],
+    }
+    emitEvent({ action: 'created', workspace: '/w', mode: IT, total: 1 })
+    await waitFor(() => liveModeIds(ctx).includes('dh-mode-it'), 2000, 'it 条目应注册预设（同待遇）')
+    const def = modeRegs(ctx).find((d) => d.id === 'dh-mode-it')
+    assert.equal(def.order, 10)
+    assert.equal(def.name, '模式·IT 交付模式')
+    const delegation = def.plugins.find((p) => p.id === 'delegation').config.find((c) => c.id === 'tool-subagent')
+    assert.deepEqual(delegation.config.allowedAgentPresets, IT.roles.map((r) => `dh-${r}`), 'delegationTargets=it.roles 原样映射 dh-*')
   } finally { await rm(dataDir, { recursive: true, force: true }) }
 })
 
@@ -296,7 +317,7 @@ test('重启恢复（AC4）：apply 尾部扫描 registry 枚举工作区 modes.
   const dataDir = await tmpDataDir()
   try {
     await writeFile(join(ws, 'modes.json'), JSON.stringify([
-      { id: 'it', builtin: true, enabled: true, dispatcher: 'aw-dispatcher', roles: [] },
+      { id: 'it', name: 'IT 交付模式', builtin: false, enabled: true, dispatcher: 'dental-nurse-supervisor', roles: ['dental-nurse-supervisor'] },
       NURSE,
     ]))
     const ctx = mockCtx()
@@ -305,8 +326,7 @@ test('重启恢复（AC4）：apply 尾部扫描 registry 枚举工作区 modes.
       : undefined
     await apply(ctx, { dataDir })
     const defs = modeRegs(ctx)
-    assert.equal(defs.length, 1, '恢复扫描注册 nurse，it 过滤（AC4/AC6）')
-    assert.equal(defs[0].id, 'dh-mode-nurse')
+    assert.deepEqual(defs.map((d) => d.id), ['dh-mode-it', 'dh-mode-nurse'], '恢复扫描同待遇注册 it 与 nurse（AC4 + 0057）')
     assert.equal(ctx.warnings.some((w) => w.includes('workspaceRegistry')), false, 'registry 可得时不告警（DR-2）')
     // 损坏场景：独立 apply
     await writeFile(join(ws, 'modes.json'), 'CORRUPT{{{')

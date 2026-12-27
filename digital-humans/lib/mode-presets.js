@@ -6,7 +6,7 @@
  * （有状态接线 syncModePreset/syncModePresetsAll 在 index.js apply 闭包，见 plan T9）。
  * shadow 不走 normalizeProfile（builder 契约不变）；persona 附加一行模式上下文（A-5）。
  *
- * 常量双向锁定（design §6 落点表 + 0037 P-1 教训）：MODE_CHANGED / BUILTIN_MODE_ID 的
+ * 常量双向锁定（design §6 落点表 + 0037 P-1 教训）：MODE_CHANGED / DEFAULT_MODE_ID 的
  * 定义处 = autowonder-bundle lib/mode-store.js（bundle 目录间 import 不可解析，绝不跨插件
  * import）——本文件字面量复制，两端测试各自锁定同一字符串（test/mode-presets.test.js 与
  * autowonder-bundle test/mode-change-bus.test.js），任一端漂移即红。
@@ -18,8 +18,8 @@ import { buildPresetDefinition } from './preset-builder.js'
 
 /** 模式变更事件名。定义处：autowonder-bundle/lib/mode-store.js（MODE_CHANGED）。 */
 export const MODE_CHANGED = 'autowonder/mode-changed'
-/** 内置模式 id。定义处：autowonder-bundle/lib/mode-store.js L17（BUILTIN_MODE_ID）。 */
-export const BUILTIN_MODE_ID = 'it'
+/** 缺省种子模式 id（0057：仅补种用途，不参与内置判定）。定义处：autowonder-bundle/lib/mode-store.js（DEFAULT_MODE_ID）。 */
+export const DEFAULT_MODE_ID = 'it'
 
 /**
  * 模式预设统一 order=10（A-3）：内置预设 1-5 之后、数字人预设 100+ 之前；
@@ -34,9 +34,9 @@ export function modeShadowId(modeId) {
   return presetIdFor(`mode-${modeId}`)
 }
 
-/** builtin 双条件过滤（AC6）：id==='it' || builtin===true（与 mode-store isBuiltin 同构）。 */
+/** builtin 旗标过滤（AC4/AC6）：只认 mode.builtin === true（保留给 DSH 原生，当前无）；id 退出判定（0057，与 mode-store isBuiltin 同构）。 */
 export function isBuiltinMode(mode) {
-  return !!mode && (mode.id === BUILTIN_MODE_ID || mode.builtin === true)
+  return !!mode && mode.builtin === true
 }
 
 /** 显示名「模式·<模式名>」（A-2）；缺名回退 id。 */
