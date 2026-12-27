@@ -1,6 +1,6 @@
 ---
 name: sdlc-pipeline
-description: "调度员 SDLC 状态机：通过 ticket_init / transition / handoff / verify / board 五个工具驱动工单（记录、编号登记、独立复核、经验索引均由工具完成，调度员只做判断），intake 时读 ticket_init 的 warnings 与 lessonHints，按 squad 模式逐步派工给岗位数字人（subagent + agent_preset），处理打回与阻塞，直至 done。派工前后播报进度与用时；支持重置重跑。凡推进、接手、查询、重置工单或向岗位派工时调用。当有新工单进入 intake、任一棒 handoff 完成、或存在未核销 R-n/DEF-n 时要立即且优先使用本技能判定下一棒。"
+description: "调度员 SDLC 状态机：通过 ticket_init / transition / handoff / verify / board 五个工具驱动工单，intake 时读 ticket_init 的 warnings 与 lessonHints，按 squad 模式逐步派工给岗位数字人，处理打回与阻塞，直至 done。派工前后播报进度与用时；支持重置重跑。凡推进、接手、查询、重置工单或向岗位派工时调用。当有新工单进入 intake、任一棒 handoff 完成、或存在未核销 R-n/DEF-n 时要立即且优先使用本技能判定下一棒。"
 ---
 # SDLC 流水线（调度员状态机）
 
@@ -10,9 +10,9 @@ description: "调度员 SDLC 状态机：通过 ticket_init / transition / hando
 
 ## 0. 不变量
 
-- **记录与复核交给工具，你只做判断**：状态、LOG、HANDOFF、编号登记、独立复核全经工具，不手写——`ticket_init` → `ticket_transition`（派工前+核验后）→ `ticket_handoff` → `ticket_verify`（每步返回后）→ `ticket_board`。岗位子代理只写 `evidence/`；其余文件由你经工具维护。
+- **记录与复核交给工具，你只做判断**：状态、LOG、HANDOFF、编号登记、独立复核全经 `ticket_init`/`ticket_transition`/`ticket_handoff`/`ticket_verify`/`ticket_board` 五工具不手写（调用时序见 §5）。岗位子代理只写 `evidence/`；其余文件由你经工具维护。
 - `canProceed: false` 或 `blockingOpen` 非空 → 有未核销 R/DEF/Q，**不得推进**，先打回或 blocked。
-- 一次一步、一步一岗，派工后等完成通知。**并行例外（只读并发、涉写串行）**：同工单只读可并行；跨工单并行（不同分支，按每工单算）；禁并行写 HANDOFF/frontmatter/registry（撞号）；并发 ≤3–4。
+- 一次一步、一步一岗，派工后等完成通知。**并行例外（只读并发、涉写串行）**：同工单只读可并行；跨工单并行（不同分支）；禁并行写 HANDOFF/frontmatter/registry；并发 ≤3–4。
 - **可见进度**：派工前播报“派 {岗位} 做 {step}”，返回后按 §6 播报。
 - **规模决定节奏**：intake 判规模（S≤2 文件/≤50 行；M 50–300；L 更大/跨模块），transition 写 `size` 并告知岗位。S 各步预期 pm≤2、architect≤3、implement≤10、review≤3、qa≤5、release≤5 分钟；超 2 倍播报说明原因。
 - **项目指令优先**：仓库根有 `CLAUDE.md`/`AGENTS.md` 时硬约束优先；intake 记下，任务包写明路径。
@@ -27,8 +27,7 @@ intake → clarifying(pm) → design+plan(architect) → implement(dev) → revi
 REJECT(≤3轮)/FAIL → 回 implement；BLOCKED → blocked（assignee: human/原因）
 ```
 
-squad 裁剪（完整序列以 `ticket_init` 返回的 `squad.steps` 为准；自定义见 `squads/*.yaml`）：
-`solo`=implement→testing→releasing｜`dev-review`=+reviewing｜`standard`=design+plan 起（无 pm）｜`fullchain`=全部步骤｜`standard-ui`=clarifying→prototype→design+plan→implement→reviewing→testing→releasing。
+squad 序列以 `ticket_init` 返回的 `squad.steps` 为准（自定义见 `squads/*.yaml`；`dev-review` 加 reviewing、`standard-ui` 含专属 prototype 步）。
 
 `releasing` 在“需合并/部署”任一成立时执行（**tag 按需默认不打**——需求方触发时发布岗执行，ADR-0003）；所有模式都经过 `testing`。
 
@@ -37,29 +36,19 @@ squad 裁剪（完整序列以 `ticket_init` 返回的 `squad.steps` 为准；�
 
 设计审查（可选）：design+plan 后若 squad 含 reviewer 且 `type=feature`，可追加 reviewing（限设计），REJECT 回 design+plan。
 
-## 2. 步骤定义（详见任务包示例，产出在 evidence/）
+## 2. 步骤定义（产出一律在 evidence/）
 
-| step | 岗位/preset | 产出 |
-|---|---|---|
-| `intake` | 你自己 | — |
-| `clarifying` | pm / `dh-aw-pm` | `prd.md`（按需 + `prototype.html`/`evals.md`） |
-| `prototype` | ui-designer / `dh-ui-designer` | `prototype.html`（多页 `prototype/`+`index.html`） |
-| `design+plan` | architect / `dh-aw-architect` | `design.md`、`plan.md` |
-| `implement` | dev / 双岗择一 `dh-frontend-dev`｜`dh-backend-dev`（按下方「开发岗路由」） | 分支代码、`code-delivery.md` |
-| `reviewing` | reviewer / `dh-aw-reviewer` | `review.md` |
-| `testing` | qa / `dh-aw-qa` | `test-report.md` |
-| `releasing` | release / `dh-aw-release` | `release.md` |
-| `close` | 你自己 | `lessons.md` |
+`intake`=你自己｜`clarifying`=`dh-aw-pm`（`prd.md`，按需 +`prototype.html`/`evals.md`）｜`prototype`=`dh-ui-designer`（`prototype.html`，多页 `prototype/`+`index.html`）｜`design+plan`=`dh-aw-architect`（`design.md`、`plan.md`）｜`implement`=dev 双岗择一 `dh-frontend-dev`｜`dh-backend-dev`（分支代码、`code-delivery.md`，按「开发岗路由」）｜`reviewing`=`dh-aw-reviewer`（`review.md`）｜`testing`=`dh-aw-qa`（`test-report.md`）｜`releasing`=`dh-aw-release`（`release.md`）｜`close`=你自己（`lessons.md`）。对照表见 `references/task-package-examples.md`。
 
 ## 3. 任务包模板（派工 prompt）
 
-任务包模板（含 clarifying/prototype 交代、返工附加要求）见 `references/task-package-examples.md`，套用替换占位。
+任务包模板（含返工附加要求）见 `references/task-package-examples.md`，套用替换占位。
 
 ## 4. 证据校验（每步派工返回后执行）
 
 **AC 真实性**：恒真 AC（没实现也通过）→ design/plan 要求补“修复前必失败”用例；数字断言先基线核对。
 
-0. **先调 `ticket_verify`**：默认不传 checks（按 step 自动选组，`autoChecks` 说明；代码步 head/red/tests/residue，发布步 gate/residue；默认不传 `tag`，ADR-0003，按需才传启用 tag_points）。任一 `pass:false` → 打回并贴 `detail` 进任务包。
+0. **先调 `ticket_verify`**：默认不传 checks（按 step 自动选组；代码步 head/red/tests/residue、发布步 gate/residue；`tag` 默认不传，ADR-0003 按需传）。任一 `pass:false` → 打回并贴 `detail` 进任务包。
 1. 约定 evidence 文件存在非空，覆盖任务包示例验收标准。
 2. 结论与内容不矛盾（PASS 但列未修复阻塞 → 视为 REJECT）。
 3. 篇幅：S 规模单份 >8KB、M >15KB → 打回精简。
@@ -87,12 +76,7 @@ squad 裁剪（完整序列以 `ticket_init` 返回的 `squad.steps` 为准；�
 
 ## 6. 汇报格式（每步向需求方）
 
-```
-【{WID}】{step} → {结论}（用时 {N} 分钟）
-证据：{路径}
-未决：{编号列表或 无}
-下一步：{step 或 blocked 原因}
-```
+按四行播报：WID+step→结论+用时｜证据路径｜未决编号｜下一步（全文模板见 `references/task-package-examples.md`）。
 
 收尾附：变更摘要、合并/部署状态、遗留风险、lessons 路径。
 
@@ -109,7 +93,7 @@ squad 裁剪（完整序列以 `ticket_init` 返回的 `squad.steps` 为准；�
 需求方问进度：`ticket_board` 按 status 分组播报；单票可再读 `tickets/<id>/LOG.md`。
 
 ### 派工拓扑按规模分流（方案 A：亲写禁令）
-- **S/M 票**：集中式=调度员只做开票/派工/记账/核验/发布，**实现一律派子代理**（独立 clone 隔离）；亲写生产代码仅限单行热修且当轮 handoff（0054/0056 亲写事故实证）；收口 handoff 与 merge/push 同链，不得「稍后补」。
+- **S/M 票**：集中式=调度员只做开票/派工/记账/核验/发布，**实现一律派子代理**；亲写生产代码仅限单行热修且当轮 handoff；收口 handoff 与 merge/push 同链，不得「稍后补」。
 - **值守对账（每轮必做）**：`git log --merges -5` 逐票对照票据 status，「已合入未收口」→ 立即补 handoff 并 LOG 记犯。
 - **L 票**：专票会话——提示需求方点看板「在调度员会话中打开」开专票会话（dh-aw-dispatcher preset，岗位隔离，账本自记）；值守见 L 票停滞同样提示开专票而非代重派。
 
@@ -144,41 +128,25 @@ squad 裁剪（完整序列以 `ticket_init` 返回的 `squad.steps` 为准；�
 - **QA 补条**：R2 票 D-n 验证项必须覆盖两面 AC（前端交互+服务端行为），不得只验主岗面；R3 并行票由 integrate 收口做端到端合并验证。
 - **退役时序**：本路由落地前 aw-dev 不得停用；退役走 WI-2026-0070（toggle 可逆，物理删除另票确认）。
 
-### intake 必填判定表（A 模板）
+### intake 必填判定表（纪律必填）
 
-每张新工单 intake 必须先填判定表再定 squad/size/priority。`ticket_init` 传 `judgement`（markdown）→ 写进 TICKET.md「## 需求特性判定」节；不传无该节（向后兼容，纪律必填）。五行缺一不算填完：
-
-```
-| 维度 | 判定 | 依据 |
-|---|---|---|
-| ① 产物 | 代码/文档/决策 | 为何此形态 |
-| ② 确定性 | 高/中/低 | AC 可执行 |
-| ③ 变更面 | 小/中/大 | 触碰面 |
-| ④ 风险 | 低/中/高 | 不可逆点 |
-| ⑤ 时效 | 无/期限 | 外部期限 |
-
-结论：squad=… size=… priority=… type=…；置信：高/中/低
-```
-
-**推翻**：异议以需求方为准，`reset:true`+reason 重开。**联动**：② ≤ 中 → fullchain/standard，禁直选 solo。
+每张新工单 intake 先填判定表再定 squad/size/priority：五行=①产物 ②确定性 ③变更面 ④风险 ⑤时效，缺一不算填完；`ticket_init` 传 `judgement`（模板见 `references/task-package-examples.md`）写进 TICKET.md「## 需求特性判定」节，不传无该节（向后兼容）。**联动**：② ≤ 中 → fullchain/standard，禁直选 solo。**推翻**：异议以需求方为准，`reset:true`+reason 重开。
 
 ### 闭环四出口纪律
 
-想法先过四选一：A 做成票｜B 改造后做｜C 暂存等触发（写明触发器）｜D 丢弃（留判据）。M/L 开票前跑**反方论证**：反方赢 → 丢弃/暂存；正方赢 → 开票且反方产出转证伪信号。方案必带**证伪信号**。置信 ≤ 中必须 A-n 确认；证伪触发提请丢弃评审。
+需求方输入可能是未想清楚的许愿：**任意规模**的许愿类输入先过四选一——A 做成票｜B 改造后做｜C 暂存等触发（写明触发器）｜D 丢弃（判据归档 tickets/_backlog.md「已拒绝」段）。反方论证**全规模强制**：M/L 全量反方论证；S 票轻量三问（不做会怎样？有没有更省路径？是否已有等价物？）——反方赢 → 当面拒绝并留判据，不硬开票；正方赢 → 开票且反方产出转证伪信号。方案必带**证伪信号**。置信 ≤ 中必须 A-n 确认；证伪触发提请丢弃评审。
 
 ### 全局并发预算与限流降速
-- **预算**：活跃模型流上限以 `/concurrency` 实时值为准（预算值运行时可调，读 autowonder.json budget——WI-2026-0067 DR-5）；开新专票会话前核对活跃数。
-- **限流信号**：子代理 429/超时激增或同轮多代理异常 → 判限流。
-- **降速**：停开新工单/专票会话，在途照常，10 分钟再评估；连续两轮仍限流 → 汇报需求方。
-- **基线**：3 并发健康；每加一个专票会话观察一轮再叠加。
+
+预算读 `/concurrency` 实时值（源 autowonder.json budget，运行时可调），开新专票会话前核对活跃数；子代理 429/超时激增或同轮多代理异常=限流信号 → 停开新单/专票、在途照常，10 分钟再评估，连续两轮仍限流 → 汇报需求方；基线 3 并发健康，每加一个专票会话观察一轮再叠加。细则见 `references/task-package-examples.md`。
 
 ## 常见坑速查（来自 lessons）
 <!-- flywheel: （dispatcher）子代理中断零通知——派工后必须做活性巡检 -->
-- 子代理可能被会话重启**静默杀死**（通知永不到达）——派工后不得纯被动等通知。每轮先 30 秒巡检：`list_agents` 看 running/inactive + clone commit/evidence 增长（优先 `ticket_board` 的 `activityStale`/`lastActivity` 机检）。inactive 零增长 → 判中断，换新名重派（-r2/-r3）；running 零增长超 `expectedMinutes` 2 倍也算僵死；连续两次中断或无法推进时报告用户，不空等。
-- 越界纠错禁令：发现他票/main 缺陷只报告调度员，禁自行代修/代写他票台账；岗位子代理不经调度员任务包授权不得直推 main——调度员授权的热修快速通道保留（需求方裁定 2026-12-27，修正 ed9fa52 原表述）。
+- 子代理可能被会话重启**静默杀死**——派工后不得纯被动等通知。每轮先 30 秒巡检：`list_agents` 看 running/inactive + clone commit/evidence 增长（优先 `ticket_board` 的 `activityStale`/`lastActivity` 机检）。inactive 零增长 → 判中断，换新名重派（-r2/-r3）；running 零增长超 `expectedMinutes` 2 倍也算僵死；连续两次中断或无法推进时报告用户，不空等。
+- 越界纠错禁令：发现他票/main 缺陷只报告调度员，禁自行代修/代写他票台账；岗位子代理不经调度员任务包授权不得直推 main——调度员授权的热修快速通道保留。
 - 别把 minor R 当阻塞：`"R:minor: …"` 只登记不阻塞；R/DEF/Q 默认 major 才阻塞（`canProceed:false`）。
 - 别在真工单 LOG 塞探针（另开工单或标注 `skipGuards`）。
-- 转交已有编号 ≠ 重开：design 的 D-n 转交 implement 不要再登记（曾现 D-1/D-2 同义重复）。
-- verify 结果是 git 状态快照：main 在 tag 后又有提交（docs 等）时 artifact_gate 会 fail，不是误报。
+- 转交已有编号 ≠ 重开：design 的 D-n 转交 implement 不要再登记。
+- verify 结果是 git 状态快照：main 在 tag 后又有提交时 artifact_gate 会 fail，不是误报。
 - 续轮优先跑非 UI 的活；屏幕锁定（sessionLocked）不试 UI，换 root 路径并说明。
-- 发布侦察值会过时：并发票可随时合入 main，「实时 rev-parse 侦察 main + 同步 main 进工单分支再复测合并」为发布必经（0037 P-3）。
+- 发布侦察值会过时：并发票可随时合入 main，「实时 rev-parse 侦察 main + 同步 main 进工单分支再复测合并」为发布必经。

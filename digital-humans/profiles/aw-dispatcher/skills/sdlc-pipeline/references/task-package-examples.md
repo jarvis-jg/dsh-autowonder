@@ -135,3 +135,55 @@
 ## 返工任务包（REJECT/FAIL 打回时附加）
 
 在原任务包基础上额外附上：`review.md`（或 `test-report.md`）中未核销的问题编号列表；要求沿用原分支，逐条标注“已修复 / 未解决 / 引入回归”。
+
+---
+
+## SKILL 配平下沉归档（WI-2026-0084：SKILL.md 正文压缩至 ≤8192，原模板/细则原文存此）
+
+### step→岗位→产出对照表（原 SKILL §2 表）
+
+| step | 岗位/preset | 产出 |
+|---|---|---|
+| `intake` | 你自己 | — |
+| `clarifying` | pm / `dh-aw-pm` | `prd.md`（按需 + `prototype.html`/`evals.md`） |
+| `prototype` | ui-designer / `dh-ui-designer` | `prototype.html`（多页 `prototype/`+`index.html`） |
+| `design+plan` | architect / `dh-aw-architect` | `design.md`、`plan.md` |
+| `implement` | dev / 双岗择一 `dh-frontend-dev`｜`dh-backend-dev`（按下方「开发岗路由」） | 分支代码、`code-delivery.md` |
+| `reviewing` | reviewer / `dh-aw-reviewer` | `review.md` |
+| `testing` | qa / `dh-aw-qa` | `test-report.md` |
+| `releasing` | release / `dh-aw-release` | `release.md` |
+| `close` | 你自己 | `lessons.md` |
+
+### intake 必填判定表模板（原 SKILL「A 模板」）
+
+每张新工单 intake 必须先填判定表再定 squad/size/priority。`ticket_init` 传 `judgement`（markdown）→ 写进 TICKET.md「## 需求特性判定」节；不传无该节（向后兼容，纪律必填）。五行缺一不算填完：
+
+```
+| 维度 | 判定 | 依据 |
+|---|---|---|
+| ① 产物 | 代码/文档/决策 | 为何此形态 |
+| ② 确定性 | 高/中/低 | AC 可执行 |
+| ③ 变更面 | 小/中/大 | 触碰面 |
+| ④ 风险 | 低/中/高 | 不可逆点 |
+| ⑤ 时效 | 无/期限 | 外部期限 |
+
+结论：squad=… size=… priority=… type=…；置信：高/中/低
+```
+
+**推翻**：异议以需求方为准，`reset:true`+reason 重开。**联动**：② ≤ 中 → fullchain/standard，禁直选 solo。
+
+### 汇报格式全文（原 SKILL §6 模板）
+
+```
+【{WID}】{step} → {结论}（用时 {N} 分钟）
+证据：{路径}
+未决：{编号列表或 无}
+下一步：{step 或 blocked 原因}
+```
+
+### 全局并发预算与限流降速细则（原 SKILL 四条）
+
+- **预算**：活跃模型流上限以 `/concurrency` 实时值为准（预算值运行时可调，读 autowonder.json budget——WI-2026-0067 DR-5）；开新专票会话前核对活跃数。
+- **限流信号**：子代理 429/超时激增或同轮多代理异常 → 判限流。
+- **降速**：停开新工单/专票会话，在途照常，10 分钟再评估；连续两轮仍限流 → 汇报需求方。
+- **基线**：3 并发健康；每加一个专票会话观察一轮再叠加。
