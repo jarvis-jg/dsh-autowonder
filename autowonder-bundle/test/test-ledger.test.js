@@ -392,3 +392,102 @@ test('readTicket: 无 evidence/test/ 子目录（旧票/docs-only）→ evidence
     assert.deepEqual(t.evidence, ['prd.md'])
   } finally { await cleanup() }
 })
+
+/* ── WI-2026-0091 (报告 P0-4 最小版) T4：失败归因 classification/fault/reason ── */
+
+test('0091 applyReport: classification 非四枚举 → ERR_BAD_CLASSIFICATION；fault 非非空串 → ERR_BAD_FAULT', () => {
+  const reg = { registry: new Map([['TC-1', 'TC-1']]) }
+  assert.equal(
+    applyReport(null, { caseId: 'TC-1', status: 'failed', error: 'x', classification: 'maybe' }, reg).code,
+    'ERR_BAD_CLASSIFICATION',
+  )
+  assert.equal(
+    applyReport(null, { caseId: 'TC-1', status: 'failed', error: 'x', classification: 'script', fault: '   ' }, reg).code,
+    'ERR_BAD_FAULT',
+  )
+})
+
+test('0091 applyReport: failed 未显式给 classification → 自动建议值入库（机器建议 + reason 标记）', () => {
+  const reg = { registry: new Map([['TC-1', 'TC-1']]) }
+  const r = applyReport(null, { caseId: 'TC-1', status: 'failed', error: 'Error: connect ECONNREFUSED 127.0.0.1:3000' }, reg)
+  assert.equal(r.ok, true)
+  assert.equal(r.entry.classification, 'env', '网络错误 → env 建议值')
+  assert.ok(String(r.entry.reason).startsWith('机器建议'), `reason 应标记机器建议来源：${r.entry.reason}`)
+  assert.equal(r.entry.fault, undefined)
+})
+
+test('0091 applyReport: 显式 classification 覆盖建议值（reason 记录人工轨迹与机器原建议），fault 随参入库', () => {
+  const reg = { registry: new Map([['TC-1', 'TC-1']]) }
+  const r = applyReport(null, { caseId: 'TC-1', status: 'failed', error: 'AssertionError: expected 3, actual 4', classification: 'code', fault: '统计逻辑漏判边界' }, reg)
+  assert.equal(r.ok, true)
+  assert.equal(r.entry.classification, 'code', '人工确认双层：显式参优先于建议值')
+  assert.equal(r.entry.fault, '统计逻辑漏判边界')
+  assert.ok(String(r.entry.reason).includes('人工') && String(r.entry.reason).includes('indeterminate'), `reason 应记人工覆盖与机器原建议：${r.entry.reason}`)
+})
+
+test('0091 applyReport: skipped 显式 classification=env 入库（env→skipped 分流载体）；未显式不入库', () => {
+  const reg = { registry: new Map([['TC-1', 'TC-1']]) }
+  const r = applyReport(null, { caseId: 'TC-1', status: 'skipped', error: '服务未启动', classification: 'env' }, reg)
+  assert.equal(r.entry.classification, 'env')
+  const r2 = applyReport(null, { caseId: 'TC-1', status: 'skipped', error: '上游依赖未就绪' }, reg)
+  assert.equal(r2.entry.classification, undefined, 'skipped 无自动建议（跳过已是显式决定）')
+})
+
+test('0091 applyReport: passed/running 忽略归因参数（同 0088 R-1「passed 忽略 error」语义）', () => {
+  const reg = { registry: new Map([['TC-1', 'TC-1']]) }
+  const p = applyReport(null, { caseId: 'TC-1', status: 'passed', classification: 'code', fault: 'x' }, reg)
+  assert.equal(p.ok, true)
+  assert.equal(p.entry.classification, undefined)
+  assert.equal(p.entry.fault, undefined)
+  const rn = applyReport(null, { caseId: 'TC-1', status: 'running', classification: 'code' }, reg)
+  assert.equal(rn.entry.classification, undefined, 'running 未到终态不入归因')
+})
+
+test('0091 applyReport: 同用例覆盖时归因三字段随本次上报重建（0088 契约升级为托管字段，不残留）', () => {
+  const reg = { registry: new Map([['TC-1', 'TC-1']]) }
+  const first = applyReport(null, { caseId: 'TC-1', status: 'failed', error: 'Error: connect ECONNREFUSED x', fault: '网络抖动' }, reg)
+  assert.equal(first.entry.classification, 'env')
+  const second = applyReport(first.doc, { caseId: 'TC-1', status: 'failed', error: 'AssertionError: expected 3, actual 4', classification: 'code' }, reg)
+  assert.equal(second.ok, true)
+  assert.equal(second.entry.classification, 'code', '归因以本次上报为准')
+  assert.equal(second.entry.fault, undefined, '上一轮 fault 不得残留')
+  assert.ok(String(second.entry.reason).includes('人工'), 'reason 同步重建')
+})
+
+test('0091 ticketTest report: 归因持久化 results.json，回执带 classification/classificationSource；status 行带 classification', async () => {
+  const { ws, testDir, cleanup } = await world()
+  try {
+    const r1 = await report(ws, { caseId: 'TC-1', status: 'failed', error: 'Error: connect ECONNREFUSED 127.0.0.1:3000', durationMs: 10 })
+    assert.equal(r1.classification, 'env')
+    assert.equal(r1.classificationSource, 'suggested')
+    const r2 = await report(ws, { caseId: 'TC-2', status: 'failed', error: 'AssertionError: expected 3, actual 4', classification: 'code', fault: '边界条件漏判' })
+    assert.equal(r2.classification, 'code')
+    assert.equal(r2.classificationSource, 'manual')
+    const st = await ticketTest(ws, { id: ID, action: 'status' })
+    const byId = Object.fromEntries(st.cases.map((c) => [c.caseId, c]))
+    assert.equal(byId['TC-1'].classification, 'env')
+    assert.equal(byId['TC-2'].classification, 'code')
+    const doc = await readResults(testDir)
+    const t1 = doc.results.find((x) => x.caseId === 'TC-1')
+    assert.ok(String(t1.reason).startsWith('机器建议'), '入库 reason 标记建议来源（AC2 持久化）')
+    assert.equal(t1.fault, undefined)
+  } finally { await cleanup() }
+})
+
+test('0091 非 breaking: 旧账无归因字段 → status/finalize 照常跑，条目缺 classification 不炸', async () => {
+  const { ws, testDir, cleanup } = await world()
+  try {
+    await writeFile(join(testDir, 'results.json'), JSON.stringify({
+      version: 1, ticket: ID,
+      results: [{ caseId: 'TC-1', status: 'failed', error: '旧账失败条目（无归因字段）', updatedAt: '2026-01-01T00:00:00' }],
+    }), 'utf8')
+    const st = await ticketTest(ws, { id: ID, action: 'status' })
+    assert.equal(st.stats.failed, 1)
+    assert.equal(st.cases[0].classification, undefined)
+    const fin = await ticketTest(ws, { id: ID, action: 'finalize' })
+    assert.equal(fin.pass, false, 'TC-2/TC-3 未上报 → 阻断照旧')
+    assert.ok(fin.matrix.includes('旧账失败条目'), '旧条目渲染照常')
+    const again = await report(ws, { caseId: 'TC-1', status: 'failed', error: 'Error: connect ECONNREFUSED 127.0.0.1:3000' })
+    assert.equal(again.classification, 'env', '旧条目重报即补上归因')
+  } finally { await cleanup() }
+})

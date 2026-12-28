@@ -259,6 +259,8 @@ test('0088: ticket_test report/status/finalize（含无 test 目录的 skipped �
       cases: [1, 2].map((n) => ({ id: `TC-${n}`, title: `用例 ${n}`, type: 'happy_path', priority: 'P0', covers: [`AC-${n}`], steps: [{ step: 'S01', action: 'a', expected: 'e' }] })),
     }), 'utf8')
     await executeConforms(defs, 'ticket_test', { workspace: ws, id, action: 'report', caseId: 'tc1', status: 'passed', durationMs: 120, evidence: ['evidence/test/out.txt'] })
+    // 0091：归因参数与扩展回执（classification/classificationSource/cases 行 classification）同锁 schema
+    await executeConforms(defs, 'ticket_test', { workspace: ws, id, action: 'report', caseId: 'TC-2', status: 'failed', error: '期望与实际不符', classification: 'script', fault: '选择器过期' })
     await executeConforms(defs, 'ticket_test', { workspace: ws, id, action: 'status' })
     await executeConforms(defs, 'ticket_test', { workspace: ws, id, action: 'finalize' })
     // AC4 兼容：无 evidence/test/ 的票 → status/finalize 降级返回同样过 schema
