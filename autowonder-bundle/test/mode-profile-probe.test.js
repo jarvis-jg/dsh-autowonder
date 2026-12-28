@@ -9,13 +9,19 @@
  * 既有 mode-store.test.js 全部走 deps.profileExists 注入，不受本修影响（design §6 表已核）。
  * Run: node --test test/mode-profile-probe.test.js   (from autowonder-bundle/)
  */
-import { test } from 'node:test'
+import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 import { defaultProfileProbe, validateMode, saveMode } from '../lib/mode-store.js'
+
+// WI-2026-0090 附带：本文件自建 tmp 目录自清。0089 test-report 实测的 aw-probe-empty-* 泄漏存量
+// 出自 T3 第二测（HOME=mkdtemp('aw-probe-empty-') 后未 rm）——登记到 probeTmpDirs，after 统一删除，
+// 跑一次不再泄漏（AC5）；存量目录清理属环境操作，证据见 code-delivery。
+const probeTmpDirs = []
+after(async () => { for (const d of probeTmpDirs.splice(0)) await rm(d, { recursive: true, force: true }) })
 
 test('T3 defaultProfileProbe：真实层级 ~/.dsh/digital-humans/<id>/profile.json（无 profiles 子层）', async () => {
   const home = await mkdtemp(join(tmpdir(), 'aw-probe-home-'))
@@ -44,7 +50,9 @@ test('T3 defaultProfileProbe：HOME 未设或目录不可读 → 降级 unknown�
     delete process.env.HOME
     const noHome = defaultProfileProbe()
     assert.equal(noHome('anyone'), 'unknown', 'HOME 未设 → 存在性未校验降级')
-    process.env.HOME = await mkdtemp(join(tmpdir(), 'aw-probe-empty-'))
+    const empty = await mkdtemp(join(tmpdir(), 'aw-probe-empty-'))
+    probeTmpDirs.push(empty) // 自清登记：after 统一删除，不再泄漏 aw-probe-empty-*（WI-2026-0090）
+    process.env.HOME = empty
     assert.equal(defaultProfileProbe()('anyone'), 'unknown', 'digital-humans 目录不存在 → 降级 unknown，绝不硬错')
   } finally {
     if (prev === undefined) delete process.env.HOME
