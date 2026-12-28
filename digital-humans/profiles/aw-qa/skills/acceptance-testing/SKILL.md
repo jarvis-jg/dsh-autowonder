@@ -55,7 +55,7 @@ ticket_test(workspace=<工作区根>, id=<工单ID>, action=finalize)   # 全终
 
 **失败归因上报（WI-2026-0091 起）**：failed 上报须带归因——`classification`（script|code|env|indeterminate）与 `fault?`（归责说明）。failed 未显式给 classification 时工具按 error 自动建议入库（回执 classificationSource=suggested），显式给即人工覆盖（manual）——机器建议+人工确认双层；期望值不符默认建议 indeterminate（数据可能是脏的，宁交人不误派）。分流与调度员路由一致：code→登 DEF 回 implement；script→**不建 DEF**、调度员回 testing 重派，QA 修脚本后该用例重跑重报（每用例 ≤2）；env→skipped+理由且显式 `classification=env`；indeterminate→不判类，交调度员 blocked。test-report.md 缺陷表增「归因」列（classification/fault）。
 
-**修复护栏（WI-2026-0092 起，script 类修脚本必走）**：修脚本前先把修复前状态存快照 `evidence/test/.snapshots/<caseId>.before/`——脚本文件按相对 `fix-note.json` 里 `root` 的路径存放 + fix-note.json 登记 `{caseId, root, files, removedAssertions, note}`（**确需删断言先写 removedAssertions 再修**）+ 失败日志 `fail-log.txt`；**每轮只存一次，第二轮不覆盖**。修完必须先过护栏再重跑：
+**修复护栏（WI-2026-0092 起，script 类修脚本必走）**：修脚本前先把修复前状态存快照 `evidence/test/.snapshots/<caseId>.before/`——脚本文件**必须与当前脚本同名**（含相对子目录路径；异名/改名=无效快照，guard 按 `current_file_missing` 拦截，不会静默放行）+ fix-note.json 登记 `{caseId, root, files, removedAssertions, note}`（root 建议写工单目录绝对路径或 '.'=工单根；**确需删断言先写 removedAssertions 再修**）+ 失败日志 `fail-log.txt`；**每轮只存一次，第二轮不覆盖**。修完必须先过护栏再重跑：
 
 ```bash
 node autowonder-bundle/lib/test-diff-guard.js --ticket <工单目录> --case <caseId>   # exit 0 过 / 1 拦截 / 2 用法或快照缺失（不写报告文件）

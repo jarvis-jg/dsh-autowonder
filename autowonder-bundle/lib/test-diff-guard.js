@@ -29,7 +29,7 @@
  */
 import { existsSync } from 'node:fs'
 import { readFile, readdir } from 'node:fs/promises'
-import { join, basename, relative } from 'node:path'
+import { join, basename, relative, isAbsolute } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 /** 默认强度表（契约 C-1；strength 参数整体覆盖强/弱两组名单）。 */
@@ -204,21 +204,75 @@ export function checkFixDiff({ beforeText, afterText, file, failLog, fixNote, st
   return issues
 }
 
-/** 递归收集快照目录下的脚本相对路径（跳过登记与日志文件）。 */
+/** 递归收集快照目录下的脚本相对路径（跳过登记/日志/残留报告文件——轮 3 SKIP_SNAP_RE）。 */
 async function walkSnapshot(dir, base = dir, readFileF = readFile, readdirF = readdir) {
   const out = []
   for (const f of await readdirF(dir, { withFileTypes: true })) {
     const p = join(dir, f.name)
     if (f.isDirectory()) out.push(...await walkSnapshot(p, base, readFileF, readdirF))
-    else if (f.name !== 'fix-note.json' && f.name !== 'fail-log.txt') out.push(relative(base, p).split('\\').join('/'))
+    else if (!SKIP_SNAP_RE.test(f.name)) out.push(relative(base, p).split('\\').join('/'))
   }
   return out
+}
+
+/** 轮 3：快照 walk 排除项——登记/日志文件与历史护栏报告（残留 json 不得被当成被检文件）。 */
+const SKIP_SNAP_RE = /^(fix-note\.json|fail-log\.txt|diff-guard-.*\.json)$/i
+
+/** 轮 3：fix-note.root 相对路径解析——优先相对 ticketDir（qa 自然 cwd 无关），再回退进程 cwd。 */
+function resolveRoots(fixNote, scriptRoot, ticketDir) {
+  const out = []
+  for (const r of [fixNote?.root, scriptRoot, join(ticketDir, 'code'), ticketDir]) {
+    if (!r || typeof r !== 'string') continue
+    let p = r
+    if (!isAbsolute(p)) {
+      const cand = join(ticketDir, p)
+      p = existsSync(cand) ? cand : join(process.cwd(), p)
+    }
+    if (!out.includes(p)) out.push(p)
+  }
+  return out
+}
+
+/** 轮 3：before↔current 配对级联——①各 root 下 join(root, rel) ②工单根 join(ticketDir, rel)
+ *  ③同名 basename 在首个存在的 root 下唯一搜索（排除快照子树/.git/node_modules/.snapshots）。
+ *  所有命中一律排除快照子树（--snapshot=$PWD 时快照=根，before 文件不得自配为 current）。
+ *  返回 {path} 或 {ambiguous: paths[]} 或 null（找不到）。 */
+async function locateCurrent(rel, roots, ticketDir, snapDir, readdirF) {
+  const underSnap = (p) => { const r = relative(snapDir, p); return r === '' || (!r.startsWith('..') && !isAbsolute(r)) }
+  for (const root of roots) {
+    if (!existsSync(root)) continue
+    const p = join(root, rel)
+    if (existsSync(p) && !underSnap(p)) return { path: p, how: `协议路径（root=${root}）` }
+  }
+  const root = roots.find((r) => existsSync(r))
+  if (root) {
+    const cands = []
+    const skipRe = /(^|\/)(\.git|node_modules|\.snapshots)(\/|$)/
+    const walk = async (dir, depth) => {
+      if (depth > 6) return
+      let entries
+      try { entries = await readdirF(dir, { withFileTypes: true }) } catch { return }
+      for (const e of entries) {
+        const p = join(dir, e.name)
+        if (e.isDirectory()) {
+          if (skipRe.test(p) || p === snapDir) continue
+          await walk(p, depth + 1)
+        } else if (e.name === basename(rel) && !SKIP_SNAP_RE.test(e.name)) cands.push(p)
+      }
+    }
+    await walk(root, 0)
+    const usable = cands.filter((p) => !underSnap(p))
+    if (usable.length === 1) return { path: usable[0], how: '同名 basename 唯一匹配' }
+    if (usable.length > 1) return { ambiguous: usable }
+  }
+  return null
 }
 
 /**
  * guardFix({ticketDir, caseId, snapshotDir?, scriptRoot?, strength?, deps?}) → {pass, issues, checkedAt}
  * IO 壳：快照目录缺省 evidence/test/.snapshots/<caseId>.before；缺失抛 ERR_NO_SNAPSHOT（CLI → exit 2）。
- * 当前脚本根 = fix-note.root ?? scriptRoot ?? ticketDir/code（AW 工作副本布局）。
+ * 轮 3：快照内无任何可评估文件（仅登记/日志/残留报告）→ 抛 ERR_EMPTY_SNAPSHOT（堵异名静默 PASS）。
+ * 当前脚本配对级联见 locateCurrent；roots = resolveRoots（fix-note.root 相对路径先按 ticketDir 解析）。
  */
 export async function guardFix({ ticketDir, caseId, snapshotDir, scriptRoot, strength = DEFAULT_STRENGTH, deps = {} } = {}) {
   const readFileF = deps.readFile ?? readFile
@@ -241,33 +295,51 @@ export async function guardFix({ ticketDir, caseId, snapshotDir, scriptRoot, str
   const logPath = join(snap, 'fail-log.txt')
   if (existsSync(logPath)) failLog = await readFileF(logPath, 'utf8')
   else issues.push({ kind: 'fail_log_missing', severity: 'warning', detail: '快照缺 fail-log.txt——抄值检查（copied_actual）跳过' })
-  const root = (typeof fixNote?.root === 'string' && fixNote.root) || scriptRoot || join(ticketDir, 'code')
+  const roots = resolveRoots(fixNote, scriptRoot, ticketDir)
   const strengthT = strength ?? DEFAULT_STRENGTH
+  let evaluated = 0
   for (const rel of await walkSnapshot(snap, snap, readFileF, readdirF)) {
     const beforeText = await readFileF(join(snap, rel), 'utf8')
+    evaluated++
     if (!isJsTestFile(rel)) {
       issues.push({ kind: 'non_js_skipped', severity: 'warning', file: rel, detail: `非 JS/TS 测试文件（${rel}）——五类检查不适用，仅记录（warningOnly 不阻塞）` })
       continue
     }
-    const currentPath = join(root, rel)
-    if (!existsSync(currentPath)) {
-      issues.push({ kind: 'current_file_missing', severity: 'block', file: rel, detail: `快照脚本 ${rel} 的当前文件不存在（${currentPath}）——删脚本未登记视同删测试` })
+    const loc = await locateCurrent(rel, roots, ticketDir, snap, readdirF)
+    if (loc && loc.ambiguous) {
+      issues.push({ kind: 'current_file_ambiguous', severity: 'block', file: rel, detail: `快照脚本 ${rel} 在根下命中多个同名文件（${loc.ambiguous.map((p) => relative(ticketDir, p)).join('、')}）——配对不唯一，人工确认后收敛为单一脚本` })
       continue
     }
-    const afterText = await readFileF(currentPath, 'utf8')
+    if (!loc) {
+      issues.push({ kind: 'current_file_missing', severity: 'block', file: rel, detail: `快照脚本 ${rel} 的当前文件不存在（配对根：${roots.join('、')}）——快照内文件名必须与当前脚本同名（协议）；删脚本未登记视同删测试` })
+      continue
+    }
+    const afterText = await readFileF(loc.path, 'utf8')
     issues.push(...checkFixDiff({ beforeText, afterText, file: rel, failLog, fixNote, strength: strengthT }))
+  }
+  if (evaluated === 0) {
+    const e = new Error(`ERR_EMPTY_SNAPSHOT: 快照目录内无可评估的脚本文件：${snap}——快照必须含至少 1 个脚本文件（残留报告/登记/日志不算）；异名改名（before.test.js 之类）不构成有效快照`)
+    e.code = 'ERR_EMPTY_SNAPSHOT'
+    throw e
   }
   return { pass: !issues.some((i) => i.severity === 'block'), issues, checkedAt: new Date().toISOString() }
 }
 
-/* CLI 入口：node lib/test-diff-guard.js --ticket <dir> --case <id> [--snapshot <dir>] [--strength <json>] */
+/* CLI 入口：node lib/test-diff-guard.js --ticket <dir> --case <id> [--snapshot <dir>] [--strength <json>]
+   轮 3：flag 值等号（--snapshot=x）与空格（--snapshot x）两种写法等价；--snapshot 相对路径先按
+   进程 cwd、再按 ticketDir 解析（qa 自然 cwd 无关）。 */
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2)
-  const val = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined }
+  const val = (name) => {
+    const i = args.indexOf(name)
+    if (i >= 0) return args[i + 1]
+    const eq = args.find((a) => a.startsWith(name + '='))
+    return eq ? eq.slice(name.length + 1) : undefined
+  }
   const ticket = val('--ticket')
   const caseId = val('--case')
   if (!ticket || !caseId) {
-    console.error('用法：node lib/test-diff-guard.js --ticket <工单目录> --case <caseId> [--snapshot <快照目录>] [--strength <强度表json>]\n  exit 0 过 / 1 拦截 / 2 用法或快照缺失')
+    console.error('用法：node lib/test-diff-guard.js --ticket <工单目录> --case <caseId> [--snapshot <快照目录>] [--strength <强度表json>]\n  flag 值等号（--case=x）与空格（--case x）两种写法均可\n  exit 0 过 / 1 拦截 / 2 用法或快照缺失（含快照内无脚本）')
     process.exit(2)
   }
   let strength = DEFAULT_STRENGTH
@@ -281,8 +353,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.exit(2)
     }
   }
+  let snapArg = val('--snapshot')
+  if (snapArg && !isAbsolute(snapArg) && !existsSync(snapArg)) {
+    const cand = join(ticket, snapArg)
+    if (existsSync(cand)) snapArg = cand
+  }
   try {
-    const r = await guardFix({ ticketDir: ticket, caseId, snapshotDir: val('--snapshot'), strength })
+    const r = await guardFix({ ticketDir: ticket, caseId, snapshotDir: snapArg, strength })
     const out = join(ticket, 'evidence', 'test', `diff-guard-${String(caseId).replace(/[^\w.-]/g, '_')}.json`)
     const { mkdir, writeFile } = await import('node:fs/promises')
     await mkdir(join(ticket, 'evidence', 'test'), { recursive: true })
@@ -290,7 +367,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(`diff-guard ${caseId}: ${r.pass ? 'PASS' : 'BLOCKED'}（${r.issues.length} issues → ${out}）`)
     process.exit(r.pass ? 0 : 1)
   } catch (e) {
-    if (e?.code === 'ERR_NO_SNAPSHOT') {
+    if (e?.code === 'ERR_NO_SNAPSHOT' || e?.code === 'ERR_EMPTY_SNAPSHOT') {
       console.error(String(e.message))
       process.exit(2)
     }

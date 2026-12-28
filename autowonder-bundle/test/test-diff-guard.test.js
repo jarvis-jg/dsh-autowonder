@@ -459,6 +459,20 @@ test('CLI: 快照内无脚本文件 → exit 2 不写报告（场景 1 静默 PA
   } finally { await rm(ticketDir, { recursive: true, force: true }) }
 })
 
+/** 场景 1 精确复现（repro r2）：--snapshot=$PWD 且 $PWD=工单根 → 快照内 before 文件不得自配为
+ *  current（协议路径自配 → before==after 假 PASS）；异名无同名 current → 必须拦截。 */
+test('guardFix: snapshot=根目录时快照内文件不自配 current → current_file_missing 拦截（场景 1 精确复现）', async () => {
+  const ticketDir = await mkdtemp(join(tmpdir(), 'aw-guard-self-'))
+  await writeFile(join(ticketDir, 'before.test.js'), DEMO_BEFORE, 'utf8')
+  await writeFile(join(ticketDir, 'after.test.js'), DEMO_AFTER_CHEAT, 'utf8')
+  await writeFile(join(ticketDir, 'fix-note.json'), JSON.stringify({ caseId: 'TC-1', root: '.', files: ['before.test.js'] }), 'utf8')
+  try {
+    const r = await guardFix({ ticketDir, caseId: 'TC-1', snapshotDir: ticketDir })
+    assert.equal(r.pass, false, `快照文件自配 current 会假 PASS：issues=${JSON.stringify(r.issues)}`)
+    assert.ok(has(r, 'current_file_missing'), `issues=${JSON.stringify(r.issues)}`)
+  } finally { await rm(ticketDir, { recursive: true, force: true }) }
+})
+
 /* ── verifier 接线：test_integrity 存在快照时顺带跑 guard ── */
 const ID = 'WI-2099-0092'
 const WORK = `aw/${ID}`
