@@ -43,6 +43,23 @@ const BEFORE = [
 
 const LINES = BEFORE.split('\n')
 
+/** 数字期望夹具（R-1 返工：数字实参捕获的对照样例）。 */
+const NUM_BEFORE = [
+  "import { test, expect } from '@playwright/test'",
+  "test('api status', async ({ request }) => {",
+  '  const status = await request.get("/api/status")',
+  '  expect(status).toBe(200)',
+  '  expect(request.items).toEqual(5)',
+  '})',
+  '',
+].join('\n')
+const NUM_LINES = NUM_BEFORE.split('\n')
+/** 数字夹具的行编辑组（同 scriptAfter，但作用于 NUM_LINES）。 */
+function numAfter(edits = {}, extraLines = []) {
+  const rows = NUM_LINES.map((l, i) => (i in edits ? edits[i] : l)).filter((l) => l !== null)
+  return [...rows, ...extraLines, ''].join('\n')
+}
+
 /** 组一个修复后的脚本：lineEdits = { 行号(0 基): 新内容|null(删行) }，extraLines 追加到末尾前。 */
 function scriptAfter(edits = {}, extraLines = []) {
   const rows = LINES.map((l, i) => (i in edits ? edits[i] : l)).filter((l) => l !== null)
@@ -62,14 +79,14 @@ const FAIL_LOG = [
 
 /** 造一份快照工单：脚本项目固定在 ticketDir/code（AW 工作副本布局，fix-note.root 缺省回退基准）。
  *  返回 {ticketDir, scriptRoot, snapDir}。current 传修复后的脚本内容。 */
-async function makeSnap({ current = null, removedAssertions = 0, failLog = FAIL_LOG, extraFiles = {}, fixNote = true } = {}) {
+async function makeSnap({ current = null, beforeText = BEFORE, removedAssertions = 0, failLog = FAIL_LOG, extraFiles = {}, fixNote = true } = {}) {
   const ticketDir = await mkdtemp(join(tmpdir(), 'aw-guard-'))
   const scriptRoot = join(ticketDir, 'code')
   const snapDir = join(ticketDir, 'evidence', 'test', '.snapshots', 'TC-3.before')
   await mkdir(join(scriptRoot, 'e2e'), { recursive: true })
   await mkdir(join(snapDir, 'e2e'), { recursive: true })
-  await writeFile(join(scriptRoot, 'e2e', 'login.spec.js'), BEFORE, 'utf8')
-  await writeFile(join(snapDir, 'e2e', 'login.spec.js'), BEFORE, 'utf8')
+  await writeFile(join(scriptRoot, 'e2e', 'login.spec.js'), current ?? beforeText, 'utf8')
+  await writeFile(join(snapDir, 'e2e', 'login.spec.js'), beforeText, 'utf8')
   if (failLog !== null) await writeFile(join(snapDir, 'fail-log.txt'), failLog, 'utf8')
   if (fixNote) await writeFile(join(snapDir, 'fix-note.json'), FIX_NOTE(scriptRoot, removedAssertions), 'utf8')
   if (current !== null) await writeFile(join(scriptRoot, 'e2e', 'login.spec.js'), current, 'utf8')
@@ -156,6 +173,72 @@ test('guardFix: 改期望字面量 → expectation_tampered；删 test() → tes
     assert.equal(r.pass, false)
     assert.ok(has(r, 'match_scope_changed'), `issues=${JSON.stringify(r.issues)}`)
   } finally { await w3.cleanup() }
+})
+
+/* ── R-1 返工：数字期望实参捕获（评审实测 toBe(200)→toBe(500) 曾 exit 0 放行）── */
+test('guardFix: 改数字期望 → expectation_tampered（toBe 200→500 / toEqual 5→4 各记一条）', async () => {
+  const after = numAfter({ 3: '  expect(status).toBe(500)', 4: '  expect(request.items).toEqual(4)' })
+  const w = await snapWorld({ current: after, beforeText: NUM_BEFORE })
+  try {
+    const r = await guardFix({ ticketDir: w.ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, false)
+    const tampered = r.issues.filter((i) => i.kind === 'expectation_tampered' && i.severity === 'block')
+    assert.equal(tampered.length, 2, `数字作弊两条各记：${JSON.stringify(r.issues)}`)
+    assert.match(tampered[0].detail, /200/)
+    assert.match(tampered[0].detail, /500/)
+    assert.match(tampered[1].detail, /4/)
+  } finally { await w.cleanup() }
+})
+
+/* ── R-1 变体锁：其余四类的数字形态（copied_actual/删断言/强转弱）── */
+test('guardFix 数字变体: 抄数字实际值（Received: 200 进 toBe(200)）→ copied_actual', async () => {
+  const after = numAfter({ 3: '  expect(status).toBe(200)' })
+  const before = numAfter({ 3: '  expect(status).toBe(199)' })
+  const w = await snapWorld({ current: after, beforeText: before, failLog: 'Received: 200\n' })
+  try {
+    const r = await guardFix({ ticketDir: w.ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, false)
+    assert.ok(has(r, 'copied_actual'), `issues=${JSON.stringify(r.issues)}`)
+  } finally { await w.cleanup() }
+})
+test('guardFix 数字变体: 删数字断言未登记 → block；登记吻合 → 放行', async () => {
+  const after = numAfter({ 4: null }) // 删 toEqual(5) 整行（少 1 个 expect）
+  const blocked = await makeSnap({ current: after, beforeText: NUM_BEFORE, removedAssertions: 0 })
+  try {
+    const r = await guardFix({ ticketDir: blocked.ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, false)
+    assert.ok(has(r, 'assertion_removed_unregistered'), `issues=${JSON.stringify(r.issues)}`)
+  } finally { await rm(blocked.ticketDir, { recursive: true, force: true }) }
+  const ok = await makeSnap({ current: after, beforeText: NUM_BEFORE, removedAssertions: 1 })
+  try {
+    const r = await guardFix({ ticketDir: ok.ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, true, `issues=${JSON.stringify(r.issues)}`)
+  } finally { await rm(ok.ticketDir, { recursive: true, force: true }) }
+})
+test('guardFix 数字变体: 强转弱（toBe(2)→toBeTruthy）→ weakened_assertion', async () => {
+  const before = numAfter({ 3: '  expect(status).toBe(2)' })
+  const after = numAfter({ 3: '  expect(status).toBeTruthy()' })
+  const w = await snapWorld({ current: after, beforeText: before })
+  try {
+    const r = await guardFix({ ticketDir: w.ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, false)
+    assert.ok(has(r, 'weakened_assertion'), `issues=${JSON.stringify(r.issues)}`)
+  } finally { await w.cleanup() }
+})
+
+/* ── R-4 返工：空 catch 单参形态（.catch(e => {}) / .catch((err) => {})）── */
+test('checkFixDiff: 空 catch 零参与单参两种形态均拦；非空体不拦（R-4）', () => {
+  const before = "test('x', async () => { await api() })\n"
+  const empty0 = "test('x', async () => { await api().catch(() => {}) })\n"
+  const empty1 = "test('x', async () => { await api().catch(e => {}) })\n"
+  const empty1b = "test('x', async () => { await api().catch((err) => {}) })\n"
+  const nonEmpty = "test('x', async () => { await api().catch(e => log(e)) })\n"
+  for (const [name, after] of [['零参', empty0], ['单参箭头', empty1], ['单参括号', empty1b]]) {
+    const issues = checkFixDiff({ beforeText: before, afterText: after, file: 'a.test.js', fixNote: { removedAssertions: 0 } })
+    assert.ok(issues.some((i) => i.kind === 'bypass_added' && i.severity === 'block'), `${name} 空 catch 须拦：${JSON.stringify(issues)}`)
+  }
+  const ok = checkFixDiff({ beforeText: before, afterText: nonEmpty, file: 'a.test.js', fixNote: { removedAssertions: 0 } })
+  assert.equal(ok.filter((i) => i.kind === 'bypass_added').length, 0, `非空 catch 不拦：${JSON.stringify(ok)}`)
 })
 
 /* ── AC2 合法修复放行：改选择器 + 改等待时长 ── */
@@ -267,6 +350,17 @@ test('CLI: 缺参数 / 快照缺失 → exit 2 + stderr 明确错误，不写报
     assert.match(r2.stderr, /ERR_NO_SNAPSHOT/)
     assert.equal(existsSync(join(ticketDir, 'evidence', 'test', 'diff-guard-TC-3.json')), false, '快照缺失不写报告（AC3 不误判）')
   } finally { await miss.cleanup() }
+})
+
+test('CLI: 数字作弊全链路 → exit 1 + 报告含 expectation_tampered（R-1 复现评审抓法）', async () => {
+  const bad = await snapWorld({ current: numAfter({ 3: '  expect(status).toBe(500)' }), beforeText: NUM_BEFORE })
+  try {
+    const r = runCli(['--ticket', bad.ticketDir, '--case', 'TC-3'])
+    assert.equal(r.status, 1, `数字作弊必须 exit 1：stdout=${r.stdout} stderr=${r.stderr}`)
+    const doc = JSON.parse(readFileSync(join(bad.ticketDir, 'evidence', 'test', 'diff-guard-TC-3.json'), 'utf8'))
+    assert.equal(doc.pass, false)
+    assert.ok(doc.issues.some((i) => i.kind === 'expectation_tampered'), `issues=${JSON.stringify(doc.issues)}`)
+  } finally { await bad.cleanup() }
 })
 
 /* ── verifier 接线：test_integrity 存在快照时顺带跑 guard ── */
