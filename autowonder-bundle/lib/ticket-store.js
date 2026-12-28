@@ -18,7 +18,8 @@ import { promisify } from 'node:util'
 
 const execFileP = promisify(execFile)
 
-const WID_RE = /^WI-\d{4}-\d{3,}$/
+/** WI-2026-0089（0088 QA 观察项）导出：test-ledger 等模块层工具与 readTicket 同源共用一份 WI-ID 口径。 */
+export const WID_RE = /^WI-\d{4}-\d{3,}$/
 const STATUSES = ['intake', 'clarifying', 'planning', 'implementing', 'reviewing', 'testing', 'releasing', 'done', 'blocked', 'cancelled']
 const ASSIGNEES = ['dispatcher', 'pm', 'architect', 'ui-designer', 'dev', 'reviewer', 'qa', 'release', 'human']
 const SQUADS = ['solo', 'dev-review', 'standard', 'fullchain']

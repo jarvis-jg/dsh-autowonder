@@ -119,6 +119,13 @@
 禁止：不要修代码；不要在生产环境执行破坏性操作。若启动了服务进程，结束时必须停止并记录退出证据。
 ```
 
+**逐用例上报（强制步骤，WI-2026-0088/0089 起）**：results.json 只能经 `ticket_test` 工具写（单一写方，手改无效）——
+1. 执行前逐用例 `ticket_test {id, action:report, caseId:"TC-n", status:"running"}`；
+2. 执行后逐用例补终态：passed/failed 必附证据（`evidence:["evidence/test/…"]` 相对工单目录、文件须存在非空，或 `report` 摘要）与 `durationMs`；failed/skipped 必附 `error`（失败原因/跳过理由）；passed 附 error 会被忽略；
+3. 全部终态后 `ticket_test {id, action:"finalize"}` pass=true 才能写 PASS 结论（matrix 粘进 test-report.md 用例表）；
+4. 改了用例/代码不重跑 → `ticket_verify` 的 test_freshness/test_integrity 判红打回，定向重跑受影响用例后重新上报。
+（docs-only/无 evidence/test/cases.json 的票不适用本节——ticket_test report 会明确报 ERR_NO_CASES，直接沿用旧模板。）
+
 ## releasing → dh-aw-release
 
 ```

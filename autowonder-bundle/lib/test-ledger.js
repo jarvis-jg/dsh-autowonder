@@ -18,10 +18,11 @@
  * status/finalize 降级跳过（skipped:true），看板不崩。依赖注入：纯函数不碰 fs；ticketTest 默认
  * 绑定真实 fs（tmpdir + 真实 fs 完全可测，风格同 lib/test-gate.js）。
  */
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { atomicWrite, nowLocal, parseFrontmatter, withLock } from './ticket-store.js'
+import { WID_RE, atomicWrite, nowLocal, parseFrontmatter, withLock } from './ticket-store.js'
 import { casesOf, coveredByAc, normAc } from './test-gate.js'
 
 /** results.json 数据契约（报告 P0-2 §建议字段）：状态四态；终态 = 非 running。 */
@@ -47,8 +48,10 @@ export function normCaseId(s) {
  * 纯函数合并一次上报（报告 P0-2 action=report 语义）→ { ok:true, doc, entry, caseId, previousStatus? }
  * 或 { ok:false, code, message }。校验顺序：caseId → status 枚举 → 在册 → failed/skipped 必附理由 →
  * durationMs/evidence 形态。同用例覆盖：归一化 id 命中原位替换；非托管字段保留、托管字段重建。
+ * doc 级盖戳：version/ticket/branch/head_commit + cases_hash（WI-2026-0089：cases.json 原文 sha256，
+ * 每次上报刷新，供 ticket_verify 的 test_freshness 比对「cases.json 执行后是否被改动」）。
  */
-export function applyReport(existingDoc, report, { registry, ticket, branch, headCommit, now } = {}) {
+export function applyReport(existingDoc, report, { registry, ticket, branch, headCommit, casesHash, now } = {}) {
   const rawId = report?.caseId
   if (typeof rawId !== 'string' || !rawId.trim()) return { ok: false, code: 'ERR_BAD_CASE_ID', message: 'caseId 缺失或为空' }
   const status = report?.status
@@ -76,7 +79,10 @@ export function applyReport(existingDoc, report, { registry, ticket, branch, hea
   const prev = resultsOf(existingDoc).find((r) => normCaseId(r?.caseId) === caseId)
   const extras = prev ? Object.fromEntries(Object.entries(prev).filter(([k]) => !MANAGED_FIELDS.includes(k))) : {}
   const entry = { ...extras, caseId, status }
-  if (report.error !== undefined && report.error !== null) entry.error = clean(report.error).trim()
+  // 0088 R-1（契约语义，WI-2026-0089 落地）：passed 忽略 error——通过用例不携带失败理由入库/渲染。
+  // 0088 R-2（写读分离）：入库存原文（仅 trim）；markdown 转义/换行折叠收敛在 renderResultMatrix
+  // 渲染层单处——T4 归因按 error 原文聚类不再吃渲染转义的亏。
+  if (report.error !== undefined && report.error !== null && status !== 'passed') entry.error = String(report.error).trim()
   if (evidence !== undefined) entry.evidence = evidence
   if (report.report !== undefined && report.report !== null) entry.report = String(report.report)
   if (report.durationMs !== undefined) entry.durationMs = report.durationMs
@@ -88,6 +94,7 @@ export function applyReport(existingDoc, report, { registry, ticket, branch, hea
   if (ticket !== undefined) doc.ticket = ticket
   if (branch !== undefined && String(branch).trim()) doc.branch = String(branch).trim()
   if (headCommit !== undefined && String(headCommit).trim()) doc.head_commit = String(headCommit).trim()
+  if (casesHash !== undefined && String(casesHash).trim()) doc.cases_hash = String(casesHash)
   const list = resultsOf(existingDoc).slice()
   const i = list.findIndex((r) => normCaseId(r?.caseId) === caseId)
   if (i >= 0) list[i] = entry
@@ -156,7 +163,8 @@ export function renderResultMatrix(casesDoc, resultsDoc) {
   const rows = casesOf(casesDoc).map((c) => {
     const r = byNorm.get(normCaseId(c?.id))
     const status = r ? (STATUS_LABEL[r?.status] ?? String(r?.status ?? '未上报')) : '未上报'
-    const err = typeof r?.error === 'string' && r.error.trim() ? clean(r.error).slice(0, 80) : '—'
+    // 0088 R-1：passed 行不显示 error 列（新账本已不入库；旧账本残留兼容）。0088 R-2：转义只在此处。
+    const err = r && r.status !== 'passed' && typeof r?.error === 'string' && r.error.trim() ? clean(r.error).slice(0, 80) : '—'
     const ev = Array.isArray(r?.evidence) && r.evidence.length ? r.evidence.map(clean).join('、')
       : typeof r?.report === 'string' && r.report.trim() ? clean(r.report).slice(0, 60) : '—'
     return `| ${c?.id ?? '?'} | ${status} | ${err} | ${ev} |`
@@ -173,6 +181,9 @@ export async function ticketTest(ws, args, deps = {}) {
   const exists = deps.exists ?? ((p) => existsSync(p))
   const read = deps.readFile ?? ((p) => readFile(p, 'utf8'))
   const id = String(args?.id ?? '')
+  // WI-2026-0089（0088 QA 观察项）：模块层 WI-ID 格式校验与 ticket-store 同口径——脏 ID 在
+  // 拼路径前拒绝，错误口径与 readTicket 一致（ERR_BAD_TICKET_ID）。
+  if (!WID_RE.test(id)) throw new Error(`ERR_BAD_TICKET_ID: 工单 ID 不合法：${id}（应为 WI-YYYY-NNNN）`)
   const action = String(args?.action ?? '').trim().toLowerCase()
   if (!['report', 'status', 'finalize'].includes(action)) {
     throw new Error(`ERR_BAD_ACTION: action 不合法：${args?.action}（可用：report / status / finalize）`)
@@ -190,12 +201,16 @@ export async function ticketTest(ws, args, deps = {}) {
         throw new Error(`ERR_NO_CASES: 工单无 evidence/test/cases.json——用例总账只收在册用例（先用例后执行，0087 T1 契约）；docs-only/旧票不适用 ticket_test report`)
       }
       const fm = parseFrontmatter(await read(join(dir, 'TICKET.md')))?.fm ?? {}
-      const casesDoc = parseCases(await read(casesPath))
+      const casesRaw = await read(casesPath)
+      const casesDoc = parseCases(casesRaw)
+      // WI-2026-0089：cases_hash = cases.json 原文（未重排序列化）sha256，每次 report 刷新；
+      // verifier 的 test_freshness 以同口径 hash 比对，改用例未重跑即判红。
+      const casesHash = createHash('sha256').update(casesRaw).digest('hex')
       const registry = registryOf(casesDoc)
       const resultsDoc = await readResults()
       const branch = args.branch ?? fm.branch
       const headCommit = args.head_commit ?? fm.head_commit
-      const applied = applyReport(resultsDoc, args, { registry, ticket: id, branch, headCommit })
+      const applied = applyReport(resultsDoc, args, { registry, ticket: id, branch, headCommit, casesHash })
       if (!applied.ok) throw new Error(`${applied.code}: ${applied.message}`)
       await atomicWrite(resultsPath, `${JSON.stringify(applied.doc, null, 2)}\n`)
       const s = summarize(casesDoc, applied.doc)

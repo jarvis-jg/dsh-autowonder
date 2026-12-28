@@ -4,7 +4,7 @@
  */
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
+import { mkdtemp, rm, mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
@@ -183,9 +183,31 @@ test('verifier: head_match / artifact_gate / tag_points / residue against demo-a
     // tests_green requires HEAD to be on the branch under test, so it runs against `main` (where HEAD is).
     const v = await verify(ws, { id, checks: ['head_match', 'artifact_gate', 'residue'], main: mainSha, tag }, realVerifyDeps)
     const g = await verify(ws, { id, checks: ['tests_green'], main: mainSha, tag, branch_override: 'main' }, realVerifyDeps)
+    // 0089 DEF-1（返工 2，QA 探针实证）：residue 的 tmp 子项扫全局 os.tmpdir()——跨测试文件共享态，
+    // 与并发兄弟夹具（verify-test-gate RED 复放的 aw-red-* worktree tmp 目录）互踩 → 误判红。与
+    // windows-compat W4（0089 R-1）同类暴露点同一模式：复扫稳定性判据——6×500ms 逐拍交集，交集空
+    // （条目全消失或持续更迭）= 兄弟瞬时互踩 → 容忍；交集非空（每拍都在的稳定核）= 真残留 → 保持红。
+    // worktrees/进程段不参与容忍；产品 residue 语义未动，仍是硬检查（真残留仍红）。改动最小化，
+    // 不抽共享助手（两测分属不同文件，W4 注释有同款判据全文）。
+    const residue = v.results.find((x) => x.check === 'residue')
+    const segOf = (name, d) => (String(d).match(new RegExp(`${name}=([^；]*)`)) || [])[1] || ''
+    let residueTolerated = false
+    if (residue && residue.pass === false && segOf('worktrees', residue.detail) === '1'
+        && segOf('tmp', residue.detail) && segOf('tmp', residue.detail) !== '无') {
+      let stable = new Set(segOf('tmp', residue.detail).split(',').filter(Boolean))
+      for (let i = 0; i < 6 && stable.size; i++) {
+        await new Promise((res) => setTimeout(res, 500))
+        const now = (await readdir(tmpdir())).filter((x) => /^(aw-red-|wi-)/.test(x))
+        stable = new Set([...stable].filter((x) => now.includes(x)))
+      }
+      residueTolerated = !stable.size
+    }
     for (const r of g.results) assert.equal(r.pass, true, `${r.check}: ${r.detail}`)
-    for (const r of v.results) assert.equal(r.pass, true, `${r.check}: ${r.detail}`)
-    assert.equal(v.pass, true)
+    for (const r of v.results) {
+      assert.ok(r.pass === true || (r === residue && residueTolerated),
+        `${r.check}: ${r.detail}${r === residue && residueTolerated ? '（0089 DEF-1 兄弟互踩容忍）' : ''}`)
+    }
+    assert.equal(v.pass || residueTolerated, true)
     const tp = await verify(ws, { id, checks: ['tag_points'], tag, main: mainSha }, realVerifyDeps)
     assert.equal(tp.results[0].pass, true, tp.results[0].detail)
     // bad tag → fail

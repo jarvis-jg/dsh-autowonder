@@ -47,7 +47,8 @@ async function setFm(ws, id, patch) {
 test('pickChecks WITHOUT a project: every step output byte-identical to pre-WI-0014 (regression snapshot)', () => {
   const CODE = ['head_match', 'red_replay', 'tests_green', 'residue']
   const ALL = ['head_match', 'red_replay', 'tests_green', 'artifact_gate', 'residue']
-  for (const s of ['design+plan', 'implement', 'reviewing', 'testing', 'planning', 'implementing']) {
+  // WI-2026-0089：testing 步不再是纯 CODE——并入 test_* 五检查（行为变更见 verify-test-gate.test.js）。
+  for (const s of ['design+plan', 'implement', 'reviewing', 'planning', 'implementing']) {
     assert.deepEqual(pickChecks(s, {}).checks, CODE, s)
     assert.match(pickChecks(s, {}).reason, /代码级检查/)
   }

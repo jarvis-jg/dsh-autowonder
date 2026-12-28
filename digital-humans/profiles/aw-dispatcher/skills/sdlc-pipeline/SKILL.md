@@ -49,6 +49,7 @@ squad 序列以 `ticket_init` 返回的 `squad.steps` 为准（自定义见 `squ
 **AC 真实性**：恒真 AC（没实现也通过）→ design/plan 要求补“修复前必失败”用例；数字断言先基线核对。
 
 0. **先调 `ticket_verify`**：默认不传 checks（按 step 自动选组；代码步 head/red/tests/residue、发布步 gate/residue；`tag` 默认不传，ADR-0003 按需传）。任一 `pass:false` → 打回并贴 `detail` 进任务包。
+   - **testing 步自动含测试级门禁**（WI-2026-0089）：`ticket_verify` 在 testing 步自动并入 `test_cases / test_results / test_pass / test_freshness / test_integrity` 五检查（确定性校验 QA 的 cases.json/results.json 证据：全终态、failed/skipped 有理由、passed 有证据、AC 全有通过用例、改码/改用例未重跑判新鲜度红、业务码改动未标 RED 判 integrity 红）——**不需要也不得**在 checks 里手写这些名字来「补做」；docs-only/无 evidence/test/ 的票整组自动跳过不误报。任一 test_* fail → 打回 QA 并贴 detail（QA 用 `ticket_test report` 补齐对应用例后重验）。
 1. 约定 evidence 文件存在非空，覆盖任务包示例验收标准。
 2. 结论与内容不矛盾（PASS 但列未修复阻塞 → 视为 REJECT）。
 3. 篇幅：S 规模单份 >8KB、M >15KB → 打回精简。
