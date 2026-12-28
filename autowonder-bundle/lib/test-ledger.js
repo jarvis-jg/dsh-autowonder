@@ -35,12 +35,18 @@ export const RESULTS_VERSION = 1
  * WI-2026-0091（0088 契约升级，非 breaking）：归因三字段 classification/fault/reason 由
  * 0088「非托管保留」转为托管——该名字在 0088 从未被工具写入，实际无存量数据受影响。
  */
-export const MANAGED_FIELDS = ['caseId', 'status', 'error', 'evidence', 'report', 'durationMs', 'commit', 'updatedAt', 'classification', 'fault', 'reason']
+export const MANAGED_FIELDS = ['caseId', 'status', 'error', 'evidence', 'report', 'durationMs', 'commit', 'updatedAt', 'classification', 'fault', 'reason', 'case_hash', 'head_commit']
 
 const resultsOf = (doc) => (doc && typeof doc === 'object' && Array.isArray(doc.results) ? doc.results : [])
 const EMPTY_STATS = { total: 0, running: 0, passed: 0, failed: 0, skipped: 0 }
 const STATUS_LABEL = { running: '执行中', passed: '通过', failed: '失败', skipped: '跳过' }
 const clean = (s) => String(s).replace(/\|/g, '\\|').replace(/\n+/g, ' ')
+
+/** WI-2026-0093 (AW-T6) — 稳定序列化（键排序递归）：case_hash 的输入，键序重排不换指纹不误报。 */
+const stableJson = (v) => Array.isArray(v) ? `[${v.map(stableJson).join(',')}]`
+  : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(',')}}` : String(JSON.stringify(v))
+/** 用例级指纹 = sha256(stableJson(用例对象))；用例对象语义改动即变（AC1 stale 判据）。 */
+export const caseHashOf = (caseObj) => createHash('sha256').update(stableJson(caseObj)).digest('hex')
 
 /** caseId 归一化：仅 TC 系（TC-1 / tc1 / TC 1 / TC_1 → TC-1）；其他写法原样 trim（精确匹配在册清单）。 */
 export function normCaseId(s) {
@@ -51,12 +57,14 @@ export function normCaseId(s) {
 
 /**
  * 纯函数合并一次上报（报告 P0-2 action=report 语义）→ { ok:true, doc, entry, caseId, previousStatus? }
- * 或 { ok:false, code, message }。校验顺序：caseId → status 枚举 → 在册 → failed/skipped 必附理由 →
+ * 或 { ok:false, code, message }。WI-2026-0093 (AW-T6) 起条目级另盖 case_hash（该用例对象
+ * sha256——0089 cases_hash 是总账级，本票细化到单用例）与 head_commit（本次上报所在提交，
+ * 回归表分轮数据源）。校验顺序：caseId → status 枚举 → 在册 → failed/skipped 必附理由 →
  * durationMs/evidence 形态。同用例覆盖：归一化 id 命中原位替换；非托管字段保留、托管字段重建。
  * doc 级盖戳：version/ticket/branch/head_commit + cases_hash（WI-2026-0089：cases.json 原文 sha256，
  * 每次上报刷新，供 ticket_verify 的 test_freshness 比对「cases.json 执行后是否被改动」）。
  */
-export function applyReport(existingDoc, report, { registry, ticket, branch, headCommit, casesHash, now } = {}) {
+export function applyReport(existingDoc, report, { registry, ticket, branch, headCommit, caseHash, casesHash, now } = {}) {
   const rawId = report?.caseId
   if (typeof rawId !== 'string' || !rawId.trim()) return { ok: false, code: 'ERR_BAD_CASE_ID', message: 'caseId 缺失或为空' }
   const status = report?.status
@@ -106,6 +114,8 @@ export function applyReport(existingDoc, report, { registry, ticket, branch, hea
   if (report.durationMs !== undefined) entry.durationMs = report.durationMs
   if (report.commit !== undefined && report.commit !== null && String(report.commit).trim()) entry.commit = String(report.commit).trim()
   entry.updatedAt = now ?? nowLocal()
+  if (caseHash !== undefined && String(caseHash).trim()) entry.case_hash = String(caseHash)
+  if (headCommit !== undefined && String(headCommit).trim()) entry.head_commit = String(headCommit)
   // T4 归因入库（契约 §1 矩阵）：failed 未显式给 → classifyFailure 建议值（机器建议）；
   // 显式给 → 人工覆盖，reason 记录人工轨迹与机器原建议（审计可回溯）；skipped 仅显式给才入
   // （env→skipped 分流载体）。reason/fault 与 classification 同为托管字段，覆盖重建不残留。
@@ -158,6 +168,53 @@ export function summarize(casesDoc, resultsDoc) {
   }
   for (const [n, orig] of registry) if (!seen.has(n)) missing.push(orig)
   return { stats, missing, orphans }
+}
+
+/**
+ * WI-2026-0093 (报告 AW-T6) — 定向复测清单（action=stale 数据源）：failed 终态（qa 判断修复后
+ * 重跑）+ case_hash 过期（用例对象改动后旧结果不可信）。旧账无 case_hash 不判过期（兼容不误报）；
+ * 清单外残留归 finalize orphans 管，不进清单。清单只圈重跑范围，tests_green 全量门禁不动。
+ */
+export function staleRerunList(casesDoc, resultsDoc) {
+  const hashOf = new Map(casesOf(casesDoc).map((c) => [normCaseId(c?.id), caseHashOf(c)]))
+  const rerun = []
+  for (const r of resultsOf(resultsDoc)) {
+    const n = normCaseId(r?.caseId)
+    if (!hashOf.has(n)) continue
+    const expired = typeof r?.case_hash === 'string' && !!r.case_hash && r.case_hash !== hashOf.get(n)
+    if (r?.status === 'failed') rerun.push({ caseId: r.caseId, status: r.status, reason: expired ? 'failed 待复测（修复后重跑）+ case_hash 过期（用例定义已改动）' : 'failed 待复测（修复后重跑）' })
+    else if (expired) rerun.push({ caseId: r.caseId, status: r.status, reason: 'case_hash 过期（用例定义已改动，旧结果不可信）' })
+  }
+  return rerun
+}
+
+/**
+ * WI-2026-0093 (报告 AW-T6) — 回归记录表（finalize 回执 regression）：按条目级 head_commit 分轮
+ * （缺省回退 doc 级；两者皆无记 —）。轮次 R1..Rn：历史轮按组内最早 updatedAt 升序，当前轮
+ * （= doc.head_commit，账本最新提交）恒排末位——同毫秒平局不打乱时间语义。四列
+ * 轮次/head_commit/重跑用例/结果——qa test-report 回归记录节照抄工具输出。
+ */
+export function renderRegressionTable(resultsDoc) {
+  const rows = resultsOf(resultsDoc)
+  if (!rows.length) return ''
+  const docHead = typeof resultsDoc?.head_commit === 'string' && resultsDoc.head_commit ? resultsDoc.head_commit : '—'
+  const rounds = new Map()
+  for (const r of rows) {
+    const head = typeof r?.head_commit === 'string' && r.head_commit ? r.head_commit : docHead
+    if (!rounds.has(head)) rounds.set(head, [])
+    rounds.get(head).push(r)
+  }
+  const firstAt = (list) => String(list.reduce((m, r) => (String(r?.updatedAt ?? '') < m ? String(r.updatedAt) : m), String(list[0]?.updatedAt ?? '')))
+  const curHead = typeof resultsDoc?.head_commit === 'string' && resultsDoc.head_commit ? resultsDoc.head_commit : null
+  const ordered = [...rounds.entries()].sort((a, b) => (a[0] === curHead ? 1 : b[0] === curHead ? -1 : firstAt(a[1]).localeCompare(firstAt(b[1]))))
+  const lines = ordered.map(([head, list], i) => {
+    const counts = { passed: 0, failed: 0, skipped: 0, running: 0 }
+    for (const r of list) if (RESULT_STATUSES.includes(r?.status)) counts[r.status]++
+    const cases = list.map((r) => `${r?.caseId ?? '?'}（${STATUS_LABEL[r?.status] ?? String(r?.status ?? '未上报')}）`).join('、')
+    const result = [counts.passed && `${counts.passed} 通过`, counts.failed && `${counts.failed} 失败`, counts.skipped && `${counts.skipped} 跳过`, counts.running && `${counts.running} 执行中`].filter(Boolean).join(' / ') || '无终态'
+    return `| R${i + 1} | ${clean(head)} | ${cases} | ${result} |`
+  })
+  return ['| 轮次 | head_commit | 重跑用例 | 结果 |', '|---|---|---|---|', ...lines].join('\n')
 }
 
 /**
@@ -222,8 +279,8 @@ export async function ticketTest(ws, args, deps = {}) {
   // 拼路径前拒绝，错误口径与 readTicket 一致（ERR_BAD_TICKET_ID）。
   if (!WID_RE.test(id)) throw new Error(`ERR_BAD_TICKET_ID: 工单 ID 不合法：${id}（应为 WI-YYYY-NNNN）`)
   const action = String(args?.action ?? '').trim().toLowerCase()
-  if (!['report', 'status', 'finalize'].includes(action)) {
-    throw new Error(`ERR_BAD_ACTION: action 不合法：${args?.action}（可用：report / status / finalize）`)
+  if (!['report', 'status', 'finalize', 'stale'].includes(action)) {
+    throw new Error(`ERR_BAD_ACTION: action 不合法：${args?.action}（可用：report / status / finalize / stale）`)
   }
   const dir = join(ws, 'tickets', id)
   const evTest = join(dir, 'evidence', 'test')
@@ -244,16 +301,19 @@ export async function ticketTest(ws, args, deps = {}) {
       // verifier 的 test_freshness 以同口径 hash 比对，改用例未重跑即判红。
       const casesHash = createHash('sha256').update(casesRaw).digest('hex')
       const registry = registryOf(casesDoc)
+      const nId = normCaseId(String(args?.caseId ?? '').trim())
+      const caseObj = casesOf(casesDoc).find((c) => normCaseId(c?.id) === nId)
       const resultsDoc = await readResults()
       const branch = args.branch ?? fm.branch
       const headCommit = args.head_commit ?? fm.head_commit
-      const applied = applyReport(resultsDoc, args, { registry, ticket: id, branch, headCommit, casesHash })
+      const applied = applyReport(resultsDoc, args, { registry, ticket: id, branch, headCommit, caseHash: caseObj ? caseHashOf(caseObj) : undefined, casesHash })
       if (!applied.ok) throw new Error(`${applied.code}: ${applied.message}`)
       await atomicWrite(resultsPath, `${JSON.stringify(applied.doc, null, 2)}\n`)
       const s = summarize(casesDoc, applied.doc)
       return {
         id, action, caseId: applied.caseId, status: applied.entry.status, updatedAt: applied.entry.updatedAt,
         ...(applied.classificationSource ? { classification: applied.entry.classification, classificationSource: applied.classificationSource } : {}),
+        ...(applied.entry.case_hash ? { caseHash: applied.entry.case_hash } : {}),
         resultsJson: 'evidence/test/results.json', stats: s.stats, remaining: s.missing.length + s.stats.running,
         ...(applied.previousStatus !== undefined ? { previousStatus: applied.previousStatus } : {}),
       }
@@ -266,6 +326,7 @@ export async function ticketTest(ws, args, deps = {}) {
   const hasResults = exists(resultsPath)
   if (!hasCases && !hasResults) {
     // AC4：无 evidence/test/ → 降级跳过（docs-only/旧票兼容），不崩、不写任何文件
+    if (action === 'stale') return { id, action, skipped: true, rerun: [], stats: { ...EMPTY_STATS }, hint: '工单无 evidence/test/（docs-only/旧票兼容）——降级跳过' }
     if (action === 'status') {
       return { id, action, skipped: true, stats: { ...EMPTY_STATS }, cases: [], missing: [], orphans: [], hint: '工单无 evidence/test/（docs-only/旧票兼容）——降级跳过' }
     }
@@ -273,6 +334,18 @@ export async function ticketTest(ws, args, deps = {}) {
   }
   const casesDoc = hasCases ? parseCases(await read(casesPath)) : null
   const resultsDoc = hasResults ? await readResults() : null
+
+  // WI-2026-0093 (AW-T6) action=stale：定向复测清单（failed 待复测 + case_hash 过期）——只读
+  if (action === 'stale') {
+    if (!hasCases || !hasResults) {
+      return { id, action, skipped: true, rerun: [], stats: { ...EMPTY_STATS }, hint: '工单无 evidence/test/（docs-only/旧票兼容）——降级跳过' }
+    }
+    const s = summarize(casesDoc, resultsDoc)
+    return {
+      id, action, rerun: staleRerunList(casesDoc, resultsDoc), stats: s.stats,
+      hint: '定向复测清单：failed 已修好 + case_hash 过期用例照清单重跑并逐条重新上报；全部修复完/发布前仍做全量终验——tests_green 门禁不放松',
+    }
+  }
 
   if (action === 'status') {
     const s = summarize(casesDoc, resultsDoc)
@@ -301,6 +374,7 @@ export async function ticketTest(ws, args, deps = {}) {
   const out = {
     id, action, pass: chk.pass, stats: s.stats, missing: chk.missing, nonFinal: chk.nonFinal, orphans: chk.orphans,
     matrix: renderResultMatrix(casesDoc, resultsDoc),
+    regression: renderRegressionTable(resultsDoc),
     ...(hasCases ? { casesJson: 'evidence/test/cases.json' } : {}),
     ...(hasResults ? { resultsJson: 'evidence/test/results.json' } : {}),
     ...(chk.uncoveredAcs.length ? { uncoveredAcs: chk.uncoveredAcs } : {}),
