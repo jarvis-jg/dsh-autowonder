@@ -126,6 +126,17 @@
 4. 改了用例/代码不重跑 → `ticket_verify` 的 test_freshness/test_integrity 判红打回，定向重跑受影响用例后重新上报。
 （docs-only/无 evidence/test/cases.json 的票不适用本节——ticket_test report 会明确报 ERR_NO_CASES，直接沿用旧模板。）
 
+## 失败分流路由（WI-2026-0091，报告 P0-4 最小版）
+
+testing 步任一用例 `failed`：先看 `ticket_test report` 回执 / `results.json` 的 `classification`（script|code|env|indeterminate）再分流——该值由 `lib/test-classify.js` 按错误文本机判建议（classificationSource=suggested），qa 显式传参即人工覆盖（manual）。四条路由：
+
+- **code**（产品缺陷）：登记 `DEF-n`（默认 major），transition 回 implement 返工——现有评审打回路径，REJECT/FAIL 轮次沿用。
+- **script**（测试脚本自身问题）：**不登记产品 DEF**；QA 同棒修脚本后该用例重跑重报，`test_round` 每用例 ≤2、整票 ≤3 上限沿用——超限 blocked 交人，不无限重试。
+- **env**（环境问题）：**不登记 DEF**；该用例 `skipped`+理由且显式 `classification=env`，工单 `blocked`（assignee=human），环境修复后只重跑 skipped 用例，不计测试失败。
+- **indeterminate**（无法机判，如期望值不符——数据可能是脏的）：**不自动派工**；工单 `blocked` 交人（写 blocked_reason），或按调度员决策记遗留风险——**不得判 PASS**。
+
+对应工具面：`ticket_test` report 的 classification/fault 参数与入库字段见该工单 `evidence/api-contract.md`；qa 侧上报纪律见 aw-qa 技能「失败归因上报」小节（两处与本节语义一致）。
+
 ## releasing → dh-aw-release
 
 ```

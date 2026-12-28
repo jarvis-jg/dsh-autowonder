@@ -66,7 +66,7 @@ test('patch declares exactly the five D1 rows in order, all default-on (no disab
 
 test('every row name resolves through package.json exports to an existing entry file', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '3.9.0', '新功能按 minor 升级（WI-2026-0089 ticket_verify 测试级确定性门禁 test_* 五检查+多行 RED 解析+R-1/R-2 写读分离；上一锚 3.8.0 = 0088 ticket_test 用例级结果总账）')
+  assert.equal(pkg.version, '3.10.0', '新功能按 minor 升级（WI-2026-0091 失败归因分流：ticket_test classification/fault 归因字段+lib/test-classify.js 预分类+分流路由；上一锚 3.9.0 = 0089 ticket_verify 测试级确定性门禁）')
   for (const [, name] of PATCH_ROWS.slice(1)) {
     const sub = '.' + name.slice('@local/dsh-autowonder'.length) // './projects'
     const entry = pkg.exports[sub]

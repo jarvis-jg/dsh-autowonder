@@ -49,9 +49,11 @@ node autowonder-bundle/lib/test-gate.js <workspace根目录> <ticketId> --matrix
 **逐用例上报（强制步骤，WI-2026-0088）**：每条用例**执行前**上报 `running`，**执行后**按实际结果上报 `passed / failed / skipped`——`failed/skipped` 必须附 `error` 理由，有证据附 `evidence` 路径（相对工单目录），耗时附 `durationMs`。results.json 是唯一结果通道：不上报的用例 finalize 判 missing，绕过工具的手改会被拒读。全部用例终态后跑 `finalize`：**pass=true 才允许写测试结论**；返回的 `matrix`（含状态列结果表）粘进 test-report.md「用例矩阵」节。
 
 ```text
-ticket_test(workspace=<工作区根>, id=<工单ID>, action=report, caseId=TC-1, status=failed, error="期望 A 实际 B", evidence=["evidence/test/shots/TC-1.png"], durationMs=120)
+ticket_test(workspace=<工作区根>, id=<工单ID>, action=report, caseId=TC-1, status=failed, error="期望 A 实际 B", classification=code, fault="AC-2 计算分支漏判", evidence=["evidence/test/shots/TC-1.png"], durationMs=120)
 ticket_test(workspace=<工作区根>, id=<工单ID>, action=finalize)   # 全终态校验 + 渲染结果表 + 报告覆盖核对
 ```
+
+**失败归因上报（WI-2026-0091 起）**：failed 上报须带归因——`classification`（script|code|env|indeterminate）与 `fault?`（归责说明）。failed 未显式给 classification 时工具按 error 自动建议入库（回执 classificationSource=suggested），显式给即人工覆盖（manual）——机器建议+人工确认双层；期望值不符默认建议 indeterminate（数据可能是脏的，宁交人不误派）。分流与调度员路由一致：code→登 DEF 回 implement；script→**不建 DEF**、调度员回 testing 重派，QA 修脚本后该用例重跑重报（每用例 ≤2）；env→skipped+理由且显式 `classification=env`；indeterminate→不判类，交调度员 blocked。test-report.md 缺陷表增「归因」列（classification/fault）。
 
 **篇幅纪律**：test-report.md 在 S 规模 ≤ 5 KB、M 规模 ≤ 10 KB。只写用例矩阵、命令与输出**摘要**（每条 ≤ 2 行，不贴完整命令行与完整 JSON）、缺陷、结论；不复述 PRD、不贴完整 curl 输出、不解释测试理论。
 
@@ -87,9 +89,9 @@ ticket_test(workspace=<工作区根>, id=<工单ID>, action=finalize)   # 全终
 （若启动了服务：每个 PID / 端口；退出证据用 `kill -0 <PID>` 非零 + `lsof -nP -iTCP:<port> -sTCP:LISTEN` 为空 + `pgrep -fl` 无结果；worktree 已 remove + prune）
 
 ## 缺陷
-| 编号 | 关联 AC / 用例 | 严重度 | 复现步骤 | 期望 | 实际 | 证据 |
-|---|---|---|---|---|---|---|
-| DEF-1 | AC-2 / TC-3 | major | … | … | … | … |
+| 编号 | 关联 AC / 用例 | 严重度 | 复现步骤 | 期望 | 实际 | 归因 | 证据 |
+|---|---|---|---|---|---|---|---|
+| DEF-1 | AC-2 / TC-3 | major | … | … | … | code | … |
 
 ## 交接项核销
 | 编号 | 来源 | 结果 |
