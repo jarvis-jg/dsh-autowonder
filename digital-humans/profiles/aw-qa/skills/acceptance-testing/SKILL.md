@@ -58,10 +58,10 @@ ticket_test(workspace=<工作区根>, id=<工单ID>, action=finalize)   # 全终
 **修复护栏（WI-2026-0092 起，script 类修脚本必走）**：修脚本前先把修复前状态存快照 `evidence/test/.snapshots/<caseId>.before/`——脚本文件按相对 `fix-note.json` 里 `root` 的路径存放 + fix-note.json 登记 `{caseId, root, files, removedAssertions, note}`（**确需删断言先写 removedAssertions 再修**）+ 失败日志 `fail-log.txt`；**每轮只存一次，第二轮不覆盖**。修完必须先过护栏再重跑：
 
 ```bash
-node autowonder-bundle/lib/test-diff-guard.js --ticket <工单目录> --case <caseId>   # exit 0 过 / 1 拦截 / 2 快照缺失
+node autowonder-bundle/lib/test-diff-guard.js --ticket <工单目录> --case <caseId>   # exit 0 过 / 1 拦截 / 2 用法或快照缺失（不写报告文件）
 ```
 
-五类机械拦截：①新增字面量含失败输出 Received/actual 的值（抄实际值）②删断言数与登记不符 ③强断言换弱（toBe/toEqual/toHaveText/toHaveCount/strictEqual/deepStrictEqual 为强）④新增 .skip/.only/空 `.catch(()=>{})` ⑤改期望字面量/删 test()/改测试标题。exit 1 = 本轮修复作废：恢复快照重修（计入每用例 ≤2 轮），**不过不交**；ticket_verify 的 test_integrity 会对快照自动复检，作弊必现形。
+五类机械拦截：①新增字面量含失败输出 Received/actual 的值（抄实际值，字符串与数字）②删断言数与登记不符 ③强断言换弱（toBe/toEqual/toStrictEqual/toHaveText/toHaveCount/strictEqual/deepStrictEqual 为强）④新增 .skip/.only/空 `.catch(()=>{})`（含单参 `.catch(e => {})`）⑤改期望字面量（字符串+数字）/删 test()/改测试标题。exit 1 = 本轮修复作废：恢复快照重修（计入每用例 ≤2 轮），**不过不交**；ticket_verify 的 test_integrity 会对快照自动复检，作弊必现形。
 
 **篇幅纪律**：test-report.md 在 S 规模 ≤ 5 KB、M 规模 ≤ 10 KB。只写用例矩阵、命令与输出**摘要**（每条 ≤ 2 行，不贴完整命令行与完整 JSON）、缺陷、结论；不复述 PRD、不贴完整 curl 输出、不解释测试理论。
 

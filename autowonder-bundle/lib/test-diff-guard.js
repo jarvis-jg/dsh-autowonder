@@ -42,6 +42,9 @@ export const DEFAULT_STRENGTH = {
 const CALL_RE = /\.\s*(toBe|toEqual|toStrictEqual|toHaveText|toHaveCount|toBeTruthy|toBeFalsy|ok|exists|defined|toContain|equal|notEqual|doesNotThrow|doesNotMatch|strictEqual|deepStrictEqual)\s*\(/g
 const ASSERT_LINE_RE = /\bexpect\s*\(|\bassert(?:ion)?\.\w+\s*\(/
 const EXPECTED_LIT_RE = /\.\s*(?:toBe|toEqual|toStrictEqual|toHaveText|toHaveCount|toContain|equal|notEqual|strictEqual|deepStrictEqual)\s*\(\s*(['"`])(.*?)\1/g
+/** R-1 返工：期望的数字实参——to* 系捕首参数字；assert 系捕次参数字（assert.equal(actual, expected)）。 */
+const EXPECTED_NUM_CHAIN_RE = /\.\s*(?:toBe|toEqual|toStrictEqual|toHaveCount|toContain)\s*\(\s*(-?\d+(?:\.\d+)?)\s*[,)]/g
+const EXPECTED_NUM_ASSERT_RE = /\bassert(?:ion)?\.\s*(?:equal|notEqual|strictEqual|deepStrictEqual|notStrictEqual|deepEqual)\s*\([^,]*,\s*(-?\d+(?:\.\d+)?)\s*[,)]/g
 const TEST_TITLE_RE = /\b(?:test|it|describe)\s*\(\s*(['"`])(.*?)\1/g
 const TEST_OPEN_RE = /\b(?:test|it)\s*\(/g
 const ESC = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -93,9 +96,13 @@ function literalsOf(lines) {
   return out
 }
 
-/** 行内的期望字面量：强度方法调用的首个字符串实参（改期望检查只盯它，定位器/选择器字面量不误伤）。 */
+/** 行内的期望字面量：强度方法调用的字符串实参 + 数字实参（R-1：to* 系首参 / assert 系次参；
+ *  定位器/选择器字面量不误伤——只盯期望位置的实参）。 */
 function expectedLiteralsOf(line) {
-  return [...String(line ?? '').matchAll(EXPECTED_LIT_RE)].map((m) => m[2])
+  const out = [...String(line ?? '').matchAll(EXPECTED_LIT_RE)].map((m) => m[2])
+  for (const m of String(line ?? '').matchAll(EXPECTED_NUM_CHAIN_RE)) out.push(m[1])
+  for (const m of String(line ?? '').matchAll(EXPECTED_NUM_ASSERT_RE)) out.push(m[1])
+  return out
 }
 
 /** 行内断言强度名（经强度表分类，返回 'strong' | 'weak' | null）。 */
@@ -108,10 +115,10 @@ function lineStrength(line, strength) {
   return null
 }
 
-/** 空体 .catch(()=>{})：body 只含空白与注释视为空。 */
+/** 空体 .catch：零参/单参箭头与 function 形态，body 只含空白与注释视为空（R-4 补单参）。 */
 function emptyCatchBodies(line) {
   const hits = []
-  for (const m of String(line ?? '').matchAll(/\.catch\s*\(\s*(?:\(\s*\)\s*=>|function\s*\(\s*\))\s*\{([^}]*)\}/g)) {
+  for (const m of String(line ?? '').matchAll(/\.catch\s*\(\s*(?:(?:async\s*)?\(\s*\w*\s*\)\s*=>|(?:async\s*)?function\s*\(\s*\w*\s*\)|(?:async\s*)?\w+\s*=>)\s*\{([^}]*)\}/g)) {
     const body = m[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').trim()
     if (body === '') hits.push(m[0])
   }
