@@ -13,6 +13,7 @@ import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 
 import {
   RESULT_STATUSES, normCaseId, applyReport, summarize, checkCaseIdCovered, renderResultMatrix, ticketTest,
@@ -103,6 +104,28 @@ test('applyReport: 同用例覆盖只留一条；非托管字段保留、过期�
   assert.equal(list[0].error, undefined, '上次 failed 的 error 不残留到 passed')
 })
 
+/* ── 0088 顺延 R-1 / R-2（WI-2026-0089 随票修）：写读分离与 passed 忽略 error ── */
+
+test('applyReport (0088 R-1): status=passed 附带 error → 忽略不入库（契约语义「passed 忽略 error」）', () => {
+  const r = applyReport(null, { caseId: 'TC-1', status: 'passed', error: '不该出现的理由' }, { registry: new Map([['TC-1', 'TC-1']]) })
+  assert.equal(r.ok, true)
+  assert.equal(r.entry.error, undefined, 'passed 的 error 忽略，不入账本')
+})
+
+test('applyReport (0088 R-2): error 入库存原文（仅 trim）——| 不转义、换行不折叠', () => {
+  const r = applyReport(null, { caseId: 'TC-1', status: 'failed', error: '  期望 A | 实际\nB  ' }, { registry: new Map([['TC-1', 'TC-1']]) })
+  assert.equal(r.ok, true)
+  assert.equal(r.entry.error, '期望 A | 实际\nB', '入库存原文（仅去首尾空白）：T4 归因按 error 原文聚类不吃渲染转义的亏')
+})
+
+test('renderResultMatrix (0088 R-2/R-1): 转义收敛在渲染层——| 转义换行折空格；passed 行不显示 error', () => {
+  const doc = casesDoc(['TC-1'])
+  const failed = renderResultMatrix(doc, { version: 1, results: [{ caseId: 'TC-1', status: 'failed', error: '期望 A | 实际\nB' }] })
+  assert.ok(failed.includes('期望 A \\| 实际 B'), `渲染层转义：${failed.split('\n')[2]}`)
+  const passed = renderResultMatrix(doc, { version: 1, results: [{ caseId: 'TC-1', status: 'passed', error: '旧账残留理由' }] })
+  assert.ok(!passed.includes('旧账残留理由'), `passed 行 error 列不显示（旧账兼容，0088 R-1）：${passed.split('\n')[2]}`)
+})
+
 /* ── summarize / checkCaseIdCovered / renderResultMatrix（纯函数）── */
 
 test('summarize: 统计只数在册条目，missing/orphans 分列（AC3 数据源）', () => {
@@ -180,6 +203,26 @@ test('ticketTest report: args.branch / args.head_commit 覆盖 frontmatter 缺�
     const file = await readResults(testDir)
     assert.equal(file.branch, 'aw/other')
     assert.equal(file.head_commit, 'bbbb2222')
+  } finally { await cleanup() }
+})
+
+test('ticketTest report (0089): doc 级 cases_hash 盖戳 = cases.json 原文 sha256（test_freshness 数据源）', async () => {
+  const { ws, testDir, cleanup } = await world()
+  try {
+    await report(ws, { caseId: 'TC-1', status: 'passed' })
+    const file = await readResults(testDir)
+    const expected = createHash('sha256').update(await readFile(join(testDir, 'cases.json'), 'utf8')).digest('hex')
+    assert.equal(file.cases_hash, expected, 'cases_hash 按原文（未重排序列化）计算，verifier 侧同口径比对')
+  } finally { await cleanup() }
+})
+
+test('ticketTest (0089 观察项): WI-ID 格式非法 → ERR_BAD_TICKET_ID，与 ticket-store 同口径', async () => {
+  const { ws, cleanup } = await world()
+  try {
+    await assert.rejects(
+      ticketTest(ws, { id: 'not-a-wid', action: 'status' }),
+      (e) => e.message.startsWith('ERR_BAD_TICKET_ID') && e.message.includes('not-a-wid'),
+    )
   } finally { await cleanup() }
 })
 
