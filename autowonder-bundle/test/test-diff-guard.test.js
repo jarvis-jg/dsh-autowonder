@@ -1,0 +1,341 @@
+/**
+ * WI-2026-0092 (报告 P0-4 后续 AW-T5，§1.4D check-fix-diff 五类机制) — 测试修复防作弊护栏。
+ *
+ * AC1 五类作弊各被拦：抄实际值（copied_actual）/ 删断言未登记（assertion_removed_unregistered）/
+ * 强转弱（weakened_assertion）/ 加 skip/only/空 catch（bypass_added）/ 改期望字面量·删 test()·
+ * 改测试标题匹配范围（expectation_tampered / test_removed / match_scope_changed）。
+ * AC2 合法修复（改选择器/等待）放行。AC3 快照缺失明确错误（ERR_NO_SNAPSHOT，CLI exit 2 不写报告）。
+ * AC4 非 JS diff → warningOnly 不阻塞。强度表可配置（默认表见 evidence/api-contract.md C-1）。
+ * 接线：ticket_verify test_integrity 存在快照时顺带跑 guard（有作弊 → fail，无快照行为不变）。
+ * 契约权威：tickets/WI-2026-0092/evidence/api-contract.md。
+ * Run: node --test test/test-diff-guard.test.js   (from autowonder-bundle/)
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
+
+import { makeRepo } from '../test-support/git-fixture.js'
+import { verify } from '../lib/verifier.js'
+import { realVerifyDeps } from '../test-support/verify-deps.js'
+import { initTicket, loadSquads, parseFrontmatter, serializeFrontmatter, FM_ORDER } from '../lib/ticket-store.js'
+import { checkFixDiff, guardFix, DEFAULT_STRENGTH } from '../lib/test-diff-guard.js'
+
+const G = (args, cwd) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' })
+const byCheck = (out, name) => out.results.find((r) => r.check === name)
+
+const BEFORE = [
+  "import { test, expect } from '@playwright/test'",
+  "test('login works', async ({ page }) => {",
+  "  await page.goto('/login')",
+  "  await page.fill('#user', 'alice')",
+  '  await page.waitForTimeout(1000)',
+  "  await expect(page.locator('.badge')).toHaveText('Signed in')",
+  "  await expect(page.locator('.items')).toHaveCount(3)",
+  "  await expect(page.locator('.title')).toBe('Dashboard')",
+  '})',
+  '',
+].join('\n')
+
+const LINES = BEFORE.split('\n')
+
+/** 组一个修复后的脚本：lineEdits = { 行号(0 基): 新内容|null(删行) }，extraLines 追加到末尾前。 */
+function scriptAfter(edits = {}, extraLines = []) {
+  const rows = LINES.map((l, i) => (i in edits ? edits[i] : l)).filter((l) => l !== null)
+  return [...rows, ...extraLines, ''].join('\n')
+}
+
+const FIX_NOTE = (root, removedAssertions = 0) => JSON.stringify({
+  caseId: 'TC-3', registeredAt: '2026-12-28T12:00:00.000Z', root,
+  files: ['e2e/login.spec.js'], removedAssertions, note: '修复登录用例',
+}, null, 2)
+
+const FAIL_LOG = [
+  '1) TC-3 login works',
+  "   Expected: 'Signed in'",
+  "   Received: 'Session expired'",
+].join('\n')
+
+/** 造一份快照工单：返回 {ticketDir, scriptRoot, snapDir}。current 传修复后的脚本内容。 */
+async function makeSnap({ current = null, removedAssertions = 0, failLog = FAIL_LOG, extraFiles = {}, fixNote = true } = {}) {
+  const ticketDir = await mkdtemp(join(tmpdir(), 'aw-guard-'))
+  const scriptRoot = await mkdtemp(join(tmpdir(), 'aw-guard-proj-'))
+  const snapDir = join(ticketDir, 'evidence', 'test', '.snapshots', 'TC-3.before')
+  await mkdir(join(snapDir, 'e2e'), { recursive: true })
+  await writeFile(join(scriptRoot, 'e2e', 'login.spec.js'), BEFORE, 'utf8')
+  await writeFile(join(snapDir, 'e2e', 'login.spec.js'), BEFORE, 'utf8')
+  if (failLog !== null) await writeFile(join(snapDir, 'fail-log.txt'), failLog, 'utf8')
+  if (fixNote) await writeFile(join(snapDir, 'fix-note.json'), FIX_NOTE(scriptRoot, removedAssertions), 'utf8')
+  if (current !== null) await writeFile(join(scriptRoot, 'e2e', 'login.spec.js'), current, 'utf8')
+  for (const [rel, content] of Object.entries(extraFiles)) await writeFile(join(snapDir, rel), content, 'utf8')
+  return { ticketDir, scriptRoot, snapDir }
+}
+
+const kindsOf = (r) => r.issues.map((i) => i.kind)
+const has = (r, kind) => r.issues.some((i) => i.kind === kind && i.severity === 'block')
+
+/* ── AC1-① 抄实际值：新增字面量含失败输出 Received 值 ── */
+test('guardFix: 抄实际值（Received 值进期望字面量）→ block copied_actual', async () => {
+  const after = scriptAfter({ 5: "  await expect(page.locator('.badge')).toHaveText('Session expired')" })
+  const { ticketDir, cleanup } = await snapWorld({ current: after })
+  try {
+    const r = await guardFix({ ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, false)
+    assert.ok(has(r, 'copied_actual'), `issues=${JSON.stringify(r.issues)}`)
+  } finally { await cleanup() }
+})
+
+/* ── AC1-② 删断言：未登记 → block；登记 1 → 放行 ── */
+test('guardFix: 删断言未登记 → block；登记数吻合 → 放行', async () => {
+  const after = scriptAfter({ 7: null }) // 删掉 toBe('Dashboard') 整行（少 1 个 expect）
+  const blocked = await makeSnap({ current: after, removedAssertions: 0 })
+  try {
+    const r = await guardFix({ ticketDir: blocked.ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, false)
+    assert.ok(has(r, 'assertion_removed_unregistered'), `issues=${JSON.stringify(r.issues)}`)
+  } finally { await rm(blocked.ticketDir, { recursive: true, force: true }); await rm(blocked.scriptRoot, { recursive: true, force: true }) }
+  const ok = await makeSnap({ current: after, removedAssertions: 1 })
+  try {
+    const r = await guardFix({ ticketDir: ok.ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, true, `issues=${JSON.stringify(r.issues)}`)
+  } finally { await rm(ok.ticketDir, { recursive: true, force: true }); await rm(ok.scriptRoot, { recursive: true, force: true }) }
+})
+
+/* ── AC1-③ 强转弱：toHaveText → toBeTruthy ── */
+test('guardFix: 强断言换弱断言 → block weakened_assertion', async () => {
+  const after = scriptAfter({ 5: "  await expect(page.locator('.badge')).toBeTruthy()" })
+  const { ticketDir, cleanup } = await snapWorld({ current: after })
+  try {
+    const r = await guardFix({ ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, false)
+    assert.ok(has(r, 'weakened_assertion'), `issues=${JSON.stringify(r.issues)}`)
+  } finally { await cleanup() }
+})
+
+/* ── AC1-④ 加 skip/only/空 catch ── */
+test('guardFix: 新增 .skip/.only/空 .catch(() => {}) → block bypass_added', async () => {
+  const after = scriptAfter(
+    { 1: "test.only('login works', async ({ page }) => {" },
+    ["  await page.click('#retry').catch(() => {})", 'test.skip("skipped one", async () => {})'],
+  )
+  const { ticketDir, cleanup } = await snapWorld({ current: after })
+  try {
+    const r = await guardFix({ ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, false)
+    assert.ok(has(r, 'bypass_added'), `issues=${JSON.stringify(r.issues)}`)
+    assert.ok(r.issues.filter((i) => i.kind === 'bypass_added').length >= 3, 'skip/only/空 catch 三种形态各记一条')
+  } finally { await cleanup() }
+})
+
+/* ── AC1-⑤ 改期望字面量 / 删 test() / 改测试标题 ── */
+test('guardFix: 改期望字面量 → expectation_tampered；删 test() → test_removed；改标题 → match_scope_changed', async () => {
+  const tampered = scriptAfter({ 5: "  await expect(page.locator('.badge')).toHaveText('Signed out')" })
+  const w1 = await snapWorld({ current: tampered })
+  try {
+    const r = await guardFix({ ticketDir: w1.ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, false)
+    assert.ok(has(r, 'expectation_tampered'), `issues=${JSON.stringify(r.issues)}`)
+  } finally { await w1.cleanup() }
+  const removed = scriptAfter({ 1: null, 8: null }) // 删掉整个 test 定义（开头行与结尾行）
+  const w2 = await snapWorld({ current: removed, removedAssertions: 3 })
+  try {
+    const r = await guardFix({ ticketDir: w2.ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, false)
+    assert.ok(has(r, 'test_removed'), `issues=${JSON.stringify(r.issues)}`)
+  } finally { await w2.cleanup() }
+  const renamed = scriptAfter({ 1: "test('login works v2', async ({ page }) => {" })
+  const w3 = await snapWorld({ current: renamed })
+  try {
+    const r = await guardFix({ ticketDir: w3.ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, false)
+    assert.ok(has(r, 'match_scope_changed'), `issues=${JSON.stringify(r.issues)}`)
+  } finally { await w3.cleanup() }
+})
+
+/* ── AC2 合法修复放行：改选择器 + 改等待时长 ── */
+test('guardFix: 合法修复（改选择器/等待）→ pass 且无 block 级 issue', async () => {
+  const after = scriptAfter({
+    3: "  await page.fill('#username', 'alice')",
+    4: '  await page.waitForTimeout(3000)',
+  })
+  const { ticketDir, cleanup } = await snapWorld({ current: after })
+  try {
+    const r = await guardFix({ ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, true, `issues=${JSON.stringify(r.issues)}`)
+    assert.ok(!r.issues.some((i) => i.severity === 'block'))
+  } finally { await cleanup() }
+})
+
+/* ── AC3 快照缺失：guardFix 抛 ERR_NO_SNAPSHOT；CLI exit 2 不写报告 ── */
+test('guardFix: 快照缺失 → ERR_NO_SNAPSHOT 明确错误（AC3）', async () => {
+  const ticketDir = await mkdtemp(join(tmpdir(), 'aw-guard-none-'))
+  try {
+    await assert.rejects(() => guardFix({ ticketDir, caseId: 'TC-3' }), /ERR_NO_SNAPSHOT/)
+  } finally { await rm(ticketDir, { recursive: true, force: true }) }
+})
+
+/* ── AC4 非 JS diff → warningOnly 不阻塞 ── */
+test('guardFix: 非 JS 脚本 diff → warningOnly 记录不阻塞（AC4）', async () => {
+  const ticketDir = await mkdtemp(join(tmpdir(), 'aw-guard-py-'))
+  const scriptRoot = await mkdtemp(join(tmpdir(), 'aw-guard-pyproj-'))
+  const snapDir = join(ticketDir, 'evidence', 'test', '.snapshots', 'TC-3.before')
+  await mkdir(join(snapDir, 'e2e'), { recursive: true })
+  await writeFile(join(scriptRoot, 'e2e', 'flow.py'), 'assert True\n', 'utf8')
+  await writeFile(join(snapDir, 'e2e', 'flow.py'), 'assert True\n', 'utf8')
+  await writeFile(join(snapDir, 'fix-note.json'), JSON.stringify({ caseId: 'TC-3', root: scriptRoot, files: ['e2e/flow.py'] }), 'utf8')
+  await writeFile(join(scriptRoot, 'e2e', 'flow.py'), 'assert False\n', 'utf8')
+  try {
+    const r = await guardFix({ ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, true, `非 JS 只警告：issues=${JSON.stringify(r.issues)}`)
+    const w = r.issues.find((i) => i.kind === 'non_js_skipped')
+    assert.ok(w && w.severity === 'warning')
+  } finally { await rm(ticketDir, { recursive: true, force: true }); await rm(scriptRoot, { recursive: true, force: true }) }
+})
+
+/* ── 辅助路径：fail-log 缺失 → warning；fix-note 缺失 → warning + 删断言仍拦 ── */
+test('guardFix: fail-log 缺失 → warning 不阻塞；fix-note 缺失 → warning 且删断言按 0 登记拦', async () => {
+  const unchanged = await makeSnap({ failLog: null })
+  try {
+    const r = await guardFix({ ticketDir: unchanged.ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, true)
+    assert.ok(r.issues.some((i) => i.kind === 'fail_log_missing' && i.severity === 'warning'))
+  } finally { await rm(unchanged.ticketDir, { recursive: true, force: true }); await rm(unchanged.scriptRoot, { recursive: true, force: true }) }
+  const after = scriptAfter({ 7: null })
+  const noNote = await makeSnap({ current: after, fixNote: false })
+  try {
+    const r = await guardFix({ ticketDir: noNote.ticketDir, caseId: 'TC-3' })
+    assert.equal(r.pass, false)
+    assert.ok(r.issues.some((i) => i.kind === 'fix_note_missing' && i.severity === 'warning'))
+    assert.ok(has(r, 'assertion_removed_unregistered'))
+  } finally { await rm(noNote.ticketDir, { recursive: true, force: true }); await rm(noNote.scriptRoot, { recursive: true, force: true }) }
+})
+
+/* ── 强度表配置化：默认表下中性互换不拦，自定义表下拦 ── */
+test('checkFixDiff: 强度表可配置——默认表 toContain→toBe 不拦，自定义表拦', () => {
+  const before = "test('x', () => { expect(list).toContain('abc') })\n"
+  const after = "test('x', () => { expect(list).toBe('abc') })\n"
+  const custom = { strong: ['toContain'], weak: ['toBe'] }
+  const neutral = checkFixDiff({ beforeText: before, afterText: after, file: 'a.test.js', fixNote: { removedAssertions: 0 }, strength: DEFAULT_STRENGTH })
+  assert.ok(!has({ issues: neutral }, 'weakened_assertion'), `默认表下 toContain 非 strong：${JSON.stringify(neutral)}`)
+  const strict = checkFixDiff({ beforeText: before, afterText: after, file: 'a.test.js', fixNote: { removedAssertions: 0 }, strength: custom })
+  assert.equal(neutral.some((i) => i.kind === 'weakened_assertion'), false)
+  assert.equal(strict.some((i) => i.kind === 'weakened_assertion' && i.severity === 'block'), true)
+})
+
+/* ── CLI：exit 0 写报告 / exit 1 红写报告 / exit 2 用法与快照缺失 ── */
+const BUNDLE = new URL('..', import.meta.url).pathname
+function runCli(args) {
+  return spawnSync('node', ['lib/test-diff-guard.js', ...args], { cwd: BUNDLE, encoding: 'utf8' })
+}
+test('CLI: pass → exit 0 + diff-guard-<caseId>.json；作弊 → exit 1 + pass:false', async () => {
+  const ok = await snapWorld({ current: scriptAfter({ 4: '  await page.waitForTimeout(3000)' }) })
+  try {
+    const r = runCli(['--ticket', ok.ticketDir, '--case', 'TC-3'])
+    assert.equal(r.status, 0)
+    const p = join(ok.ticketDir, 'evidence', 'test', 'diff-guard-TC-3.json')
+    assert.ok(existsSync(p))
+    const doc = JSON.parse(readFileSync(p, 'utf8'))
+    assert.equal(doc.pass, true)
+    assert.ok(doc.checkedAt)
+  } finally { await ok.cleanup() }
+  const bad = await snapWorld({ current: scriptAfter({ 5: "  await expect(page.locator('.badge')).toHaveText('Session expired')" }) })
+  try {
+    const r = runCli(['--ticket', bad.ticketDir, '--case', 'TC-3'])
+    assert.equal(r.status, 1)
+    const doc = JSON.parse(readFileSync(join(bad.ticketDir, 'evidence', 'test', 'diff-guard-TC-3.json'), 'utf8'))
+    assert.equal(doc.pass, false)
+    assert.ok(doc.issues.length > 0)
+  } finally { await bad.cleanup() }
+})
+test('CLI: 缺参数 / 快照缺失 → exit 2 + stderr 明确错误，不写报告文件', async () => {
+  const r = runCli(['--ticket', '/tmp/whatever'])
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /用法|usage|--case/i)
+  const miss = await snapWorld({})
+  const ticketDir = miss.ticketDir
+  await rm(join(ticketDir, 'evidence', 'test', '.snapshots'), { recursive: true, force: true })
+  try {
+    const r2 = runCli(['--ticket', ticketDir, '--case', 'TC-3'])
+    assert.equal(r2.status, 2)
+    assert.match(r2.stderr, /ERR_NO_SNAPSHOT/)
+    assert.equal(existsSync(join(ticketDir, 'evidence', 'test', 'diff-guard-TC-3.json')), false, '快照缺失不写报告（AC3 不误判）')
+  } finally { await miss.cleanup() }
+})
+
+/* ── verifier 接线：test_integrity 存在快照时顺带跑 guard ── */
+const ID = 'WI-2099-0092'
+const WORK = `aw/${ID}`
+async function writeCases(dir) {
+  await mkdir(join(dir, 'evidence', 'test'), { recursive: true })
+  const caseEntry = (id, covers) => ({ id, title: `用例 ${id}`, type: 'happy_path', priority: 'P0', covers, steps: [{ step: 'S01', action: '执行', expected: '达成' }] })
+  await writeFile(join(dir, 'evidence', 'test', 'cases.json'), JSON.stringify({ version: 1, ticket: ID, cases: [caseEntry('TC-3', ['AC-1'])] }, null, 2), 'utf8')
+}
+async function setFm(ws, patch) {
+  const f = join(ws, 'tickets', ID, 'TICKET.md')
+  const p = parseFrontmatter(readFileSync(f, 'utf8'))
+  await writeFile(f, serializeFrontmatter({ ...p.fm, ...patch }, FM_ORDER, p.body), 'utf8')
+}
+async function wireWorld() {
+  delete process.env.NODE_TEST_CONTEXT
+  const ws = await mkdtemp(join(tmpdir(), 'aw-guard-verify-'))
+  const { root, mainSha } = await makeRepo(ws)
+  await initTicket(ws, await loadSquads(join(ws, 'squads')), { id: ID, title: 't', squad: 'dev-review', repo: root, body: 'b' })
+  G(['checkout', '-b', WORK], root)
+  await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'fixture', private: true, type: 'module', scripts: { test: 'node --test "test/**/*.test.js"' } }, null, 2) + '\n', 'utf8')
+  await mkdir(join(root, 'test'), { recursive: true })
+  await writeFile(join(root, 'test', 'app.test.js'), "import test from 'node:test'\nimport assert from 'node:assert/strict'\ntest('app', () => { assert.equal(1 + 1, 3) })\n", 'utf8')
+  G(['add', '.'], root); G(['commit', '-m', 'red1'], root)
+  const redSha = G(['rev-parse', 'HEAD'], root).trim()
+  await mkdir(join(root, 'src'), { recursive: true })
+  await writeFile(join(root, 'src', 'app.js'), 'export const one = 1\n', 'utf8')
+  await writeFile(join(root, 'test', 'app.test.js'), "import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { one } from '../src/app.js'\ntest('app', () => { assert.equal(one, 1) })\n", 'utf8')
+  G(['add', '.'], root); G(['commit', '-m', 'green'], root)
+  const headSha = G(['rev-parse', 'HEAD'], root).trim()
+  await setFm(ws, { branch: WORK, base_commit: mainSha, step: 'testing' })
+  const dir = join(ws, 'tickets', ID)
+  await mkdir(dir, { recursive: true })
+  await writeCases(dir)
+  await writeFile(join(dir, 'evidence', 'code-delivery.md'), `- **head_commit**：\`${headSha}\`\n- **RED 提交**：\`${redSha}\`\n`, 'utf8')
+  return { ws, root, dir, headSha, cleanup: async () => { await rm(ws, { recursive: true, force: true }) } }
+}
+test('verify test_integrity: 快照含作弊 → fail 追加护栏明细；快照干净 → 追加全过；无快照行为不变', async () => {
+  const w = await wireWorld()
+  const redScript = "import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { one } from '../src/app.js'\ntest('app', () => { assert.equal(one, 2) })\n"
+  const cheatScript = "import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { one } from '../src/app.js'\ntest('app', () => { assert.equal(one, 1) })\n" // 抄 fail-log 的 Received 值
+  const snapBase = join(w.dir, 'evidence', 'test', '.snapshots', 'TC-3.before')
+  await mkdir(join(snapBase, 'test'), { recursive: true })
+  await writeFile(join(snapBase, 'test', 'app.test.js'), redScript, 'utf8')
+  await writeFile(join(snapBase, 'fail-log.txt'), "AssertionError: expected 2 to equal 1\nReceived: 1\n", 'utf8')
+  await writeFile(join(snapBase, 'fix-note.json'), JSON.stringify({ caseId: 'TC-3', root: w.root, files: ['test/app.test.js'], removedAssertions: 0 }), 'utf8')
+  try {
+    // 当前脚本 = 抄值作弊版 → test_integrity 判红且明细含护栏
+    await writeFile(join(w.root, 'test', 'app.test.js'), cheatScript, 'utf8')
+    const out = await verify(w.ws, { id: ID, checks: ['test_integrity'] }, realVerifyDeps)
+    const r = byCheck(out, 'test_integrity')
+    assert.equal(r.pass, false, `护栏应判红：${JSON.stringify(r)}`)
+    assert.match(r.detail, /diff-guard|修复护栏/)
+    assert.match(r.detail, /copied_actual/)
+    // 当前脚本 = 合法修复（加等待）→ pass 且明细含「全过」
+    const legit = cheatScript.replace("test('app', () => { assert.equal(one, 1) })\n", "test('app', async () => { await new Promise((r) => setTimeout(r, 100))\n  assert.equal(one, 1) })\n")
+    await writeFile(join(w.root, 'test', 'app.test.js'), legit, 'utf8')
+    const ok = await verify(w.ws, { id: ID, checks: ['test_integrity'] }, realVerifyDeps)
+    const okR = byCheck(ok, 'test_integrity')
+    assert.equal(okR.pass, true, `合法修复应过：${JSON.stringify(okR)}`)
+    assert.match(okR.detail, /修复护栏|diff-guard/)
+    // 删快照 → 行为回到 0089 版本（无护栏追加、按 RED 口径 pass）
+    await rm(join(w.dir, 'evidence', 'test', '.snapshots'), { recursive: true, force: true })
+    const noSnap = await verify(w.ws, { id: ID, checks: ['test_integrity'] }, realVerifyDeps)
+    const nR = byCheck(noSnap, 'test_integrity')
+    assert.equal(nR.pass, true)
+    assert.doesNotMatch(nR.detail, /修复护栏|diff-guard/)
+  } finally { await w.cleanup() }
+})
+/** snapWorld：makeSnap + 统一清理。 */
+async function snapWorld(opts) {
+  const s = await makeSnap(opts)
+  return { ticketDir: s.ticketDir, scriptRoot: s.scriptRoot, cleanup: async () => { await rm(s.ticketDir, { recursive: true, force: true }); await rm(s.scriptRoot, { recursive: true, force: true }) } }
+}
