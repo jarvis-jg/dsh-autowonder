@@ -13,6 +13,9 @@ export const segOf = (name, d) => (String(d).match(new RegExp(`${name}=([^；]*)
 export async function residueTolerable(residue, rescan) {
   if (!residue || residue.pass !== false) return false
   if (segOf('worktrees', residue.detail) !== '1') return false
+  // 0089 R-3 前置：进程段非空 = 进程泄漏嫌疑（pgrep 真跑实报）→ 不容忍、保持红——
+  // 防「进程泄漏 ∩ 同刻 tmp 瞬时互踩」双小概率合取下，交集空把进程红连带放行。
+  if (segOf('server 进程', residue.detail) !== '无') return false
   const tmpSeg = segOf('tmp', residue.detail)
   if (!tmpSeg || tmpSeg === '无') return false
   let stable = new Set(tmpSeg.split(',').filter(Boolean))
