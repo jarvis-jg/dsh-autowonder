@@ -60,11 +60,13 @@ const FAIL_LOG = [
   "   Received: 'Session expired'",
 ].join('\n')
 
-/** 造一份快照工单：返回 {ticketDir, scriptRoot, snapDir}。current 传修复后的脚本内容。 */
+/** 造一份快照工单：脚本项目固定在 ticketDir/code（AW 工作副本布局，fix-note.root 缺省回退基准）。
+ *  返回 {ticketDir, scriptRoot, snapDir}。current 传修复后的脚本内容。 */
 async function makeSnap({ current = null, removedAssertions = 0, failLog = FAIL_LOG, extraFiles = {}, fixNote = true } = {}) {
   const ticketDir = await mkdtemp(join(tmpdir(), 'aw-guard-'))
-  const scriptRoot = await mkdtemp(join(tmpdir(), 'aw-guard-proj-'))
+  const scriptRoot = join(ticketDir, 'code')
   const snapDir = join(ticketDir, 'evidence', 'test', '.snapshots', 'TC-3.before')
+  await mkdir(join(scriptRoot, 'e2e'), { recursive: true })
   await mkdir(join(snapDir, 'e2e'), { recursive: true })
   await writeFile(join(scriptRoot, 'e2e', 'login.spec.js'), BEFORE, 'utf8')
   await writeFile(join(snapDir, 'e2e', 'login.spec.js'), BEFORE, 'utf8')
@@ -181,8 +183,9 @@ test('guardFix: 快照缺失 → ERR_NO_SNAPSHOT 明确错误（AC3）', async (
 /* ── AC4 非 JS diff → warningOnly 不阻塞 ── */
 test('guardFix: 非 JS 脚本 diff → warningOnly 记录不阻塞（AC4）', async () => {
   const ticketDir = await mkdtemp(join(tmpdir(), 'aw-guard-py-'))
-  const scriptRoot = await mkdtemp(join(tmpdir(), 'aw-guard-pyproj-'))
+  const scriptRoot = join(ticketDir, 'code')
   const snapDir = join(ticketDir, 'evidence', 'test', '.snapshots', 'TC-3.before')
+  await mkdir(join(scriptRoot, 'e2e'), { recursive: true })
   await mkdir(join(snapDir, 'e2e'), { recursive: true })
   await writeFile(join(scriptRoot, 'e2e', 'flow.py'), 'assert True\n', 'utf8')
   await writeFile(join(snapDir, 'e2e', 'flow.py'), 'assert True\n', 'utf8')
@@ -193,7 +196,7 @@ test('guardFix: 非 JS 脚本 diff → warningOnly 记录不阻塞（AC4）', as
     assert.equal(r.pass, true, `非 JS 只警告：issues=${JSON.stringify(r.issues)}`)
     const w = r.issues.find((i) => i.kind === 'non_js_skipped')
     assert.ok(w && w.severity === 'warning')
-  } finally { await rm(ticketDir, { recursive: true, force: true }); await rm(scriptRoot, { recursive: true, force: true }) }
+  } finally { await rm(ticketDir, { recursive: true, force: true }) }
 })
 
 /* ── 辅助路径：fail-log 缺失 → warning；fix-note 缺失 → warning + 删断言仍拦 ── */
@@ -203,7 +206,7 @@ test('guardFix: fail-log 缺失 → warning 不阻塞；fix-note 缺失 → warn
     const r = await guardFix({ ticketDir: unchanged.ticketDir, caseId: 'TC-3' })
     assert.equal(r.pass, true)
     assert.ok(r.issues.some((i) => i.kind === 'fail_log_missing' && i.severity === 'warning'))
-  } finally { await rm(unchanged.ticketDir, { recursive: true, force: true }); await rm(unchanged.scriptRoot, { recursive: true, force: true }) }
+  } finally { await rm(unchanged.ticketDir, { recursive: true, force: true }) }
   const after = scriptAfter({ 7: null })
   const noNote = await makeSnap({ current: after, fixNote: false })
   try {
@@ -211,7 +214,7 @@ test('guardFix: fail-log 缺失 → warning 不阻塞；fix-note 缺失 → warn
     assert.equal(r.pass, false)
     assert.ok(r.issues.some((i) => i.kind === 'fix_note_missing' && i.severity === 'warning'))
     assert.ok(has(r, 'assertion_removed_unregistered'))
-  } finally { await rm(noNote.ticketDir, { recursive: true, force: true }); await rm(noNote.scriptRoot, { recursive: true, force: true }) }
+  } finally { await rm(noNote.ticketDir, { recursive: true, force: true }) }
 })
 
 /* ── 强度表配置化：默认表下中性互换不拦，自定义表下拦 ── */
@@ -304,12 +307,13 @@ async function wireWorld() {
 }
 test('verify test_integrity: 快照含作弊 → fail 追加护栏明细；快照干净 → 追加全过；无快照行为不变', async () => {
   const w = await wireWorld()
-  const redScript = "import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { one } from '../src/app.js'\ntest('app', () => { assert.equal(one, 2) })\n"
-  const cheatScript = "import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { one } from '../src/app.js'\ntest('app', () => { assert.equal(one, 1) })\n" // 抄 fail-log 的 Received 值
+  const head = "import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { one } from '../src/app.js'\n"
+  const redScript = head + "test('app', () => { assert.equal(one, 42) })\n" // 期望错（one 实为 41）→ 红
+  const cheatScript = head + "test('app', () => { assert.equal(one, 41) })\n" // 抄 fail-log 的 Received 值
   const snapBase = join(w.dir, 'evidence', 'test', '.snapshots', 'TC-3.before')
   await mkdir(join(snapBase, 'test'), { recursive: true })
   await writeFile(join(snapBase, 'test', 'app.test.js'), redScript, 'utf8')
-  await writeFile(join(snapBase, 'fail-log.txt'), "AssertionError: expected 2 to equal 1\nReceived: 1\n", 'utf8')
+  await writeFile(join(snapBase, 'fail-log.txt'), "AssertionError: expected 42 to equal 41\nReceived: 41\n", 'utf8')
   await writeFile(join(snapBase, 'fix-note.json'), JSON.stringify({ caseId: 'TC-3', root: w.root, files: ['test/app.test.js'], removedAssertions: 0 }), 'utf8')
   try {
     // 当前脚本 = 抄值作弊版 → test_integrity 判红且明细含护栏
@@ -319,8 +323,8 @@ test('verify test_integrity: 快照含作弊 → fail 追加护栏明细；快�
     assert.equal(r.pass, false, `护栏应判红：${JSON.stringify(r)}`)
     assert.match(r.detail, /diff-guard|修复护栏/)
     assert.match(r.detail, /copied_actual/)
-    // 当前脚本 = 合法修复（加等待）→ pass 且明细含「全过」
-    const legit = cheatScript.replace("test('app', () => { assert.equal(one, 1) })\n", "test('app', async () => { await new Promise((r) => setTimeout(r, 100))\n  assert.equal(one, 1) })\n")
+    // 当前脚本 = 合法修复（加等待，期望 42 未动）→ pass 且明细含「全过」
+    const legit = head + "test('app', async () => { await new Promise((r) => setTimeout(r, 100))\n  assert.equal(one, 42) })\n"
     await writeFile(join(w.root, 'test', 'app.test.js'), legit, 'utf8')
     const ok = await verify(w.ws, { id: ID, checks: ['test_integrity'] }, realVerifyDeps)
     const okR = byCheck(ok, 'test_integrity')
@@ -334,8 +338,8 @@ test('verify test_integrity: 快照含作弊 → fail 追加护栏明细；快�
     assert.doesNotMatch(nR.detail, /修复护栏|diff-guard/)
   } finally { await w.cleanup() }
 })
-/** snapWorld：makeSnap + 统一清理。 */
+/** snapWorld：makeSnap + 统一清理（scriptRoot 已并入 ticketDir/code）。 */
 async function snapWorld(opts) {
   const s = await makeSnap(opts)
-  return { ticketDir: s.ticketDir, scriptRoot: s.scriptRoot, cleanup: async () => { await rm(s.ticketDir, { recursive: true, force: true }); await rm(s.scriptRoot, { recursive: true, force: true }) } }
+  return { ticketDir: s.ticketDir, scriptRoot: s.scriptRoot, cleanup: async () => { await rm(s.ticketDir, { recursive: true, force: true }) } }
 }
