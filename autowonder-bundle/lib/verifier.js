@@ -84,9 +84,12 @@ async function resultsQualityProblems(resultsDoc, ticketDir) {
       const evs = Array.isArray(r?.evidence) ? r.evidence.filter((x) => typeof x === 'string' && x.trim()) : []
       if (evs.length) {
         for (const p of evs) {
-          let size = -1
-          try { size = (await stat(join(ticketDir, p))).size } catch { /* 不存在 → 判红 */ }
-          if (size <= 0) problems.push(`${id}（${status}）证据不存在或为空：${p}`)
+          // 0089 返工 R-2：形态校验——stat 成功但非文件（目录冒充证据文件）同样判红。
+          let st = null
+          try { st = await stat(join(ticketDir, p)) } catch { /* 不存在 → 判红 */ }
+          if (!st) problems.push(`${id}（${status}）证据不存在：${p}`)
+          else if (!st.isFile()) problems.push(`${id}（${status}）证据非文件（目录不能冒充证据）：${p}`)
+          else if (st.size <= 0) problems.push(`${id}（${status}）证据为空：${p}`)
         }
       } else if (!(typeof r?.report === 'string' && r.report.trim())) {
         problems.push(`${id}（${status}）无 evidence（路径存在且非空）也无 report 摘要`)

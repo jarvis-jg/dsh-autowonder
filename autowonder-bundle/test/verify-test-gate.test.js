@@ -24,10 +24,6 @@ import { realVerifyDeps } from '../test-support/verify-deps.js'
 import { initTicket, loadSquads, parseFrontmatter, serializeFrontmatter, FM_ORDER } from '../lib/ticket-store.js'
 
 const ID = 'WI-2099-0089'
-// 本文件在 node --test 子进程内执行（NODE_TEST_CONTEXT=child-v8 已设）——verify 嵌套复跑的
-// npm test 会继承它，使 node --test 判「run() 递归」跳过全部测试文件空转 exit 0，RED 复放
-// 恒假通过。本文件删掉它再调 verify，嵌套 npm test 才真实（生产 MCP 调用不在 test 进程内，无此问题）。
-delete process.env.NODE_TEST_CONTEXT
 const WORK = `aw/${ID}`
 const G = (args, cwd) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' })
 const TEST_CHECKS = ['test_cases', 'test_results', 'test_pass', 'test_freshness', 'test_integrity']
@@ -52,6 +48,12 @@ async function setFm(ws, id, patch) {
  * → docs（纯文档提交，分支 HEAD）。交付/测试产物按用例各自补写。
  */
 async function world() {
+  // NODE_TEST_CONTEXT 在每个用例的 world() 里删（而非模块顶）：verify 嵌套复跑的 npm test 若继承
+  // child-v8 会判「run() 递归」跳过全部测试文件空转 exit 0，RED 复放恒假通过（复现实证）——删掉后
+  // 嵌套复跑才真实。放在 world() 而非模块顶，是为了不干扰本文件作为 node --test 子进程的逐测上报
+  // （模块顶删除会被宿主计为单条文件级条目，0089 返工轮实测：顶删=计 1 条，world 删=逐测计数）。
+  // 生产 MCP 调用不在 test 进程内，无此问题。
+  delete process.env.NODE_TEST_CONTEXT
   const ws = await mkdtemp(join(tmpdir(), 'aw-vt-'))
   const { root, mainSha } = await makeRepo(ws)
   await initTicket(ws, await loadSquads(join(ws, 'squads')), { id: ID, title: 't', squad: 'dev-review', repo: root, body: 'b' })
@@ -198,6 +200,23 @@ test('test_results: failed 缺 error 理由；passed 无 evidence 也无 report�
     const r = byCheck(out, 'test_results')
     assert.equal(r.pass, false)
     assert.match(r.detail, /ghost\.txt/, 'evidence 路径必须真实存在（防伪造证据）')
+  } finally { await w2.cleanup() }
+})
+
+test('test_results: 目录冒充证据文件 → 判红（0089 返工 R-2 isFile 形态校验）', async () => {
+  const w2 = await world()
+  try {
+    await writeCases(w2.dir, casesDoc())
+    // 目录 stat 成功且 size>0，会漏过「存在且非空」——必须做形态校验（0089 返工 R-2）
+    await mkdir(join(w2.dir, 'evidence', 'test', 'dir-as-evidence'), { recursive: true })
+    await writeResults(w2.dir, { version: 1, ticket: ID, results: [
+      { caseId: 'TC-1', status: 'passed', evidence: ['evidence/test/dir-as-evidence'] },
+    ] })
+    const out = await verify(w2.ws, { id: ID, checks: ['test_results'] }, realVerifyDeps)
+    const r = byCheck(out, 'test_results')
+    assert.equal(r.pass, false)
+    assert.match(r.detail, /dir-as-evidence/, 'detail 指名冒充路径')
+    assert.match(r.detail, /非文件/, '目录冒充证据 → 判红（0089 返工 R-2）')
   } finally { await w2.cleanup() }
 })
 

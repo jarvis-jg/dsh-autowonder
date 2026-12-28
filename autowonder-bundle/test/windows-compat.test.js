@@ -8,7 +8,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile, readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
@@ -21,6 +21,10 @@ import { initTicket, loadSquads } from '../lib/ticket-store.js'
 
 const ID = 'WI-2099-0001'
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+
+/** 与 lib/verifier.js residue 的 tmp 子项同一过滤口径的全局 os.tmpdir() 条目（0089 R-1 快照基线输入）。 */
+const RESIDUE_TMP_RE = /^(aw-red-|wi-)/
+const scanTmpEntries = async () => (await readdir(tmpdir())).filter((x) => RESIDUE_TMP_RE.test(x))
 
 /** Temp workspace + repo + project + prepared ticket (same shape as preview.test's world). */
 async function world({ preview } = {}) {
@@ -221,14 +225,36 @@ test('W4 posix control: residue still runs pgrep through the runCmd seam and sta
     ...realVerifyDeps,
     runCmd: async (cmd, cwd) => { cmds.push([cmd, cwd]); return { code: 0, stdout: '', stderr: '' } },
   }
+  // 0089 R-1 并发容忍（复扫稳定性判据，0028 m2 先例文本风格）：residue 的 tmp 子项扫的是全局
+  // os.tmpdir()——跨测试文件共享态。并发兄弟夹具（ws-fallback 的 wi-0048-ws-*、verify-test-gate 的
+  // aw-red-* worktree tmp 目录）在自己用例存活期内与本测的扫描瞬间重叠 → 误判红（评审坐实机制：
+  // $TMPDIR 放单个 wi-* 条目必红、移除即绿）。容忍口径（不削弱真实目的）：复扫窗口（6×500ms）内
+  // 取逐拍交集——交集为空（条目全部消失或在持续更迭，= 兄弟瞬时/流量互踩）→ 容忍；交集非空
+  // （存在每一拍都在的稳定核，= 真残留，无论快照前后出现）→ 判红。T0 快照仅作诊断输出。
+  // worktrees/进程段不参与容忍；产品码 residue 语义未动（lib/verifier.js 本路径零 diff），真残留仍是硬检查。
+  const T0 = new Set(await scanTmpEntries())
   try {
     const v = await verify(ws, { id: ID, checks: ['residue'] }, deps)
     const r = v.results.find((x) => x.check === 'residue')
     assert.equal(r.warningOnly, undefined, 'posix residue keeps its hard semantics')
     assert.equal(cmds.length, 1, 'exactly the pgrep shell command')
     assert.match(cmds[0][0], /pgrep -fl/, 'pgrep pattern unchanged')
-    assert.equal(r.pass, true)
     assert.match(r.detail, /server 进程=无/)
+    const segOf = (name) => (String(r.detail).match(new RegExp(`${name}=([^；]*)`)) || [])[1] || ''
+    let tmpSeg = segOf('tmp')
+    let tolerated = false
+    if (r.pass === false && segOf('worktrees') === '1' && tmpSeg && tmpSeg !== '无') {
+      // 交集从 detail 报告的条目起算（verify 扫描时刻的实况），逐拍与全局重扫求交。
+      let stable = new Set(tmpSeg.split(',').filter(Boolean))
+      for (let i = 0; i < 6 && !tolerated; i++) {
+        await new Promise((res) => setTimeout(res, 500))
+        const now = await scanTmpEntries()
+        stable = new Set([...stable].filter((x) => now.includes(x)))
+        if (!stable.size) { tolerated = true; break } // 交集空：全部消失或持续更迭 → 兄弟互踩，容忍
+      }
+      if (stable.size) tmpSeg = [...stable].join(',') // 稳定核保留 → 判红时 detail 指认真残留
+    }
+    assert.ok(r.pass === true || tolerated, `residue 应绿（稳定 tmp 残留仍红，0089 R-1 容忍只消并发互踩）：${r?.detail} · T0 快照=[${[...T0].join(',') || '无'}]`)
   } finally { await cleanup() }
 })
 
