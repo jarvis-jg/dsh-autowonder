@@ -395,14 +395,20 @@ ctx.tools.register(defineTool({
 
   ctx.tools.register(defineTool({
     name: 'ticket_verify',
-    description: `独立复核岗位交付的证据，返回每项检查的 pass/fail 与证据。checks 可选子集，默认全做：
+    description: `独立复核岗位交付的证据，返回每项检查的 pass/fail 与证据。checks 可选子集，默认按 step 自动选组：
 - head_match：code-delivery.md 的 head_commit == git rev-parse <branch>
-- red_replay：用 git worktree 检出 RED 提交复跑测试，确认失败（需 code-delivery 标注 RED sha）
+- red_replay：用 git worktree 检出 RED 提交复跑测试，确认失败（需 code-delivery 标注 RED sha；WI-2026-0089 支持多行 RED 列表逐个复放，0088 K-2——全部按预期失败才 pass）
 - tests_green：在 <branch> 上复跑测试命令
 - artifact_gate：git diff <head> main --stat 为空 且 两端 ^{tree} 相同（releasing 用）
 - tag_points：tag 的 ^{commit} == 目标提交（releasing 用）
 - no_deps：package.json 无 dependencies/devDependencies（若存在 CLAUDE.md 要求）
 - residue：无 src/server.js 类服务进程、无多余 worktree、无 /tmp/wi-* 残留
+测试级确定性门禁（WI-2026-0089 报告 P0-3；testing 步自动并入代码级检查；docs-only/无 evidence/test/ 整组按 step 跳过不误报）：
+- test_cases：evidence/test/cases.json 在场/schema 合法/AC 覆盖 100%（无 PRD 票从 TICKET.md 验收标准取编号）
+- test_results：results.json 在场/全终态（无 running 残留）/failed·skipped 有理由/passed·failed 有存在的 evidence（路径存在且非空）或 report 摘要
+- test_pass：所有 AC ≥1 通过用例、无 failed、无 open major DEF（读 registry）——不做降级通过
+- test_freshness：results.head_commit == 分支 HEAD；cases.json 在最近一次上报后被改动（cases_hash 失配）→ FAIL（定向重跑）
+- test_integrity：改动含业务代码且未标 RED 提交 → FAIL（堵 red_replay skip-pass 口子）
 调度员核验每步必调；任一 fail → 打回。`,
     parameters: {
       workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' },
@@ -422,10 +428,10 @@ ctx.tools.register(defineTool({
   ctx.tools.register(defineTool({
     name: 'ticket_test',
     description: `用例级测试结果总账 evidence/test/results.json 的单一写方（报告 P0-2；QA 逐用例上报的强制通道，手改 results.json 无效）。action：
-- report：上报/更新一条用例 {caseId, status: running|passed|failed|skipped, error?, evidence?, report?, durationMs?, commit?}；只接受 cases.json 在册用例（TC-1/TC1/tc 1 归一化匹配），failed/skipped 必须附 error 理由；withLock+atomicWrite 串行合并，同用例覆盖、非托管字段保留；返回当前状态与剩余数。
+- report：上报/更新一条用例 {caseId, status: running|passed|failed|skipped, error?, evidence?, report?, durationMs?, commit?}；只接受 cases.json 在册用例（TC-1/TC1/tc 1 归一化匹配），failed/skipped 必须附 error 理由；withLock+atomicWrite 串行合并，同用例覆盖、非托管字段保留；返回当前状态与剩余数。WI-2026-0089（0088 R-1/R-2 随票修）：status=passed 时附带 error 忽略不入库（契约语义「passed 忽略 error」）；error 入库存原文（仅 trim），markdown 转义/换行折叠收敛在 finalize 渲染层（写读分离）；doc 级盖 cases_hash（cases.json 原文 sha256，供 ticket_verify test_freshness 比对改用例未重跑）。
 - status：按状态统计（total/running/passed/failed/skipped）+ 逐用例摘要 + 未上报（missing）/清单外（orphans）清单。
-- finalize：要求全部在册用例终态；渲染含状态列的结果表（matrix，粘进 test-report.md 用例表核对）；附 test-report.md 用例覆盖核对。
-兼容：工单无 evidence/test/cases.json → report 明确报错（ERR_NO_CASES）、status/finalize 降级跳过（docs-only/旧票）。`,
+- finalize：要求全部在册用例终态；渲染含状态列的结果表（matrix，粘进 test-report.md 用例表核对；passed 行不显示 error 列）；附 test-report.md 用例覆盖核对。
+兼容：工单无 evidence/test/cases.json → report 明确报错（ERR_NO_CASES）、status/finalize 降级跳过（docs-only/旧票）。工单 ID 格式非法 → ERR_BAD_TICKET_ID（与 ticket-store 同口径，0088 QA 观察项统一）。`,
     parameters: {
       workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' },
       id: { type: 'string', required: true, description: '工单 ID' },

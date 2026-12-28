@@ -225,7 +225,7 @@ test('AC3a: results.head_commit ≠ 分支 HEAD → test_freshness fail（返工
     const r = byCheck(out, 'test_freshness')
     assert.equal(r.pass, false)
     assert.match(r.detail, /head_commit/)
-    assert.match(r.detail, headSha.slice(0, 12), 'detail 给出当前分支 HEAD')
+    assert.ok(r.detail.includes(headSha.slice(0, 12)), `detail 给出当前分支 HEAD：${r.detail}`)
   } finally { await cleanup() }
 })
 
@@ -331,6 +331,7 @@ test('test_pass: AC 未全通过（对应用例 skipped）→ fail，不做降�
 test('test_integrity: 业务代码改动未标 RED → fail；标了 RED → pass；纯文档改动无需 RED → pass', async () => {
   const { ws, dir, headSha, redSha, cleanup } = await world()
   try {
+    await writeCases(dir, casesDoc()) // 有测试产物 → 门禁组激活（docs-only 整组跳过是另一用例的职责）
     await writeDelivery(dir, { head: headSha, reds: [] })
     const out = await verify(ws, { id: ID, checks: ['test_integrity'] }, realVerifyDeps)
     const r = byCheck(out, 'test_integrity')
@@ -346,6 +347,7 @@ test('test_integrity: 业务代码改动未标 RED → fail；标了 RED → pas
   try {
     // base=greenSha → base..branch 只有 docs 提交：无业务代码，未标 RED 也 pass
     await setFm(w2.ws, ID, { base_commit: w2.greenSha })
+    await writeCases(w2.dir, casesDoc())
     await writeDelivery(w2.dir, { head: w2.headSha, reds: [] })
     const out = await verify(w2.ws, { id: ID, checks: ['test_integrity'] }, realVerifyDeps)
     const r = byCheck(out, 'test_integrity')
@@ -399,8 +401,8 @@ test('red_replay: 多行 RED 列表（0088 K-2）→ 每个 RED 逐个复放，�
     const out = await verify(ws, { id: ID, checks: ['red_replay'] }, realVerifyDeps)
     const r = byCheck(out, 'red_replay')
     assert.equal(r.pass, true, `两个 RED 都按预期失败：${r?.detail}`)
-    assert.match(r.detail, redSha.slice(0, 12), 'detail 含 RED1')
-    assert.match(r.detail, redSha2.slice(0, 12), 'detail 含 RED2')
+    assert.ok(r.detail.includes(redSha.slice(0, 12)), `detail 含 RED1：${r?.detail}`)
+    assert.ok(r.detail.includes(redSha2.slice(0, 12)), `detail 含 RED2：${r?.detail}`)
     assert.match(r.detail, /exit 1/, 'detail 含每个 RED 的复放退出码')
   } finally { await cleanup() }
 })

@@ -4,12 +4,15 @@
  * All git/process work runs with a bounded timeout and cleans up its own worktree.
  */
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtemp, rm, readFile, writeFile, access, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
 import { spawnShellArgs } from './platform.js'
-import { parseFrontmatter } from './ticket-store.js'
+import { isBlocking, parseFrontmatter } from './ticket-store.js'
+import { checkCases, casesOf, extractAcIds, normAc } from './test-gate.js'
+import { checkCaseIdCovered, normCaseId } from './test-ledger.js'
 
 const TIMEOUT = 180_000
 /** R-1 (WI-2026-0015): keep this many timestamped preview-gate round files, prune older ones. */
@@ -24,6 +27,7 @@ function run(cmd, args, cwd) {
 }
 const head = (s, n = 400) => (s.length > n ? s.slice(0, n) + '…' : s)
 const sha = (s) => (String(s || '').match(/\b[0-9a-f]{40}\b/) || [])[0]
+const sha256 = (s) => createHash('sha256').update(String(s ?? '')).digest('hex')
 
 /**
  * W1 (WI-2026-0019): runner for SHELL command lines (tests, preview install/build/test, residue
@@ -42,27 +46,97 @@ function fieldFromMarkdown(text, name) {
 }
 
 /**
+ * WI-2026-0089 (0088 K-2 顺带核): RED 提交列表解析。主格式 = code-delivery.md 的单行
+ * 「RED 提交」bullet（head_commit 恒单行的同一纪律）；多行 RED 列表（一次交付多个 RED 提交）
+ * 逐行全部收集、去重保序，red_replay 对每个 RED 逐个复放；无字段行时兜底取含 RED 文本的
+ * 行上的 40 位 sha（兼容旧交付格式）。返回去重保序的 40 位 sha 数组。
+ */
+function redCommitsFrom(text) {
+  const out = []
+  const push = (s) => { const h = sha(s); if (h && !out.includes(h)) out.push(h) }
+  const t = String(text || '')
+  for (const m of t.matchAll(/^[-*]\s*\*{0,2}(?:RED\s*提交|RED 提交|red_commit)\*{0,2}\s*[:：]([^\n]*)$/gim)) {
+    for (const s of String(m[1]).matchAll(/[0-9a-f]{40}/g)) push(s[0])
+  }
+  if (!out.length) for (const m of t.matchAll(/RED[^\n]*?([0-9a-f]{40})/gi)) push(m[1])
+  return out
+}
+
+/** WI-2026-0089 test_integrity 的业务代码判定：allowlist 口径（源码扩展名且非测试/夹具路径）。
+ *  md/yml/yaml/json/lockfile/证据/文档一律不算业务代码——宁缺勿滥，纯配置/文档票不误伤。 */
+const BUSINESS_SRC_RE = /\.(js|jsx|ts|tsx|mjs|cjs|py|go|rs|java|kt|rb|php|cs|c|cpp|h|hpp|vue|svelte|swift|scala|sh)$/i
+const TESTISH_PATH_RE = /(^|\/)(tests?|__tests__|spec|e2e|fixtures?|test-support|snapshots?)(\/|$)|\.(test|spec)\.[cm]?[jt]sx?$/i
+function isBusinessFile(p) { return BUSINESS_SRC_RE.test(p) && !TESTISH_PATH_RE.test(p) }
+
+/** WI-2026-0089 (报告 P0-3 test_results 数据侧)：failed/skipped 必附非空 error 理由；passed/failed
+ *  必有存在的非空 evidence 文件（相对工单目录逐路径校验）或非空 report 摘要。0088 R-1：passed 行
+ *  的 error 字段忽略（旧账本兼容，不判红）。每条目至多一个判红点（理由优先于证据）。 */
+async function resultsQualityProblems(resultsDoc, ticketDir) {
+  const problems = []
+  for (const r of (Array.isArray(resultsDoc?.results) ? resultsDoc.results : [])) {
+    const id = r?.caseId ?? '?'
+    const status = r?.status
+    if ((status === 'failed' || status === 'skipped') && !(typeof r?.error === 'string' && r.error.trim())) {
+      problems.push(`${id}（${status}）缺 error 理由——无理由的失败/跳过不可入总账`)
+      continue
+    }
+    if (status === 'passed' || status === 'failed') {
+      const evs = Array.isArray(r?.evidence) ? r.evidence.filter((x) => typeof x === 'string' && x.trim()) : []
+      if (evs.length) {
+        for (const p of evs) {
+          let size = -1
+          try { size = (await stat(join(ticketDir, p))).size } catch { /* 不存在 → 判红 */ }
+          if (size <= 0) problems.push(`${id}（${status}）证据不存在或为空：${p}`)
+        }
+      } else if (!(typeof r?.report === 'string' && r.report.trim())) {
+        problems.push(`${id}（${status}）无 evidence（路径存在且非空）也无 report 摘要`)
+      }
+    }
+  }
+  return problems
+}
+
+/** registry.json 的 open major/blocker DEF 清单（test_pass 用）。缺失 = 无台账（不判红，注明）；
+ *  存在但解析失败 = 无法核对 open DEF（判红交人工——核对不了就不算核对过）。 */
+async function readOpenBlockingDefs(dir) {
+  const p = join(dir, 'registry.json')
+  if (!existsSync(p)) return { defs: [], registryMissing: true, parseError: '' }
+  try {
+    const arr = JSON.parse(await readFile(p, 'utf8'))
+    return { defs: (Array.isArray(arr) ? arr : []).filter((r) => r?.prefix === 'DEF' && isBlocking(r)).map((r) => String(r?.id ?? '?')), registryMissing: false, parseError: '' }
+  } catch (e) { return { defs: [], registryMissing: false, parseError: String(e?.message ?? e).slice(0, 120) } }
+}
+
+/**
  * Which checks belong to a pipeline step.
  *  - design+plan / implement / reviewing / testing → code-level: head_match, red_replay, tests_green, residue
+ *    (testing since WI-2026-0089 additionally carries the test-level group below)
+ *  - testing (WI-2026-0089 报告 P0-3) → code-level + test_cases/test_results/test_pass/test_freshness/
+ *    test_integrity（确定性测试门禁；docs-only/无 evidence/test/ 由 verify 层按产物缺失整组 skipped，
+ *    不误报；rework 无独立 step 名——返工后回 testing 重验时 freshness 自然拦未重跑的旧结果）
  *  - releasing / close (no project) → artifact-level: artifact_gate, tag_points (when a tag is named), residue
  *  - releasing / close (project, WI-2026-0014) → preview loop: base_fresh, preview_gate, residue
  *    (+tag_points when a tag is named); artifact_gate only joins via args.merge (explicit merge request)
  *  - intake / blocked / unknown → everything except tag_points (nothing to gate on yet)
- * Without a project the output is byte-identical to the pre-WI-0014 behavior (regression snapshot).
+ * Without a project the output stays byte-identical to the pre-WI-0014 behavior for every step
+ * except testing, which gained the WI-2026-0089 test-level group (deliberate contract change).
  */
 export function pickChecks(step, { hasTag, hasProject } = {}) {
   const CODE = ['head_match', 'red_replay', 'tests_green', 'residue']
+  const TEST = ['test_cases', 'test_results', 'test_pass', 'test_freshness', 'test_integrity'] // WI-2026-0089
   const ARTIFACT = ['artifact_gate', ...(hasTag ? ['tag_points'] : []), 'residue']
   const PREVIEW = ['base_fresh', 'preview_gate', 'residue', ...(hasTag ? ['tag_points'] : [])]
   const s = String(step || '')
   const codeStep = ['design+plan', 'implement', 'reviewing', 'testing', 'planning', 'implementing'].includes(s)
+  const codeGroup = s === 'testing' ? [...CODE.slice(0, 3), ...TEST, 'residue'] : CODE
+  const codeReason = s === 'testing' ? `step=${s} → 代码级+测试级检查（test_* 确定性测试门禁，报告 P0-3）` : `step=${s} → 代码级检查`
   const releaseStep = ['releasing', 'close', 'done'].includes(s)
   if (!hasProject) {
-    if (codeStep) return { checks: CODE, reason: `step=${s} → 代码级检查` }
+    if (codeStep) return { checks: codeGroup, reason: codeReason }
     if (releaseStep) return { checks: ARTIFACT, reason: `step=${s} → 产物级检查${hasTag ? '（含 tag）' : ''}` }
     return { checks: ['head_match', 'red_replay', 'tests_green', 'artifact_gate', 'residue'], reason: `step=${s || 'unknown'} → 全部适用检查` }
   }
-  if (codeStep) return { checks: CODE, reason: `step=${s} → 代码级检查` }
+  if (codeStep) return { checks: codeGroup, reason: codeReason }
   return { checks: PREVIEW, reason: `step=${s || 'unknown'} → 预览闭环检查（artifact_gate/tag_points 仅显式要求合并时加入，见 args.merge）` }
 }
 
@@ -140,7 +214,8 @@ export async function verify(ws, args, deps = {}) {
 
   const delivery = await read('code-delivery.md')
   const deliveryHead = sha(fieldFromMarkdown(delivery, 'head_commit')) || sha(delivery)
-  const deliveryRed = sha(fieldFromMarkdown(delivery, 'RED\\s*提交|RED 提交|red_commit')) || sha((delivery.match(/RED[^\n]*?([0-9a-f]{40})/i) || [])[1])
+  // WI-2026-0089 (0088 K-2 顺带核): 多行 RED 列表逐个收集（单行主格式不变）。
+  const deliveryReds = redCommitsFrom(delivery)
 
   if (on('head_match')) {
     // `^{commit}` guards against an annotated-tag name landing in the branch field (WI-0002 K-3): rev-parse would return the tag object.
@@ -150,16 +225,32 @@ export async function verify(ws, args, deps = {}) {
   }
 
   if (on('red_replay')) {
-    if (!deliveryRed) results.push({ check: 'red_replay', pass: true, detail: '未标注 RED 提交（纯文档/版本号改动可无）', skipped: true })
+    if (!deliveryReds.length) results.push({ check: 'red_replay', pass: true, detail: '未标注 RED 提交（纯文档/版本号改动可无）', skipped: true })
     else {
       const tmp = await mkdtemp(join(tmpdir(), 'aw-red-'))
       try {
-        const add = await git('worktree', 'add', '--detach', tmp, deliveryRed)
-        if (add.code !== 0) results.push({ check: 'red_replay', pass: false, detail: `worktree add 失败：${head(add.stderr)}` })
-        else {
+        const notes = []
+        let lastOut = ''
+        let addFail = ''
+        let anyPassed = false
+        for (const red of deliveryReds) {
+          const add = await git('worktree', 'add', '--detach', tmp, red)
+          if (add.code !== 0) { addFail = `worktree add 失败：${head(add.stderr)}`; notes.push(`${red.slice(0, 12)} ${addFail}`); break }
           const r = await npmIn(tmp, testCmd, runCmd)
-          results.push({ check: 'red_replay', pass: r.code !== 0, detail: `RED ${deliveryRed.slice(0, 12)} 上 ${testCmd} → exit ${r.code}${r.code === 0 ? '（预期失败却通过了）' : ''}；${head(pickSummary(r.stdout + r.stderr), 160)}` })
+          lastOut = r.stdout + r.stderr
+          if (r.code === 0) anyPassed = true // RED 上测试通过 = 预期失败却通过
+          notes.push(`${red.slice(0, 12)} 上 ${testCmd} → exit ${r.code}${r.code === 0 ? '（预期失败却通过了）' : ''}`)
+          // 逐个 RED 复用同一 tmp 路径：跑完即拆，下一个 RED 重新 add（否则第二次 add 报 already exists）。
+          await git('worktree', 'remove', '--force', tmp).catch(() => {})
         }
+        const pass = !addFail && !anyPassed && notes.length === deliveryReds.length
+        results.push({
+          check: 'red_replay',
+          pass,
+          detail: addFail && deliveryReds.length === 1 ? addFail
+            : deliveryReds.length === 1 ? `RED ${notes[0]}；${head(pickSummary(lastOut), 160)}`
+            : `RED×${deliveryReds.length}（多行 RED 列表逐个复放，全部须按预期失败）：${notes.join('；')}`,
+        })
       } finally {
         await git('worktree', 'remove', '--force', tmp).catch(() => {})
         await git('worktree', 'prune').catch(() => {})
@@ -174,6 +265,132 @@ export async function verify(ws, args, deps = {}) {
     const onBranch = sha(co.stdout) === sha(br.stdout)
     const r = onBranch ? await npm() : await { code: -1, stdout: '', stderr: `HEAD 不在 ${branch} 上（HEAD=${sha(co.stdout)?.slice(0, 12)}），未运行` }
     results.push({ check: 'tests_green', pass: r.code === 0, detail: `${testCmd} → exit ${r.code}；${head(pickSummary(r.stdout + r.stderr), 160)}` })
+  }
+
+  // ── WI-2026-0089 (报告 P0-3)：测试级确定性门禁（testing 步自动并入；显式 checks 可单选）──
+  // 数据源：evidence/test/cases.json（0087 T1 用例契约）+ evidence/test/results.json（0088 T2 结果
+  // 总账，单一写方 ticket_test）+ registry.json（DEF 台账）。docs-only/旧票（两者均缺）→ 整组
+  // skipped 不误报——兼容口径与 testGate/ticketTest 的降级语义一致。
+  const casesPath = join(dir, 'evidence', 'test', 'cases.json')
+  const resultsPath = join(dir, 'evidence', 'test', 'results.json')
+  const hasCasesF = existsSync(casesPath)
+  const hasResultsF = existsSync(resultsPath)
+  const testSelected = ['test_cases', 'test_results', 'test_pass', 'test_freshness', 'test_integrity'].some(on)
+  const testSkip = { pass: true, skipped: true, detail: '无 evidence/test/ 测试产物（cases.json/results.json 均缺）→ 按 step 跳过（docs-only/旧票兼容，WI-2026-0089）' }
+  let casesRaw = ''
+  let resultsRaw = ''
+  let tCases = null
+  let tResults = null
+  let casesErr = ''
+  let resultsErr = ''
+  if (testSelected) {
+    if (hasCasesF) { casesRaw = await readFile(casesPath, 'utf8'); try { tCases = JSON.parse(casesRaw) } catch (e) { casesErr = String(e?.message ?? e).slice(0, 160) } }
+    if (hasResultsF) { resultsRaw = await readFile(resultsPath, 'utf8'); try { tResults = JSON.parse(resultsRaw) } catch (e) { resultsErr = String(e?.message ?? e).slice(0, 160) } }
+  }
+  const hasTestArtifact = hasCasesF || hasResultsF
+  // AC 清单回退链与 testGate 同源：evidence/prd.md → TICKET.md 正文（无 PRD 的票从验收标准取编号）。
+  const acText = testSelected ? ((await read('prd.md')) || fmParsed?.body || '') : ''
+  const acUniverse = extractAcIds(acText)
+
+  if (on('test_cases')) {
+    if (!hasTestArtifact) results.push({ check: 'test_cases', ...testSkip })
+    else if (!hasCasesF) results.push({ check: 'test_cases', pass: false, detail: '缺 evidence/test/cases.json——用例契约是 AC 覆盖与结果总账的权威清单，先用例后执行（0087 T1 契约）；跑 `node lib/test-gate.js <ws> <id>` 生成并过门禁' })
+    else if (casesErr) results.push({ check: 'test_cases', pass: false, detail: `evidence/test/cases.json 解析失败：${casesErr}——先修复清单再测（ticket_test 拒绝基于损坏清单写账）` })
+    else {
+      const res = checkCases(tCases, { acText: acText || undefined, expectedTicket: args.id })
+      const bad = res.checks.filter((c) => !c.pass)
+      results.push({ check: 'test_cases', pass: res.pass, detail: res.pass
+        ? res.checks.map((c) => `${c.check}:${c.skipped ? 'skip' : '✓'}`).join(' ')
+        : bad.map((c) => `${c.check}: ${head(c.detail, 200)}`).join('；') })
+    }
+  }
+
+  if (on('test_results')) {
+    if (!hasTestArtifact) results.push({ check: 'test_results', ...testSkip })
+    else if (!hasResultsF) results.push({ check: 'test_results', pass: false, detail: '缺 evidence/test/results.json——用例结果未逐条上报（ticket_test report 单一写方，手改无效）' })
+    else if (resultsErr) results.push({ check: 'test_results', pass: false, detail: `evidence/test/results.json 解析失败：${resultsErr}（ERR_BAD_RESULTS 口径——总账只能由 ticket_test 写；人工修复或删除后重新上报，本工具拒绝静默覆盖）` })
+    else {
+      const covered = checkCaseIdCovered(tCases, tResults)
+      const quality = await resultsQualityProblems(tResults, dir)
+      const problems = [
+        ...(!hasCasesF ? ['cases.json 缺失——在册清单为空，全部结果计清单外（先修 test_cases）'] : []),
+        ...(!covered.pass ? [covered.detail] : []),
+        ...quality,
+      ]
+      results.push({ check: 'test_results', pass: problems.length === 0, detail: problems.join('；') || `${covered.detail}；failed/skipped 有理由、passed/failed 有证据（evidence 存在且非空，或 report 摘要）` })
+    }
+  }
+
+  if (on('test_pass')) {
+    if (!hasTestArtifact) results.push({ check: 'test_pass', ...testSkip })
+    else {
+      // AC 通过覆盖：每个 AC ≥1 个结果为 passed 的覆盖用例（skipped/failed 不计——不做降级通过）。
+      const byNorm = new Map((Array.isArray(tResults?.results) ? tResults.results : []).map((r) => [normCaseId(r?.caseId), r]))
+      const acPassed = new Set()
+      for (const c of casesOf(tCases)) {
+        if (byNorm.get(normCaseId(c?.id))?.status === 'passed') {
+          for (const raw of Array.isArray(c?.covers) ? c.covers : []) acPassed.add(normAc(raw))
+        }
+      }
+      const acMissing = acUniverse.filter((a) => !acPassed.has(a))
+      const failedCases = (Array.isArray(tResults?.results) ? tResults.results : []).filter((r) => r?.status === 'failed').map((r) => String(r?.caseId ?? '?'))
+      const reg = await readOpenBlockingDefs(dir)
+      const problems = [
+        ...(acUniverse.length && acMissing.length ? [`AC 通过覆盖缺失（每 AC 须 ≥1 通过用例，不做降级通过）：${acMissing.join('、')}`] : []),
+        ...(failedCases.length ? [`failed 用例在册（失败即 FAIL，无降级）：${failedCases.join('、')}`] : []),
+        ...(reg.parseError ? [`registry.json 解析失败（无法核对 open DEF，先人工修复）：${reg.parseError}`] : []),
+        ...(reg.defs.length ? [`open major DEF（registry）：${reg.defs.join('、')}`] : []),
+      ]
+      results.push({ check: 'test_pass', pass: problems.length === 0, detail: problems.join('；')
+        || `全部${acUniverse.length ? ` ${acUniverse.length} 个` : ''} AC ≥1 通过用例；无 failed；无 open major DEF${reg.registryMissing ? '（无 registry.json）' : ''}${acUniverse.length ? '' : '（无 AC 清单输入，AC 覆盖子项跳过）'}` })
+    }
+  }
+
+  if (on('test_freshness')) {
+    if (!hasTestArtifact) results.push({ check: 'test_freshness', ...testSkip })
+    else if (!hasResultsF || resultsErr) results.push({ check: 'test_freshness', pass: true, skipped: true, detail: `results.json ${!hasResultsF ? '不存在' : '不可解析'}，新鲜度无从比对（由 test_results 判红）` })
+    else {
+      const parts = [] // [true|false|null, detail]：null = 子项不适用（旧账本兼容），不判红
+      const hr = await git('rev-parse', `${branch}^{commit}`)
+      const headSha = sha(hr.stdout)
+      if (typeof tResults.head_commit === 'string' && tResults.head_commit.trim()) {
+        parts.push(headSha && tResults.head_commit.trim() === headSha
+          ? [true, `results.head_commit=${tResults.head_commit.slice(0, 12)} == ${branch} HEAD=${headSha.slice(0, 12)}`]
+          : [false, headSha
+            ? `results.head_commit=${String(tResults.head_commit).slice(0, 12)} ≠ ${branch} HEAD=${headSha.slice(0, 12)}——分支在最近一次上报后又前进（返工/改码后未重跑）`
+            : `${branch} rev-parse 失败：${head(hr.stderr)}`])
+      } else {
+        parts.push([null, 'results 无 head_commit（T2 旧账本），该子项跳过'])
+      }
+      if (hasCasesF && typeof tResults.cases_hash === 'string' && tResults.cases_hash.trim()) {
+        parts.push(tResults.cases_hash.trim() === sha256(casesRaw)
+          ? [true, 'cases_hash 一致（cases.json 自最近一次上报未改动）']
+          : [false, 'cases_hash 不一致——cases.json 在最近一次上报后被改动，须定向重跑并重新上报'])
+      } else if (hasCasesF) {
+        parts.push([null, 'results 无 cases_hash（T2 旧账本），cases.json 改动检测跳过'])
+      }
+      const stale = parts.filter(([v]) => v === false)
+      results.push({ check: 'test_freshness', pass: stale.length === 0, detail: (stale.length ? stale : parts).map(([, d]) => d).join('；') })
+    }
+  }
+
+  if (on('test_integrity')) {
+    if (!hasTestArtifact) results.push({ check: 'test_integrity', ...testSkip })
+    else {
+      const base = t?.fm.base_commit
+      if (!base) results.push({ check: 'test_integrity', pass: true, skipped: true, detail: 'frontmatter 无 base_commit，改动范围无从计算（跳过）' })
+      else {
+        const d = await git('diff', '--name-only', `${base}..${branch}`)
+        if (d.code !== 0) results.push({ check: 'test_integrity', pass: false, detail: `git diff ${base.slice(0, 12)}..${branch} 失败：${head(d.stderr)}` })
+        else {
+          const files = d.stdout.split('\n').map((s) => s.trim()).filter(Boolean)
+          const biz = files.filter(isBusinessFile)
+          if (!biz.length) results.push({ check: 'test_integrity', pass: true, detail: `改动 ${files.length} 个文件无业务代码（测试/文档/清单类），无需 RED 标注` })
+          else if (deliveryReds.length) results.push({ check: 'test_integrity', pass: true, detail: `业务代码改动 ${biz.length} 个文件，RED 已标注（${deliveryReds.map((s) => s.slice(0, 12)).join('、')}）` })
+          else results.push({ check: 'test_integrity', pass: false, detail: `改动含业务代码（${biz.slice(0, 6).join('、')}${biz.length > 6 ? ` 等 ${biz.length} 个` : ''}）但 code-delivery.md 未标注 RED 提交——TDD 先红后绿必须可复放（补 RED 标注；纯文档/版本号改动可不标）` })
+        }
+      }
+    }
   }
 
   if (on('base_fresh')) {
