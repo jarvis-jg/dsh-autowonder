@@ -31,13 +31,13 @@ squad 序列以 `ticket_init` 返回的 `squad.steps` 为准（自定义见 `squ
 
 `releasing` 在“需合并/部署”任一成立时执行（**tag 默认不打，需求方触发才打**，ADR-0003）；所有模式都经过 `testing`。
 
-> prototype（standard-ui 专属，0038 起）：ui-designer 高保真原型 = design+plan 输入 + implement 基座；clarifying 样张 ≠ 定稿，standard-ui 票样张可省；打回：形态错误回 prototype，视觉小修回 implement。
+> prototype（standard-ui 专属）：ui-designer 高保真原型 = design+plan 输入 + implement 基座；clarifying 样张 ≠ 定稿，standard-ui 票样张可省；打回：形态错误回 prototype，视觉小修回 implement。
 
 设计审查（可选）：design+plan 后若 squad 含 reviewer 且 `type=feature`，可追加 reviewing（限设计），REJECT 回 design+plan。
 
 ## 2. 步骤定义（产出一律在 evidence/）
 
-`intake`=你自己｜`clarifying`=`dh-aw-pm`（`prd.md`，按需 +`prototype.html`/`evals.md`）｜`prototype`=`dh-ui-designer`（`prototype.html`，多页 `prototype/`+`index.html`）｜`design+plan`=`dh-aw-architect`（`design.md`、`plan.md`）｜`implement`=dev 双岗择一 `dh-frontend-dev`｜`dh-backend-dev`（分支代码、`code-delivery.md`，按「开发岗路由」）｜`reviewing`=`dh-aw-reviewer`（`review.md`）｜`testing`=`dh-aw-qa`（`test-report.md`）｜`releasing`=`dh-aw-release`（`release.md`）｜`close`=你自己（`lessons.md`）。对照表见 `references/task-package-examples.md`。
+`intake`=你自己｜`clarifying`=`dh-aw-pm`｜`prototype`=`dh-ui-designer`（standard-ui）｜`design+plan`=`dh-aw-architect`｜`implement`=dev 双岗择一（按「开发岗路由」）｜`reviewing`=`dh-aw-reviewer`｜`testing`=`dh-aw-qa`｜`releasing`=`dh-aw-release`｜`close`=你自己；各步岗位×产出对照表见 `references/task-package-examples.md`。
 
 ## 3. 任务包模板（派工 prompt）
 
@@ -63,6 +63,7 @@ squad 序列以 `ticket_init` 返回的 `squad.steps` 为准（自定义见 `squ
 2. 返回且 verify+证据校验通过后：handoff（role/step/verdict/version/evidence，opens/closes 登记/核销，assumptions，next）。
 3. canProceed true → transition 推进；false → 按 §0 打回或 blocked。
 4. REJECT/FAIL：handoff（verdict=REJECT/FAIL，opens 登记 R-n/DEF-n）→ transition 回 implement 传 rounds；超限（评审 3 轮、测试 3 轮）→ transition（blocked，human+blocked_reason）。
+   **失败分流（0091）**：code→DEF 回 implement｜script→不建 DEF、回 testing 重派（每用例 ≤2）｜env→skipped+blocked｜indeterminate→blocked 交人；明细见 `references/task-package-examples.md`「失败分流路由」。
 5. BLOCKED：transition（blocked，assignee=human，原因与所需决策）；停止推进并汇报需求方。
 6. 不可逆风险（公约 §7）→ 立即 blocked。
 
@@ -127,7 +128,7 @@ squad 序列以 `ticket_init` 返回的 `squad.steps` 为准（自定义见 `squ
 
 ### 全局并发预算与限流降速
 
-预算读 `/concurrency` 实时值，开新专票会话前核对活跃数；子代理 429/超时激增或同轮多代理异常=限流信号 → 停开新单/专票、在途照常，10 分钟再评估，连续两轮仍限流 → 汇报需求方；基线 3 并发健康，每加一个专票会话观察一轮再叠加。细则见 `references/task-package-examples.md`。
+预算读 `/concurrency`；429/超时激增=限流信号 → 停开新单/专票、在途照常，10 分钟再评估，连续两轮 → 汇报需求方。细则见 `references/task-package-examples.md`。
 
 ## 常见坑速查（来自 lessons）
 <!-- flywheel: （dispatcher）子代理中断零通知——派工后必须做活性巡检 -->

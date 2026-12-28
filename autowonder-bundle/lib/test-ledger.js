@@ -10,7 +10,7 @@
  *
  * 消费 cases.json（WI-2026-0087 T1 契约）为在册清单：caseId 归一化匹配（TC-1/tc1/TC 1/TC_1 →
  * TC-1，仅 TC 系归一）、清单外拒绝并返回原因；同用例覆盖只留一条；非托管字段（如 T4 归因
- * classification/fault）原样保留。checkCaseIdCovered = case_id_covered_by_result，直接消费
+ * judge_ref）原样保留。checkCaseIdCovered = case_id_covered_by_result，直接消费
  * test-gate 的 coveredByAc/casesOf 归集（0087 review 接口提示）；extractAcIds 的范围简写展开
  * （0087 R-3）在 test-gate.js 落地，本模块的 AC 归集与它同源。
  *
@@ -24,13 +24,18 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { WID_RE, atomicWrite, nowLocal, parseFrontmatter, withLock } from './ticket-store.js'
 import { casesOf, coveredByAc, normAc } from './test-gate.js'
+import { CLASSIFICATIONS, classifyFailure } from './test-classify.js'
 
 /** results.json 数据契约（报告 P0-2 §建议字段）：状态四态；终态 = 非 running。 */
 export const RESULT_STATUSES = ['running', 'passed', 'failed', 'skipped']
 export const TERMINAL_STATUSES = ['passed', 'failed', 'skipped']
 export const RESULTS_VERSION = 1
-/** 工具托管字段（同用例覆盖时以本次上报为准）；条目里其余字段一律原样保留。 */
-export const MANAGED_FIELDS = ['caseId', 'status', 'error', 'evidence', 'report', 'durationMs', 'commit', 'updatedAt']
+/**
+ * 工具托管字段（同用例覆盖时以本次上报为准）；条目里其余字段一律原样保留。
+ * WI-2026-0091（0088 契约升级，非 breaking）：归因三字段 classification/fault/reason 由
+ * 0088「非托管保留」转为托管——该名字在 0088 从未被工具写入，实际无存量数据受影响。
+ */
+export const MANAGED_FIELDS = ['caseId', 'status', 'error', 'evidence', 'report', 'durationMs', 'commit', 'updatedAt', 'classification', 'fault', 'reason']
 
 const resultsOf = (doc) => (doc && typeof doc === 'object' && Array.isArray(doc.results) ? doc.results : [])
 const EMPTY_STATS = { total: 0, running: 0, passed: 0, failed: 0, skipped: 0 }
@@ -64,6 +69,19 @@ export function applyReport(existingDoc, report, { registry, ticket, branch, hea
   if ((status === 'failed' || status === 'skipped') && !(typeof report.error === 'string' && report.error.trim())) {
     return { ok: false, code: 'ERR_STATUS_NEEDS_ERROR', message: `status=${status} 必须附 error（失败原因 / 跳过理由）——无理由的失败不可入库` }
   }
+  // WI-2026-0091（报告 P0-4）归因参数校验：仅 failed/skipped 终态校验并入库；running 未到
+  // 终态、passed 同「passed 忽略 error」语义——归因参数一律忽略不校验不入库。
+  const wantAttribution = status === 'failed' || status === 'skipped'
+  if (wantAttribution && report.classification !== undefined && report.classification !== null && !CLASSIFICATIONS.includes(report.classification)) {
+    return { ok: false, code: 'ERR_BAD_CLASSIFICATION', message: `classification 必须为 ${CLASSIFICATIONS.join('|')}，收到：${JSON.stringify(report.classification)}` }
+  }
+  let fault
+  if (wantAttribution && report.fault !== undefined && report.fault !== null) {
+    if (!(typeof report.fault === 'string' && report.fault.trim())) {
+      return { ok: false, code: 'ERR_BAD_FAULT', message: `fault 必须为非空字符串（归责说明，如「选择器过期」「网络抖动」），收到：${JSON.stringify(report.fault)}` }
+    }
+    fault = report.fault.trim()
+  }
   if (report.durationMs !== undefined && !(typeof report.durationMs === 'number' && Number.isFinite(report.durationMs) && report.durationMs >= 0)) {
     return { ok: false, code: 'ERR_BAD_DURATION', message: `durationMs 必须为非负有限数字，收到：${JSON.stringify(report.durationMs)}` }
   }
@@ -88,6 +106,25 @@ export function applyReport(existingDoc, report, { registry, ticket, branch, hea
   if (report.durationMs !== undefined) entry.durationMs = report.durationMs
   if (report.commit !== undefined && report.commit !== null && String(report.commit).trim()) entry.commit = String(report.commit).trim()
   entry.updatedAt = now ?? nowLocal()
+  // T4 归因入库（契约 §1 矩阵）：failed 未显式给 → classifyFailure 建议值（机器建议）；
+  // 显式给 → 人工覆盖，reason 记录人工轨迹与机器原建议（审计可回溯）；skipped 仅显式给才入
+  // （env→skipped 分流载体）。reason/fault 与 classification 同为托管字段，覆盖重建不残留。
+  let classificationSource
+  if (wantAttribution) {
+    const verdict = classifyFailure(typeof entry.error === 'string' ? entry.error : '')
+    if (CLASSIFICATIONS.includes(report.classification)) {
+      entry.classification = report.classification
+      classificationSource = 'manual'
+      entry.reason = report.classification === verdict.classification
+        ? `人工指定（与机器建议一致）：${verdict.reason}`
+        : `人工覆盖（机器建议 ${verdict.classification}）：${verdict.reason}`
+    } else if (status === 'failed') {
+      entry.classification = verdict.classification
+      classificationSource = 'suggested'
+      entry.reason = `机器建议：${verdict.reason}`
+    }
+    if (fault !== undefined) entry.fault = fault
+  }
 
   const doc = existingDoc && typeof existingDoc === 'object' && !Array.isArray(existingDoc) ? { ...existingDoc } : {}
   doc.version = RESULTS_VERSION
@@ -100,7 +137,7 @@ export function applyReport(existingDoc, report, { registry, ticket, branch, hea
   if (i >= 0) list[i] = entry
   else list.push(entry)
   doc.results = list
-  return { ok: true, doc, entry, caseId, ...(prev ? { previousStatus: prev.status } : {}) }
+  return { ok: true, doc, entry, caseId, ...(classificationSource ? { classificationSource } : {}), ...(prev ? { previousStatus: prev.status } : {}) }
 }
 
 /**
@@ -216,6 +253,7 @@ export async function ticketTest(ws, args, deps = {}) {
       const s = summarize(casesDoc, applied.doc)
       return {
         id, action, caseId: applied.caseId, status: applied.entry.status, updatedAt: applied.entry.updatedAt,
+        ...(applied.classificationSource ? { classification: applied.entry.classification, classificationSource: applied.classificationSource } : {}),
         resultsJson: 'evidence/test/results.json', stats: s.stats, remaining: s.missing.length + s.stats.running,
         ...(applied.previousStatus !== undefined ? { previousStatus: applied.previousStatus } : {}),
       }
@@ -242,6 +280,7 @@ export async function ticketTest(ws, args, deps = {}) {
       caseId: r?.caseId,
       ...(r?.status !== undefined ? { status: r.status } : {}),
       ...(r?.updatedAt !== undefined ? { updatedAt: r.updatedAt } : {}),
+      ...(r?.classification !== undefined ? { classification: r.classification } : {}),
       ...(typeof r?.error === 'string' ? { error: r.error } : {}),
       ...(Array.isArray(r?.evidence) ? { evidence: r.evidence } : {}),
       ...(typeof r?.report === 'string' ? { report: r.report } : {}),

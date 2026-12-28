@@ -93,14 +93,16 @@ test('applyReport: durationMs 非法拒绝；evidence 字符串归一为数组',
 
 test('applyReport: 同用例覆盖只留一条；非托管字段保留、过期托管字段以新上报为准（AC1）', () => {
   const first = applyReport(null, { caseId: 'TC-1', status: 'failed', error: '期望 A 实际 B' }, { registry: new Map([['TC-1', 'TC-1']]) })
-  first.entry.classification = 'code' // 模拟 T4 归因等非托管字段已存在
+  first.entry.judge_ref = 'R-7' // 模拟非托管字段已存在（0091 起 classification/fault/reason 已转托管，见契约变更条目）
+  first.entry.classification = 'code'
   const second = applyReport(first.doc, { caseId: 'TC1', status: 'passed' }, { registry: new Map([['TC-1', 'TC-1']]) })
   assert.equal(second.ok, true)
   assert.equal(second.previousStatus, 'failed')
   const list = second.doc.results
   assert.equal(list.length, 1, '同用例覆盖只保留一条')
   assert.equal(list[0].status, 'passed')
-  assert.equal(list[0].classification, 'code', '非托管字段保留')
+  assert.equal(list[0].judge_ref, 'R-7', '非托管字段保留')
+  assert.equal(list[0].classification, undefined, '0091 起归因是托管字段：新上报未带即不残留旧值')
   assert.equal(list[0].error, undefined, '上次 failed 的 error 不残留到 passed')
 })
 
