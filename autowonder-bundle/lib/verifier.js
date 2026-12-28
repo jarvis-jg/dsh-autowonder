@@ -6,9 +6,9 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtemp, rm, readFile, writeFile, access, readdir, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { tmpdir } from 'node:os'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { spawnShellArgs } from './platform.js'
 import { isBlocking, parseFrontmatter } from './ticket-store.js'
 import { checkCases, casesOf, extractAcIds, normAc } from './test-gate.js'
@@ -214,7 +214,11 @@ export async function verify(ws, args, deps = {}) {
     return { id: args.id, pass: false, results: [], error: `repo 不存在或未在 frontmatter 指定：${repo}` }
   }
   const git = (...a) => run('git', a, repo)
-  const npm = () => runCmd(testCmd, repo)
+  // WI-2026-0097 (engine-r1/P-1): 默认命令「子目录探测」——args.test_cmd 未显式传入时，在 repo 内
+  // 就近定位最近的 package.json（根优先，其次一层子目录字典序），npm test 在其所在目录执行；
+  // 显式 test_cmd 仍最高优先级不探测（向后兼容）；根仓与无 package.json 仓回退根 → 行为不变。
+  const testDir = args.test_cmd ? repo : nearestPackageDir(repo)
+  const npm = () => runCmd(testCmd, testDir)
 
   const delivery = await read('code-delivery.md')
   const deliveryHead = sha(fieldFromMarkdown(delivery, 'head_commit')) || sha(delivery)
@@ -268,7 +272,9 @@ export async function verify(ws, args, deps = {}) {
     const br = await git('rev-parse', `${branch}^{commit}`)
     const onBranch = sha(co.stdout) === sha(br.stdout)
     const r = onBranch ? await npm() : await { code: -1, stdout: '', stderr: `HEAD 不在 ${branch} 上（HEAD=${sha(co.stdout)?.slice(0, 12)}），未运行` }
-    results.push({ check: 'tests_green', pass: r.code === 0, detail: `${testCmd} → exit ${r.code}；${head(pickSummary(r.stdout + r.stderr), 160)}` })
+    // 子目录自动定位时 detail 标注实际落点（0082 K-1 的 ENOENT 假失败曾无法从 detail 看出原因）。
+    const where = testDir === repo ? '' : ` @ ${relative(repo, testDir)}`
+    results.push({ check: 'tests_green', pass: r.code === 0, detail: `${testCmd}${where} → exit ${r.code}；${head(pickSummary(r.stdout + r.stderr), 160)}` })
   }
 
   // ── WI-2026-0089 (报告 P0-3)：测试级确定性门禁（testing 步自动并入；显式 checks 可单选）──
@@ -576,6 +582,18 @@ export async function verify(ws, args, deps = {}) {
 }
 
 async function npmIn(cwd, testCmd, runCmd) { return runCmd(testCmd, cwd) }
+// WI-2026-0097 (engine-r1/P-1): repo 内「最近 package.json」定位——根有则取根；否则一层子目录按
+// 字典序取第一个含 package.json 者；都没有（含 root 不可读防御）→ 原样返回 root，行为不变。
+// 只探测默认命令（未显式传 test_cmd）——显式命令的 cwd 语义是既有契约，不得改写。
+function nearestPackageDir(root) {
+  if (existsSync(join(root, 'package.json'))) return root
+  try {
+    for (const name of readdirSync(root).sort()) {
+      if (existsSync(join(root, name, 'package.json'))) return join(root, name)
+    }
+  } catch { /* root 不可读 → 回退 root（随后的执行会如实报错） */ }
+  return root
+}
 function pickSummary(s) {
   const m = s.match(/ℹ (tests|pass|fail) \d+/g) || s.match(/\d+ passed|\d+ failed/gi) || []
   return m.join(' ') || s.trim().split('\n').slice(-2).join(' ')

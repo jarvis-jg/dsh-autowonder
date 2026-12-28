@@ -66,7 +66,7 @@ test('patch declares exactly the five D1 rows in order, all default-on (no disab
 
 test('every row name resolves through package.json exports to an existing entry file', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '3.12.0', '新功能按 minor 升级（WI-2026-0093 结果新鲜度：用例级 case_hash+action=stale 定向复测清单+finalize 回归记录表 regression+qa SKILL 定向复测策略节；上一锚 3.11.0 = 0092 测试修复防作弊护栏）')
+  assert.equal(pkg.version, '3.13.0', '新功能按 minor 升级（WI-2026-0097 引擎提案 engine-r1/P-1：ticket_verify 子目录仓 test_cmd 自动定位——默认 npm test 就近定位最近 package.json 就近执行，显式 test_cmd 最高优先级；上一锚 3.12.0 = 0093 结果新鲜度）')
   for (const [, name] of PATCH_ROWS.slice(1)) {
     const sub = '.' + name.slice('@local/dsh-autowonder'.length) // './projects'
     const entry = pkg.exports[sub]
