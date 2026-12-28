@@ -66,7 +66,7 @@ test('patch declares exactly the five D1 rows in order, all default-on (no disab
 
 test('every row name resolves through package.json exports to an existing entry file', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '3.11.0', '新功能按 minor 升级（WI-2026-0092 测试修复防作弊护栏：lib/test-diff-guard.js 五类拦截+CLI+test_integrity 顺带检查+qa/reviewer 两岗 SKILL 段；上一锚 3.10.0 = 0091 失败归因分流）')
+  assert.equal(pkg.version, '3.12.0', '新功能按 minor 升级（WI-2026-0093 结果新鲜度：用例级 case_hash+action=stale 定向复测清单+finalize 回归记录表 regression+qa SKILL 定向复测策略节；上一锚 3.11.0 = 0092 测试修复防作弊护栏）')
   for (const [, name] of PATCH_ROWS.slice(1)) {
     const sub = '.' + name.slice('@local/dsh-autowonder'.length) // './projects'
     const entry = pkg.exports[sub]

@@ -493,3 +493,114 @@ test('0091 非 breaking: 旧账无归因字段 → status/finalize 照常跑，�
     assert.equal(again.classification, 'env', '旧条目重报即补上归因')
   } finally { await cleanup() }
 })
+
+/* ── WI-2026-0093 (报告 AW-T6)：用例级 case_hash 指纹 / action=stale 定向复测清单 / finalize 回归表 ── */
+
+test('0093 applyReport: 用例级 case_hash 入库且键序无关；对象语义改动 → 指纹变（AC1 stale 判据）；条目级 head_commit 盖章', async () => {
+  const { ws, testDir, cleanup } = await world()
+  try {
+    await report(ws, { caseId: 'TC-1', status: 'passed' })
+    const after = async () => (await readResults(testDir)).results.find((r) => r.caseId === 'TC-1')
+    const first = await after()
+    assert.ok(/^[0-9a-f]{64}$/.test(first.case_hash), 'case_hash 是 sha256 hex')
+    assert.equal(first.head_commit, 'aaaa1111', '条目级 head_commit 盖章（回归表分轮数据源）')
+    // 键序重排（对象语义不变）→ 指纹必须不变，不误报 stale
+    const raw = JSON.parse(await readFile(join(testDir, 'cases.json'), 'utf8'))
+    const reordered = { ...raw, cases: raw.cases.map((c) => ({ title: c.title, id: c.id, type: c.type, priority: c.priority, covers: c.covers, steps: c.steps })) }
+    await writeFile(join(testDir, 'cases.json'), JSON.stringify(reordered), 'utf8')
+    await report(ws, { caseId: 'TC-1', status: 'passed' })
+    assert.equal((await after()).case_hash, first.case_hash, '键序重排不换指纹')
+    // 对象语义改动（title 修订）→ 指纹必须变
+    const bumped = { ...raw, cases: raw.cases.map((c) => (c.id === 'TC-1' ? { ...c, title: '用例 TC-1（修订）' } : c)) }
+    await writeFile(join(testDir, 'cases.json'), JSON.stringify(bumped), 'utf8')
+    await report(ws, { caseId: 'TC-1', status: 'passed' })
+    assert.notEqual((await after()).case_hash, first.case_hash, '用例对象改动 → 指纹变')
+  } finally { await cleanup() }
+})
+
+test('0093 ticketTest stale: 定向复测清单 = failed 待复测 + case_hash 过期；fresh 与 orphan 不进（AC2）', async () => {
+  const { ws, testDir, cleanup } = await world()
+  try {
+    await report(ws, { caseId: 'TC-1', status: 'passed' })
+    await report(ws, { caseId: 'TC-2', status: 'failed', error: '期望 A 实际 B' })
+    await report(ws, { caseId: 'TC-3', status: 'skipped', error: '环境未就绪' })
+    await report(ws, { caseId: 'TC-2', status: 'failed', error: '第二轮仍失败' })
+    // 改 TC-2 与 TC-3 的用例定义（对象变化、结果未重跑）
+    const raw = JSON.parse(await readFile(join(testDir, 'cases.json'), 'utf8'))
+    raw.cases = raw.cases.map((c) => (c.id === 'TC-3' ? { ...c, steps: [{ step: 'S01', action: '改为探查', expected: '达成' }] } : c.id === 'TC-2' ? { ...c, title: '用例 TC-2（修订）' } : c))
+    await writeFile(join(testDir, 'cases.json'), JSON.stringify(raw), 'utf8')
+    const out = await ticketTest(ws, { id: ID, action: 'stale' })
+    assert.equal(out.action, 'stale')
+    const rows = Object.fromEntries(out.rerun.map((r) => [r.caseId, r]))
+    assert.deepEqual(out.rerun.map((r) => r.caseId).sort(), ['TC-2', 'TC-3'], 'TC-1 fresh 不进清单')
+    assert.ok(rows['TC-2'].reason.includes('failed') && rows['TC-2'].reason.includes('过期'), `failed+过期双标：${rows['TC-2'].reason}`)
+    assert.ok(rows['TC-3'].reason.includes('过期') && !rows['TC-3'].reason.includes('failed'), `skipped 只标过期：${rows['TC-3'].reason}`)
+    assert.deepEqual(out.stats.failed, 1)
+    assert.ok(String(out.hint).includes('全量'), 'hint 保留全量终验口径（门禁不动）')
+    // orphan（清单外残留）不进定向清单——归 finalize orphans 管
+    const file = await readResults(testDir)
+    file.results.push({ caseId: 'TC-99', status: 'failed', error: '清单外', case_hash: 'x'.repeat(64) })
+    await writeFile(join(testDir, 'results.json'), JSON.stringify(file), 'utf8')
+    const out2 = await ticketTest(ws, { id: ID, action: 'stale' })
+    assert.ok(!out2.rerun.some((r) => r.caseId === 'TC-99'), 'orphan 不进定向清单')
+  } finally { await cleanup() }
+})
+
+test('0093 stale 兼容: 旧账无 case_hash 只按 failed 圈清单不误报过期；无 evidence/test → 降级跳过', async () => {
+  const { ws, testDir, cleanup } = await world()
+  try {
+    await writeFile(join(testDir, 'results.json'), JSON.stringify({
+      version: 1, ticket: ID, results: [
+        { caseId: 'TC-1', status: 'passed', updatedAt: '2026-01-01T00:00:00' },
+        { caseId: 'TC-2', status: 'failed', error: '旧账失败', updatedAt: '2026-01-01T00:00:00' },
+      ],
+    }), 'utf8')
+    const out = await ticketTest(ws, { id: ID, action: 'stale' })
+    assert.deepEqual(out.rerun.map((r) => r.caseId), ['TC-2'], '旧账 failed 进清单（failed 待复测），passed 不因缺 case_hash 误报')
+    assert.ok(!out.rerun[0].reason.includes('过期'), '旧账无指纹不判过期')
+  } finally { await cleanup() }
+  const ws2 = await mkdtemp(join(tmpdir(), 'aw-ledger-stale-'))
+  try {
+    const dir2 = join(ws2, 'tickets', ID)
+    await mkdir(join(dir2, 'evidence'), { recursive: true })
+    await writeFile(join(dir2, 'TICKET.md'), FM, 'utf8')
+    const st = await ticketTest(ws2, { id: ID, action: 'stale' })
+    assert.equal(st.skipped, true, '无 evidence/test/ → stale 降级跳过（docs-only 兼容）')
+    assert.deepEqual(st.rerun, [])
+  } finally { await rm(ws2, { recursive: true, force: true }) }
+})
+
+test('0093 finalize regression: 回归记录表自动生成——按 head_commit 分轮、四列口径（AC3）', async () => {
+  const { ws, cleanup } = await world()
+  try {
+    // 账本模型（0088 同用例覆盖只留一条 + 条目盖最新 head_commit）→ 回归表=账本留存视角：
+    // TC-1 条目最终归属 bbbb 轮（通过）、TC-2 条目归属 aaaa 轮（失败），据此独立推导期望。
+    await report(ws, { caseId: 'TC-1', status: 'failed', error: '首轮失败' })
+    await report(ws, { caseId: 'TC-2', status: 'failed', error: '首轮失败' })
+    await report(ws, { caseId: 'TC-1', status: 'passed', head_commit: 'bbbb2222' })
+    const out = await ticketTest(ws, { id: ID, action: 'finalize' })
+    const lines = out.regression.split('\n')
+    assert.equal(lines[0], '| 轮次 | head_commit | 重跑用例 | 结果 |', '四列表头（qa 报告照抄口径）')
+    assert.equal(lines.length, 4, '两轮两行 + 表头两行')
+    assert.ok(lines[2].includes('aaaa1111') && lines[2].includes('TC-2') && lines[2].includes('失败'), lines[2])
+    assert.ok(lines[3].includes('bbbb2222') && lines[3].includes('TC-1') && lines[3].includes('通过'), lines[3])
+  } finally { await cleanup() }
+})
+
+test('0093 regression 兼容: 旧账条目缺 head_commit 回退 doc 级，均无记 —；空账 regression 为空串', async () => {
+  const { ws, testDir, cleanup } = await world()
+  try {
+    await writeFile(join(testDir, 'results.json'), JSON.stringify({
+      version: 1, ticket: ID, head_commit: 'cccc3333',
+      results: [{ caseId: 'TC-1', status: 'failed', error: '旧账失败', updatedAt: '2026-01-01T00:00:00' }],
+    }), 'utf8')
+    const out = await ticketTest(ws, { id: ID, action: 'finalize' })
+    assert.ok(out.regression.split('\n')[2].includes('cccc3333'), '条目缺 head_commit 回退 doc 级')
+    await writeFile(join(testDir, 'results.json'), JSON.stringify({ version: 1, ticket: ID, results: [{ caseId: 'TC-1', status: 'failed', error: '无戳' }] }), 'utf8')
+    const out2 = await ticketTest(ws, { id: ID, action: 'finalize' })
+    assert.ok(out2.regression.split('\n')[2].includes('—'), '两端皆无 head_commit 记 —')
+    await writeFile(join(testDir, 'results.json'), JSON.stringify({ version: 1, ticket: ID, results: [] }), 'utf8')
+    const out3 = await ticketTest(ws, { id: ID, action: 'finalize' })
+    assert.equal(out3.regression, '', '空账 regression 为空串')
+  } finally { await cleanup() }
+})
