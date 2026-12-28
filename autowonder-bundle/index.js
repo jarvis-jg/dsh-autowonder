@@ -174,6 +174,11 @@ const TEST_CASE_ROW = {
     report: S.str, durationMs: S.num, commit: S.str, classification: S.str,
   },
 }
+/** WI-2026-0093 (报告 AW-T6)：stale 定向复测清单行（failed 待复测 + case_hash 过期，带 reason）。 */
+const TEST_RERUN_ROW = {
+  type: 'object', additionalProperties: false, required: ['caseId', 'reason'],
+  properties: { caseId: S.str, status: S.str, reason: S.str },
+}
 const TEST_OUTPUT_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['id', 'action'],
   properties: {
@@ -181,6 +186,8 @@ const TEST_OUTPUT_SCHEMA = {
     // report：本次上报回执
     caseId: S.str, status: S.str, previousStatus: S.str, updatedAt: S.str, resultsJson: S.str, remaining: S.num,
     classification: S.str, classificationSource: S.str,
+    // stale / finalize（0093）：定向复测清单 + 回归记录表（四列 markdown）；report 的 caseHash = 用例级指纹
+    rerun: { type: 'array', items: TEST_RERUN_ROW }, regression: S.str, caseHash: S.str,
     // status / finalize：总账统计（total/running/passed/failed/skipped）
     stats: TEST_STATS, cases: { type: 'array', items: TEST_CASE_ROW }, missing: S.strArr, orphans: S.strArr,
     skipped: S.bool, hint: S.str, casesJson: S.str,
@@ -434,11 +441,12 @@ ctx.tools.register(defineTool({
 - report：上报/更新一条用例 {caseId, status: running|passed|failed|skipped, error?, evidence?, report?, durationMs?, commit?, classification?, fault?}；只接受 cases.json 在册用例（TC-1/TC1/tc 1 归一化匹配），failed/skipped 必须附 error 理由；withLock+atomicWrite 串行合并，同用例覆盖、非托管字段保留；返回当前状态与剩余数。WI-2026-0089（0088 R-1/R-2 随票修）：status=passed 时附带 error 忽略不入库（契约语义「passed 忽略 error」）；error 入库存原文（仅 trim），markdown 转义/换行折叠收敛在 finalize 渲染层（写读分离）；doc 级盖 cases_hash（cases.json 原文 sha256，供 ticket_verify test_freshness 比对改用例未重跑）。WI-2026-0091（报告 P0-4 失败归因分流）：failed/skipped 终态可带 classification（script|code|env|indeterminate）与 fault?（归责说明）——failed 未显式给 classification 时按 error 自动建议入库（回执 classificationSource=suggested），显式给即人工覆盖（manual），reason 记录建议/覆盖轨迹；passed/running 忽略归因参数；分流路由：code→DEF 回 implement｜script→不建 DEF、回 testing 重派（每用例 ≤2）｜env→skipped+blocked｜indeterminate→blocked 交人（明细见 dispatcher sdlc-pipeline §5 与 references）。
 - status：按状态统计（total/running/passed/failed/skipped）+ 逐用例摘要 + 未上报（missing）/清单外（orphans）清单。
 - finalize：要求全部在册用例终态；渲染含状态列的结果表（matrix，粘进 test-report.md 用例表核对；passed 行不显示 error 列）；附 test-report.md 用例覆盖核对。
+- stale（WI-2026-0093 报告 AW-T6 结果新鲜度）：定向复测清单 rerun——failed 待复测 + case_hash 过期用例（report 时条目级已盖 case_hash=该用例对象 sha256 与 head_commit；0089 cases_hash 是总账级，本票到用例级；键序重排不换指纹；旧账无 case_hash 不误报过期；清单外残留归 finalize orphans 不进清单）。qa 照清单重跑后逐条重新上报；全量终验保留——tests_green 门禁不放松。finalize 回执另增 regression 回归记录表（轮次/head_commit/重跑用例/结果四列，qa test-report 回归记录节照抄工具输出；账本同用例只留一条，行=账本各轮留存视角）。
 兼容：工单无 evidence/test/cases.json → report 明确报错（ERR_NO_CASES）、status/finalize 降级跳过（docs-only/旧票）。工单 ID 格式非法 → ERR_BAD_TICKET_ID（与 ticket-store 同口径，0088 QA 观察项统一）。`,
     parameters: {
       workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' },
       id: { type: 'string', required: true, description: '工单 ID' },
-      action: { type: 'string', required: true, description: 'report | status | finalize' },
+      action: { type: 'string', required: true, description: 'report | status | finalize | stale' },
       caseId: { type: 'string', description: 'report 必填：用例 id（TC-1 / TC1 / tc 1 归一化匹配 cases.json 在册清单）' },
       status: { type: 'string', description: 'report 必填：running | passed | failed | skipped' },
       error: { type: 'string', description: 'failed/skipped 必填：失败原因或跳过理由' },

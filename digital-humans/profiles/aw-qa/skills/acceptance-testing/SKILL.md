@@ -110,8 +110,16 @@ node autowonder-bundle/lib/test-diff-guard.js --ticket <工单目录> --case <ca
 （未覆盖的 AC、环境限制、探查发现但未定为缺陷的问题）
 
 ## 回归记录（返工后追加）
-| 轮次 | head_commit | 结果 | 说明 |
+回归记录表由 `ticket_test finalize` 回执的 `regression` 字段自动生成（轮次 / head_commit / 重跑用例 / 结果四列），照抄进下表，不手拼：
+
+| 轮次 | head_commit | 重跑用例 | 结果 |
 |---|---|---|---|
+
+### 定向复测策略（AW-T6）
+- 返工后先跑 `ticket_test action=stale` 拿定向复测清单 `rerun`：failed 已修好用例 + case_hash 过期用例（用例定义改动后旧结果不可信）；旧账无 case_hash 不误报。
+- 只照清单重跑并逐条 `ticket_test report` 重新上报（同用例覆盖原条目）；不在清单的用例不重跑。
+- 全量终验保留：全部修复完 / 发布前仍跑一次全量——**tests_green 全量门禁不放松**，定向复测是执行策略，不是门禁豁免。
+- 回归表是账本留存视角：同用例多轮以最终一条为准（head_commit 为该用例最后一次执行的提交）。
 ```
 
 **结论规则**：ticket_test finalize pass=false（有 running 残留 / missing 未上报 / orphans 清单外）不得写 PASS；任一 AC 无通过用例，或存在 major 及以上缺陷 → FAIL；环境不可用导致关键 AC 无法验证 → BLOCKED；其余 PASS。
