@@ -76,6 +76,9 @@ const TRANSITION_SCHEMA = {
     // 条件字段：hint=仍有阻塞时；lessons*/promoteError=status done 时；ruleGapsOpen=done 且有 open gaps；delegationHint=调用者无派工权时（index.js 补写）
     hint: S.str, delegationHint: S.str, lessonsIndexed: S.num, lessonsIndexError: S.str,
     lessonsPromoted: S.strArr, promoteError: S.str, ruleGapsOpen: S.num,
+    // WI-2026-0095：nextHint=0051 的目标步 stepHints 回传（squads yaml 带提示时；ticket-store.js 补写）——
+    // decision 等带提示载体漏声明即炸 transition 输出校验（0094 同族实证）。
+    nextHint: S.str,
   },
 }
 
@@ -107,7 +110,12 @@ const FM_SCHEMA = {
 }
 const SQUAD_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['name', 'steps', 'roles'],
-  properties: { name: S.str, steps: S.strArr, roles: S.strArr },
+  properties: {
+    name: S.str, steps: S.strArr, roles: S.strArr,
+    // WI-2026-0095：stepHints=0051 loadSquads 解析的可选字段（squads yaml 每步一句话提示）——
+    // init created/exists 分支 out.squad 会原样带出；decision 等带提示载体漏声明即炸输出校验（0094 实证）。
+    stepHints: S.strArr,
+  },
 }
 const LESSON_HINT = {
   type: 'object', additionalProperties: false, required: ['id', 'title', 'body', 'tags', 'from'],
