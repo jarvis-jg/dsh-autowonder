@@ -194,3 +194,27 @@
 - **限流信号**：子代理 429/超时激增或同轮多代理异常 → 判限流。
 - **降速**：停开新工单/专票会话，在途照常，10 分钟再评估；连续两轮仍限流 → 汇报需求方。
 - **基线**：3 并发健康；每加一个专票会话观察一轮再叠加。
+
+## testing 门禁判据（WI-2026-0089；下沉自 SKILL §4）
+
+`ticket_verify` 在 testing 步自动并入测试级五检查，确定性校验 QA 的 cases.json/results.json 证据：
+- `test_cases`：cases.json 在场/schema 合法/AC 覆盖 100%（无 PRD 票从 TICKET.md 验收标准取编号）；
+- `test_results`：results.json 在场/全终态（无 running 残留）/failed·skipped 有理由/passed·failed 有存在的 evidence（路径存在且非空）或 report 摘要；
+- `test_pass`：所有 AC ≥1 通过用例、无 failed、无 open major DEF（读 registry）——不做降级通过；
+- `test_freshness`：results.head_commit == 分支 HEAD；cases.json 在最近一次上报后被改动（cases_hash 失配）→ FAIL（定向重跑）；
+- `test_integrity`：改动含业务代码且未标 RED 提交 → FAIL（堵 red_replay skip-pass 口子）。
+
+正文口径：**不需要也不得**在 checks 里手写这些名字来「补做」；docs-only/无 evidence/test/ 的票整组自动跳过不误报。任一 test_* fail → 打回 QA 并贴 detail（QA 用 `ticket_test report` 补齐对应用例后重验）。
+
+## 流水线选择规则（下沉自 SKILL §「流水线选择规则」）
+
+明示 > 池条目 > 此表：
+
+- 明确 bug/依赖升级/配置调整 → quickfix
+- 一句话文档/微小改动 → solo
+- 常规 feature → standard
+- UI 重度需求 → standard-ui
+- 大量未知需先澄清 → fullchain
+- 选型/规范/不产码 → decision
+- 从零建项目 → greenfield
+- 拿不准 → standard（兜底宁全勿缺）
