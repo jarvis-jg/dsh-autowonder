@@ -18,6 +18,7 @@ import {
   RESULT_STATUSES, normCaseId, applyReport, summarize, checkCaseIdCovered, renderResultMatrix, ticketTest,
 } from '../lib/test-ledger.js'
 import { casesOf, coveredByAc, checkCases } from '../lib/test-gate.js'
+import { readTicket } from '../lib/ticket-store.js'
 
 const ID = 'WI-2099-0088'
 const caseEntry = (id, covers) => ({
@@ -325,4 +326,26 @@ test('ticketTest: cases.json 坏 JSON → ERR_BAD_CASES；未知工单 → ERR_U
     await assert.rejects(ticketTest(ws2, { id: ID, action: 'status' }), (e) => e.message.startsWith('ERR_UNKNOWN_TICKET'))
     await assert.rejects(ticketTest(ws2, { id: ID, action: 'nope' }), (e) => e.message.startsWith('ERR_BAD_ACTION'))
   } finally { await rm(ws2, { recursive: true, force: true }) }
+})
+
+/* ── 看板兼容（AC4 ⑤）：readTicket 的 evidence 列表放开 evidence/test/*.json ── */
+
+test('readTicket: evidence 列表追加 test/*.json（前缀 test/，排序稳定）；.md 条目在前口径不变', async () => {
+  const { ws, dir, testDir, cleanup } = await world()
+  try {
+    await writeFile(join(dir, 'evidence', 'prd.md'), '# prd', 'utf8')
+    await writeFile(join(testDir, 'results.json'), '{"version":1,"results":[]}', 'utf8')
+    const t = await readTicket(ws, ID)
+    assert.deepEqual(t.evidence, ['prd.md', 'test/cases.json', 'test/results.json'])
+  } finally { await cleanup() }
+})
+
+test('readTicket: 无 evidence/test/ 子目录（旧票/docs-only）→ evidence 口径与从前一致，看板不崩（AC4）', async () => {
+  const { ws, dir, cleanup } = await world({ withCases: false })
+  try {
+    await rm(join(dir, 'evidence', 'test'), { recursive: true, force: true })
+    await writeFile(join(dir, 'evidence', 'prd.md'), '# prd', 'utf8')
+    const t = await readTicket(ws, ID)
+    assert.deepEqual(t.evidence, ['prd.md'])
+  } finally { await cleanup() }
 })
