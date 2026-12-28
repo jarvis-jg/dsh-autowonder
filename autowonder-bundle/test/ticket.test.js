@@ -15,6 +15,7 @@ import {
 } from '../lib/ticket-store.js'
 import { verify } from '../lib/verifier.js'
 import { realVerifyDeps } from '../test-support/verify-deps.js'
+import { residueTolerable } from '../test-support/residue-tolerance.js'
 import { createFixtureRepo, destroyFixtureRepo } from './helpers/fixture-repo.js'
 
 // WI-2026-0017: self-built git fixture replaces the gitignored external demo repo.
@@ -185,23 +186,12 @@ test('verifier: head_match / artifact_gate / tag_points / residue against demo-a
     const g = await verify(ws, { id, checks: ['tests_green'], main: mainSha, tag, branch_override: 'main' }, realVerifyDeps)
     // 0089 DEF-1（返工 2，QA 探针实证）：residue 的 tmp 子项扫全局 os.tmpdir()——跨测试文件共享态，
     // 与并发兄弟夹具（verify-test-gate RED 复放的 aw-red-* worktree tmp 目录）互踩 → 误判红。与
-    // windows-compat W4（0089 R-1）同类暴露点同一模式：复扫稳定性判据——6×500ms 逐拍交集，交集空
-    // （条目全消失或持续更迭）= 兄弟瞬时互踩 → 容忍；交集非空（每拍都在的稳定核）= 真残留 → 保持红。
-    // worktrees/进程段不参与容忍；产品 residue 语义未动，仍是硬检查（真残留仍红）。改动最小化，
-    // 不抽共享助手（两测分属不同文件，W4 注释有同款判据全文）。
+    // windows-compat W4（0089 R-1）同类暴露点同一模式：复扫稳定性判据抽到
+    // test-support/residue-tolerance.js（WI-2026-0090，抽出可测以便模拟「进程泄漏 ∩ tmp 瞬时互踩」；
+    // 判据与原内联版同款；产品 residue 语义未动，仍是硬检查——真残留/进程泄漏仍红）。
     const residue = v.results.find((x) => x.check === 'residue')
-    const segOf = (name, d) => (String(d).match(new RegExp(`${name}=([^；]*)`)) || [])[1] || ''
-    let residueTolerated = false
-    if (residue && residue.pass === false && segOf('worktrees', residue.detail) === '1'
-        && segOf('tmp', residue.detail) && segOf('tmp', residue.detail) !== '无') {
-      let stable = new Set(segOf('tmp', residue.detail).split(',').filter(Boolean))
-      for (let i = 0; i < 6 && stable.size; i++) {
-        await new Promise((res) => setTimeout(res, 500))
-        const now = (await readdir(tmpdir())).filter((x) => /^(aw-red-|wi-)/.test(x))
-        stable = new Set([...stable].filter((x) => now.includes(x)))
-      }
-      residueTolerated = !stable.size
-    }
+    const residueTolerated = await residueTolerable(residue,
+      async () => (await readdir(tmpdir())).filter((x) => /^(aw-red-|wi-)/.test(x)))
     for (const r of g.results) assert.equal(r.pass, true, `${r.check}: ${r.detail}`)
     for (const r of v.results) {
       assert.ok(r.pass === true || (r === residue && residueTolerated),
@@ -214,4 +204,18 @@ test('verifier: head_match / artifact_gate / tag_points / residue against demo-a
     const bad = await verify(ws, { id, checks: ['tag_points'], tag: 'v0.0.0-does-not-exist', main: mainSha }, realVerifyDeps)
     assert.equal(bad.results[0].pass, false)
   } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+/* ── WI-2026-0090（0089 R-3）：容忍前置——进程段非空（泄漏嫌疑）→ 不容忍，保持红 ── */
+
+test('0089 R-3: 容忍前置——进程段非空 + tmp 瞬时互踩（交集空）→ 不容忍（进程泄漏不放行）', async () => {
+  const detail = 'worktrees=1；tmp=aw-red-transient；server 进程=12345 node src/server.js | 12346 npm start'
+  const tolerated = await residueTolerable({ pass: false, detail }, async () => [])
+  assert.equal(tolerated, false, '进程段非空=泄漏嫌疑 → 不容忍保持红；tmp 互踩不得连带放行进程红')
+})
+
+test('0089 R-3: 对照——进程段=无 + tmp 瞬时互踩（交集空）→ 容忍生效（DEF-1 判据不变）', async () => {
+  const detail = 'worktrees=1；tmp=aw-red-transient；server 进程=无'
+  const tolerated = await residueTolerable({ pass: false, detail }, async () => [])
+  assert.equal(tolerated, true, '进程干净 + 兄弟瞬时互踩 → 容忍（0089 DEF-1 语义保持）')
 })

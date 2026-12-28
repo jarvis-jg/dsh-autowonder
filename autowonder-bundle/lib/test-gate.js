@@ -253,8 +253,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(2)
   }
   if (args.includes('--matrix')) {
-    const doc = JSON.parse(await readFile(join(ws, 'tickets', id, 'evidence', 'test', 'cases.json'), 'utf8'))
-    console.log(renderMatrix(doc))
+    // 0087 R-2：缺失/坏 JSON → 友好提示 + exit 2（与 gate 路径的用法错/解析失败同口径），不再裸抛堆栈
+    try {
+      const doc = JSON.parse(await readFile(join(ws, 'tickets', id, 'evidence', 'test', 'cases.json'), 'utf8'))
+      console.log(renderMatrix(doc))
+    } catch (e) {
+      console.error(`--matrix：读取/解析 cases.json 失败（${String(e?.message ?? e).slice(0, 160)}）。` +
+        `路径应为 tickets/<ticketId>/evidence/test/cases.json（缺失或坏 JSON）；先用门禁命令核验：node lib/test-gate.js <workspace> <ticketId>`)
+      process.exit(2)
+    }
   } else {
     const res = await testGate(ws, id)
     console.log(JSON.stringify(res, null, 2))

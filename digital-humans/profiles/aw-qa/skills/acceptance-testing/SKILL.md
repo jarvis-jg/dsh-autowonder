@@ -113,6 +113,7 @@ ticket_test(workspace=<工作区根>, id=<工单ID>, action=finalize)   # 全终
 ## 常见坑速查（来自 lessons）
 - **results.json 单一写方（0088）**：逐用例状态只经 ticket_test 上报；手改 results.json = 造假，工具遇损坏账本直接拒读（ERR_BAD_RESULTS），结论以 ticket_test status/finalize 返回为准。
 - **cases.json 是用例权威**：手写矩阵、手改 gate.json 绕过门禁 = 造假；矩阵一律 `--matrix` 渲染，结论以 gate.json 为准。
+- **AC 提取防漏（0087 R-3）**：PRD 需逐条列 AC 编号；范围简写（AC1-AC5）虽已支持区间展开（0088 R-3），工单未逐条列 AC 时必须显式传 acIds，防覆盖校验 universe 不完整致假 PASS。
 - **断言来源抽查**：独立核验期望值是否由 AC 推导，标 `assertion_provenance: actual-run|inferred`。
 - 独立复跑（worktree 复放 RED、重跑 npm test），不信上棒口头的"绿了"。
 - 进程三重证据：`lsof -a -c node`（别 `| grep node`，会误配表头）、`pgrep 'src/serv[e]r.js'` 括号技巧、git status 干净。

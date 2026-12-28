@@ -13,6 +13,7 @@ import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
+import { execFile } from 'node:child_process'
 
 import { checkCases, extractAcIds, renderMatrix, testGate, coveredByAc, casesOf } from '../lib/test-gate.js'
 
@@ -88,10 +89,25 @@ test('checkCases: schema——非法 type/priority/automation.kind/空 covers/�
   }
 })
 
-test('checkCases: version≠1 / ticket 与工单不符 / requirement_hash 非字符串 → schema FAIL', () => {
-  const res = checkCases({ ...validDoc(), version: 2, ticket: 'WI-OTHER-1', requirement_hash: 42 }, { acIds: AC_IDS_5, expectedTicket: ID })
-  assert.equal(findCheck(res, 'schema').pass, false)
-  assert.equal(findCheck(res, 'schema').detail.includes('WI-OTHER-1'), true)
+test('checkCases: schema 子规则独立——version≠1 → FAIL 且 detail 指名 version（0087 R-1 拆子断言）', () => {
+  const res = checkCases({ ...validDoc(), version: 2 }, { acIds: AC_IDS_5, expectedTicket: ID })
+  const schema = findCheck(res, 'schema')
+  assert.equal(schema.pass, false)
+  assert.equal(schema.detail.includes('version'), true, schema.detail)
+})
+
+test('checkCases: schema 子规则独立——requirement_hash 非字符串 → FAIL 且 detail 指名字段（0087 R-1 拆子断言）', () => {
+  const res = checkCases({ ...validDoc(), requirement_hash: 42 }, { acIds: AC_IDS_5, expectedTicket: ID })
+  const schema = findCheck(res, 'schema')
+  assert.equal(schema.pass, false)
+  assert.equal(schema.detail.includes('requirement_hash'), true, schema.detail)
+})
+
+test('checkCases: schema——ticket 与工单不符 → FAIL 且 detail 指名工单号（防护保留）', () => {
+  const res = checkCases({ ...validDoc(), ticket: 'WI-OTHER-1' }, { acIds: AC_IDS_5, expectedTicket: ID })
+  const schema = findCheck(res, 'schema')
+  assert.equal(schema.pass, false)
+  assert.equal(schema.detail.includes('WI-OTHER-1'), true, schema.detail)
 })
 
 test('checkCases: case_id_unique——重复 id → FAIL 且列出重复编号', () => {
@@ -276,4 +292,42 @@ test('0088: coveredByAc/casesOf 导出——covered 归集与 checkCases 同源�
   assert.deepEqual(cov.get('AC-1'), { total: 1, positive: 1 })
   assert.deepEqual(cov.get('AC-2'), { total: 1, positive: 0 })
   assert.deepEqual(casesOf(doc).map((c) => c.id), ['TC-1', 'TC-2'])
+})
+
+/* ── WI-2026-0090（0087 R-2）：CLI --matrix 对缺失/坏 cases.json 友好提示 + exit 2 ── */
+
+/** 子进程跑 CLI（err.code 为退出码；非数值异常码归 1）。 */
+const runCli = (args, ws = '', id = ID) => new Promise((resolve) => {
+  const cli = new URL('../lib/test-gate.js', import.meta.url)
+  execFile(process.execPath, [cli.pathname, ws, id, ...args], (err, stdout, stderr) => {
+    resolve({ code: err && typeof err.code === 'number' ? err.code : err ? 1 : 0, stdout, stderr })
+  })
+})
+
+test('0087 R-2: CLI --matrix——cases.json 缺失 → 友好提示 + exit 2（不再裸抛堆栈）', async () => {
+  const ws = await mkdtemp(join(tmpdir(), 'aw-gate-cli-'))
+  try {
+    const r = await runCli(['--matrix'], ws)
+    assert.equal(r.code, 2, `exit code: ${r.code}`)
+    assert.match(r.stderr, /--matrix/)
+    assert.match(r.stderr, /cases\.json/)
+    assert.doesNotMatch(r.stderr, /\n\s+at /, '无未捕获堆栈')
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('0087 R-2: CLI --matrix——坏 JSON → 友好提示 + exit 2；好 JSON 正常渲染（对照）', async () => {
+  const ws = await mkdtemp(join(tmpdir(), 'aw-gate-cli-'))
+  try {
+    const testDir = join(ws, 'tickets', ID, 'evidence', 'test')
+    await mkdir(testDir, { recursive: true })
+    await writeFile(join(testDir, 'cases.json'), '{broken', 'utf8')
+    const bad = await runCli(['--matrix'], ws)
+    assert.equal(bad.code, 2, `exit code: ${bad.code}`)
+    assert.match(bad.stderr, /cases\.json/)
+    assert.doesNotMatch(bad.stderr, /\n\s+at /, '无未捕获堆栈')
+    await writeFile(join(testDir, 'cases.json'), JSON.stringify(validDoc({ covered: AC_IDS_5.slice(0, 2) })), 'utf8')
+    const ok = await runCli(['--matrix'], ws)
+    assert.equal(ok.code, 0)
+    assert.match(ok.stdout, /\| 用例 \| 覆盖 AC \|/)
+  } finally { await rm(ws, { recursive: true, force: true }) }
 })
