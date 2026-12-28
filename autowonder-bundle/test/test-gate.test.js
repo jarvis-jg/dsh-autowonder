@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
 
-import { checkCases, extractAcIds, renderMatrix, testGate } from '../lib/test-gate.js'
+import { checkCases, extractAcIds, renderMatrix, testGate, coveredByAc, casesOf } from '../lib/test-gate.js'
 
 const ID = 'WI-2099-0087'
 const AC_IDS_5 = ['AC-1', 'AC-2', 'AC-3', 'AC-4', 'AC-5']
@@ -242,4 +242,38 @@ test('testGate: AC 清单回退 prd.md → TICKET.md；cases.json 坏 JSON → g
   } finally {
     await rm(ws, { recursive: true, force: true })
   }
+})
+
+/* ── WI-2026-0088：R-3 范围简写展开 + coveredByAc/casesOf 导出（0087 review 接口提示）── */
+
+test('0088 R-3: extractAcIds 范围简写展开——AC1-AC5 不再只取首尾，而是全区间', () => {
+  assert.deepEqual(extractAcIds('覆盖 AC1-AC5'), AC_IDS_5)
+  assert.deepEqual(extractAcIds('AC-1~AC-3'), ['AC-1', 'AC-2', 'AC-3'])
+  assert.deepEqual(extractAcIds('AC 1 到 AC 3'), ['AC-1', 'AC-2', 'AC-3'])
+  assert.deepEqual(extractAcIds('AC1-5'), ['AC-1', 'AC-2', 'AC-3', 'AC-4', 'AC-5'])
+})
+
+test('0088 R-3: 换行/顿号分隔的 AC 列表不是区间（bullet「-」不得误判为区间符）', () => {
+  assert.deepEqual(extractAcIds('- AC2\n- AC 3：说明'), ['AC-2', 'AC-3'])
+  assert.deepEqual(extractAcIds('AC-1、AC-5'), ['AC-1', 'AC-5'])
+})
+
+test('0088 R-3: checkCases——范围简写 PRD 下缺中间 AC 的覆盖 → FAIL 指明 AC-3（防假 PASS）', () => {
+  const doc = { version: 1, ticket: ID, cases: [mkCase('TC-1', ['AC-1']), mkCase('TC-5', ['AC-5'])] }
+  const res = checkCases(doc, { acText: '覆盖 AC1-AC5' })
+  const cov = findCheck(res, 'ac_coverage')
+  assert.equal(cov.pass, false)
+  assert.equal(cov.detail.includes('AC-3'), true, cov.detail)
+  // 反向：补全中间用例后 covers_ac_real 不再误报未知 AC-3
+  const full = { version: 1, ticket: ID, cases: AC_IDS_5.map((a) => mkCase(`TC-${a.slice(3)}`, [a])) }
+  assert.equal(findCheck(checkCases(full, { acText: '覆盖 AC1-AC5' }), 'covers_ac_real').pass, true)
+})
+
+test('0088: coveredByAc/casesOf 导出——covered 归集与 checkCases 同源，供 test-ledger 消费', () => {
+  const doc = validDoc({ covered: AC_IDS_5.slice(0, 2) })
+  doc.cases[1].type = 'negative'
+  const cov = coveredByAc(doc)
+  assert.deepEqual(cov.get('AC-1'), { total: 1, positive: 1 })
+  assert.deepEqual(cov.get('AC-2'), { total: 1, positive: 0 })
+  assert.deepEqual(casesOf(doc).map((c) => c.id), ['TC-1', 'TC-2'])
 })

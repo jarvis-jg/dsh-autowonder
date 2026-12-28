@@ -177,6 +177,12 @@ export async function readTicket(ws, id) {
   let evidence = []
   if (existsSync(evDir)) {
     evidence = (await readdir(evDir)).filter((f) => f.endsWith('.md')).sort()
+    // WI-2026-0088 (报告 P0-2) — 测试总账 JSON 产物（cases/results/gate.json）随证据列出，看板可见：
+    // 只收 evidence/test 一层 *.json（条目前缀 test/），_stale/ 等子目录不动（重置归档不回列）。
+    const evTest = join(evDir, 'test')
+    if (existsSync(evTest)) {
+      evidence = evidence.concat((await readdir(evTest)).filter((f) => f.endsWith('.json')).sort().map((f) => `test/${f}`))
+    }
   }
   return {
     id, dir, fm: parsed.fm, body: parsed.body, registry, log, handoff, evidence,

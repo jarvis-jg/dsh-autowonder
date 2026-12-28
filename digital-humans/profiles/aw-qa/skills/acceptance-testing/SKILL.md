@@ -1,6 +1,6 @@
 ---
 name: acceptance-testing
-description: "验收测试：先把用例写成结构化契约 evidence/test/cases.json（先用例后执行）并过 lib/test-gate.js 门禁，矩阵由脚本从 cases.json 渲染；在 head_commit 上执行单元/集成/端到端与探索性测试，核销开发交来的 D-n 验证项，缺陷编号 DEF-n（与 D-n / R-n 命名空间隔离），多进程用局部变量记 PID + 括号技巧防 pgrep 自匹配，记录命令摘要与清理证据，输出 evidence/test-report.md（S ≤ 5 KB / M ≤ 10 KB）。凡设计用例、执行验收、回归测试时调用。当 dispatcher 派工做 testing 步骤时用。"
+description: "验收测试：先把用例写成结构化契约 evidence/test/cases.json（先用例后执行）并过 lib/test-gate.js 门禁，矩阵由脚本从 cases.json 渲染；执行时逐用例状态经 ticket_test 工具上报（results.json 单一写方，禁止手改）；在 head_commit 上执行单元/集成/端到端与探索性测试，核销开发交来的 D-n 验证项，缺陷编号 DEF-n（与 D-n / R-n 命名空间隔离），多进程用局部变量记 PID + 括号技巧防 pgrep 自匹配，记录命令摘要与清理证据，输出 evidence/test-report.md（S ≤ 5 KB / M ≤ 10 KB）。凡设计用例、执行验收、回归测试时调用。当 dispatcher 派工做 testing 步骤时用。"
 ---
 
 # 验收测试（Acceptance Testing）
@@ -17,7 +17,7 @@ description: "验收测试：先把用例写成结构化契约 evidence/test/cas
 
 ## 2. 用例契约（cases.json 权威，先用例后执行）
 
-**机器可读标注纪律**：用例的权威产物是结构化契约 `evidence/test/cases.json`，test-report.md 的用例矩阵**由脚本从它渲染**（不手写表格）；`evidence/test/gate.json` 是门禁的机读结论，**不得手改**。先写用例、过门禁，再执行。
+**机器可读标注纪律**：用例的权威产物是结构化契约 `evidence/test/cases.json`，test-report.md 的用例矩阵**由脚本从它渲染**（不手写表格）；`evidence/test/gate.json` 是门禁的机读结论、`evidence/test/results.json` 是逐用例结果总账，**均不得手改**——results.json 只能经 `ticket_test` 工具写（单一写方），手工破坏会被工具拒读（ERR_BAD_RESULTS）。先写用例、过门禁，再执行。
 
 字段契约（version 1）：`{version:1, ticket, requirement_hash, generated_by, cases:[{id, title, type, priority, covers, preconditions, steps:[{step,action,expected}], automation:{kind,file,testName,reason}}]}`
 
@@ -46,6 +46,13 @@ node autowonder-bundle/lib/test-gate.js <workspace根目录> <ticketId> --matrix
 
 ## 3. 执行
 
+**逐用例上报（强制步骤，WI-2026-0088）**：每条用例**执行前**上报 `running`，**执行后**按实际结果上报 `passed / failed / skipped`——`failed/skipped` 必须附 `error` 理由，有证据附 `evidence` 路径（相对工单目录），耗时附 `durationMs`。results.json 是唯一结果通道：不上报的用例 finalize 判 missing，绕过工具的手改会被拒读。全部用例终态后跑 `finalize`：**pass=true 才允许写测试结论**；返回的 `matrix`（含状态列结果表）粘进 test-report.md「用例矩阵」节。
+
+```text
+ticket_test(workspace=<工作区根>, id=<工单ID>, action=report, caseId=TC-1, status=failed, error="期望 A 实际 B", evidence=["evidence/test/shots/TC-1.png"], durationMs=120)
+ticket_test(workspace=<工作区根>, id=<工单ID>, action=finalize)   # 全终态校验 + 渲染结果表 + 报告覆盖核对
+```
+
 **篇幅纪律**：test-report.md 在 S 规模 ≤ 5 KB、M 规模 ≤ 10 KB。只写用例矩阵、命令与输出**摘要**（每条 ≤ 2 行，不贴完整命令行与完整 JSON）、缺陷、结论；不复述 PRD、不贴完整 curl 输出、不解释测试理论。
 
 - 自动化用例（automation.kind≠manual）按 cases.json 的 automation.file/testName 复用仓库已有测试命令（单元/集成），记录命令与输出摘要。
@@ -57,7 +64,7 @@ node autowonder-bundle/lib/test-gate.js <workspace根目录> <ticketId> --matrix
 
 ## 4. 写 `evidence/test-report.md`
 
-（「用例矩阵」节由 `--matrix` 渲染粘贴后补「结果」列；不手写用例行）
+（「用例矩阵」节由 ticket_test finalize 渲染的 matrix 粘贴——含状态列；或 `--matrix` 渲染用例后按 results.json 补「结果」列。不手写用例与状态，状态以 results.json 为准）
 
 ```markdown
 # 测试报告 — {WID} {title}
@@ -97,13 +104,14 @@ node autowonder-bundle/lib/test-gate.js <workspace根目录> <ticketId> --matrix
 |---|---|---|---|
 ```
 
-**结论规则**：任一 AC 无通过用例，或存在 major 及以上缺陷 → FAIL；环境不可用导致关键 AC 无法验证 → BLOCKED；其余 PASS。
+**结论规则**：ticket_test finalize pass=false（有 running 残留 / missing 未上报 / orphans 清单外）不得写 PASS；任一 AC 无通过用例，或存在 major 及以上缺陷 → FAIL；环境不可用导致关键 AC 无法验证 → BLOCKED；其余 PASS。
 
 ## 5. 回复调度员
 
 测试结论（PASS / FAIL / BLOCKED）、环境状态、版本、证据、缺陷（DEF-n）、已核销的交接项、给下一棒（发布 / 开发返工）的说明。
 
 ## 常见坑速查（来自 lessons）
+- **results.json 单一写方（0088）**：逐用例状态只经 ticket_test 上报；手改 results.json = 造假，工具遇损坏账本直接拒读（ERR_BAD_RESULTS），结论以 ticket_test status/finalize 返回为准。
 - **cases.json 是用例权威**：手写矩阵、手改 gate.json 绕过门禁 = 造假；矩阵一律 `--matrix` 渲染，结论以 gate.json 为准。
 - **断言来源抽查**：独立核验期望值是否由 AC 推导，标 `assertion_provenance: actual-run|inferred`。
 - 独立复跑（worktree 复放 RED、重跑 npm test），不信上棒口头的"绿了"。

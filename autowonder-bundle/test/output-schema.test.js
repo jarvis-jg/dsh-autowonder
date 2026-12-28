@@ -114,7 +114,7 @@ function toolDefs() {
   const ctx = mockCtx()
   apply(ctx, {})
   const defs = Object.fromEntries(ctx.registered.tools.map((d) => [d.name, d]))
-  assert.deepEqual(Object.keys(defs).sort(), ['ticket_board', 'ticket_handoff', 'ticket_init', 'ticket_transition', 'ticket_verify', 'ticket_workspace'])
+  assert.deepEqual(Object.keys(defs).sort(), ['ticket_board', 'ticket_handoff', 'ticket_init', 'ticket_test', 'ticket_transition', 'ticket_verify', 'ticket_workspace'])
   return defs
 }
 
@@ -242,5 +242,28 @@ test('0049 ⑧: ticket_workspace prepare/start/status/stop 全链返回均符合
     await executeConforms(defs, 'ticket_workspace', { workspace: ws, id, action: 'stop' })
     const dead = await executeConforms(defs, 'ticket_workspace', { workspace: ws, id, action: 'status' })
     assert.equal(dead.running, false)
+  } finally { await cleanup() }
+})
+
+/* ── ticket_test：用例级结果总账（WI-2026-0088，0049 先例——新工具即锁 output schema）── */
+
+test('0088: ticket_test report/status/finalize（含无 test 目录的 skipped 分支）返回均符合 schema', async () => {
+  const defs = toolDefs()
+  const { ws, open, cleanup } = await world('aw-osc-tt-')
+  try {
+    const id = 'WI-2099-0499'
+    await open(id)
+    await mkdir(join(ws, 'tickets', id, 'evidence', 'test'), { recursive: true })
+    await writeFile(join(ws, 'tickets', id, 'evidence', 'test', 'cases.json'), JSON.stringify({
+      version: 1, ticket: id,
+      cases: [1, 2].map((n) => ({ id: `TC-${n}`, title: `用例 ${n}`, type: 'happy_path', priority: 'P0', covers: [`AC-${n}`], steps: [{ step: 'S01', action: 'a', expected: 'e' }] })),
+    }), 'utf8')
+    await executeConforms(defs, 'ticket_test', { workspace: ws, id, action: 'report', caseId: 'tc1', status: 'passed', durationMs: 120, evidence: ['evidence/test/out.txt'] })
+    await executeConforms(defs, 'ticket_test', { workspace: ws, id, action: 'status' })
+    await executeConforms(defs, 'ticket_test', { workspace: ws, id, action: 'finalize' })
+    // AC4 兼容：无 evidence/test/ 的票 → status/finalize 降级返回同样过 schema
+    await open('WI-2099-0500')
+    await executeConforms(defs, 'ticket_test', { workspace: ws, id: 'WI-2099-0500', action: 'status' })
+    await executeConforms(defs, 'ticket_test', { workspace: ws, id: 'WI-2099-0500', action: 'finalize' })
   } finally { await cleanup() }
 })

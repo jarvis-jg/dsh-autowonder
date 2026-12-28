@@ -31,23 +31,54 @@ const TYPE_LABEL = { happy_path: '正向', negative: '异常', edge_case: '边�
 
 const chk = (check, pass, detail, extra = {}) => ({ check, pass, detail, ...extra })
 
-/** 'AC-3' / 'AC3' / 'ac 3' → 'AC-3'；其他写法原样返回（将在出处校验里判为未知 AC）。 */
-function normAc(s) {
+/** 'AC-3' / 'AC3' / 'ac 3' → 'AC-3'；其他写法原样返回（将在出处校验里判为未知 AC）。
+ *  WI-2026-0088 导出：test-ledger 的 uncoveredAcs 归集与本案共用同一 AC 归一化。 */
+export function normAc(s) {
   const m = String(s ?? '').trim().match(/^AC[-\s]?(\d+)$/i)
   return m ? `AC-${m[1]}` : String(s ?? '').trim()
 }
 
-/** 从 PRD / TICKET 文本提取 AC 编号清单（AC-1、AC2、AC 3 混写归一化，保序去重）。 */
+/* 范围简写「AC1-AC5 / AC-1~AC-5 / AC 1 到 AC 3 / AC1-5」：分隔符限同行（[ \t]），换行的
+ * bullet「-」不构成区间；区间长度 ≤200 防病态文本。 */
+const AC_RANGE_RE = /\bAC[-\s]?(\d+)[ \t]*(?:[~—-]|至|到)[ \t]*(?:AC[-\s]?)?(\d+)\b/gi
+
+/** 从 PRD / TICKET 文本提取 AC 编号清单（AC-1、AC2、AC 3 混写归一化，保序去重）。
+ *  WI-2026-0088（0087 R-3 落实）：范围简写展开为全区间——此前只取首尾会漏校验中间 AC
+ *  （覆盖 universe 不完整 → 覆盖假 PASS）；逐条列 AC 的文本行为不变。 */
 export function extractAcIds(text) {
   const out = []
-  for (const m of String(text ?? '').matchAll(/\bAC[-\s]?(\d+)\b/gi)) {
-    const id = `AC-${m[1]}`
-    if (!out.includes(id)) out.push(id)
+  const push = (id) => { if (!out.includes(id)) out.push(id) }
+  for (const m of String(text ?? '').matchAll(AC_RANGE_RE)) {
+    const lo = Number(m[1])
+    const hi = Number(m[2])
+    if (Number.isFinite(lo) && Number.isFinite(hi) && lo >= 1 && hi >= lo && hi - lo <= 200) {
+      for (let i = lo; i <= hi; i++) push(`AC-${i}`)
+    }
   }
+  for (const m of String(text ?? '').matchAll(/\bAC[-\s]?(\d+)\b/gi)) push(`AC-${m[1]}`)
   return out
 }
 
-const casesOf = (doc) => (doc && typeof doc === 'object' && Array.isArray(doc.cases) ? doc.cases : [])
+/** cases.json 用例数组视图（WI-2026-0088 导出：test-ledger 直接消费同一 case universe）。 */
+export const casesOf = (doc) => (doc && typeof doc === 'object' && Array.isArray(doc.cases) ? doc.cases : [])
+
+/**
+ * covered 归集（normAC → { total, positive }）——checkCases 的 ③ 与 0088 test-ledger 的
+ * case_id_covered_by_result 共用此唯一实现（0087 review 接口提示：直接消费，避免第二实现漂移）。
+ */
+export function coveredByAc(doc) {
+  const covered = new Map()
+  for (const c of casesOf(doc)) {
+    for (const raw of Array.isArray(c?.covers) ? c.covers : []) {
+      const a = normAc(raw)
+      if (!covered.has(a)) covered.set(a, { total: 0, positive: 0 })
+      const e = covered.get(a)
+      e.total++
+      if (c?.type === 'happy_path') e.positive++
+    }
+  }
+  return covered
+}
 
 /**
  * 纯函数校验 cases.json（已解析对象）→ { ticket, pass, checks:[{check,pass,detail}] }。
@@ -112,17 +143,14 @@ export function checkCases(doc, { acIds, acText, expectedTicket } = {}) {
   const dups = [...count].filter(([, n]) => n > 1).map(([id]) => id)
   checks.push(chk('case_id_unique', dups.length === 0, dups.length === 0 ? `${ids.length} 个用例 id 唯一` : `重复用例 id：${dups.join('、')}`))
 
-  // ③ AC 覆盖 100%（每 AC ≥1 正向用例）与 covers 只引真实 AC——共享覆盖归集，均需 AC 清单。
-  const covered = new Map() // normAC → { total, positive }
+  // ③ AC 覆盖 100%（每 AC ≥1 正向用例）与 covers 只引真实 AC——covered 归集抽到 coveredByAc
+  // （0088：与 test-ledger 的 case_id_covered_by_result 同源）。
+  const covered = coveredByAc(doc)
   const unknown = []
   for (const c of cases) {
     for (const raw of Array.isArray(c?.covers) ? c.covers : []) {
       const a = normAc(raw)
-      if (!known.has(a)) { unknown.push(`${c?.id ?? '?'}→${raw}`); continue }
-      if (!covered.has(a)) covered.set(a, { total: 0, positive: 0 })
-      const e = covered.get(a)
-      e.total++
-      if (c?.type === 'happy_path') e.positive++
+      if (!known.has(a)) unknown.push(`${c?.id ?? '?'}→${raw}`)
     }
   }
   if (!universe) {

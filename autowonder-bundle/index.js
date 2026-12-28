@@ -14,6 +14,7 @@ import { prepareWorkspace, previewStart, previewStop, previewStatus, readProject
 import { loadModes } from './lib/mode-store.js'
 import { startSelfReload } from './lib/self-reload.js'
 import { defaultDeps, handleSafe, mainRowSubs } from './lib/routes.js'
+import { ticketTest } from './lib/test-ledger.js'
 import { setChangeBus, recordRuleGaps, listRuleGaps } from './lib/ticket-store.js'
 
 const JSON_OUT = (value) => [{ type: 'text', text: JSON.stringify(value, null, 1) }]
@@ -153,6 +154,36 @@ const WORKSPACE_SCHEMA = {
     healthy: S.bool, uptimeSec: S.num,
     // stop / status 条件：stopped/killed（stop）；reason/stale/detail（stop 拒绝误杀、status 死进程）
     stopped: S.bool, killed: S.str, reason: S.str, stale: S.bool, detail: S.str,
+  },
+}
+
+/**
+ * WI-2026-0088 (报告 P0-2) — ticket_test 三 action 的返回并集（0049 先例：新工具即精确声明，
+ * 契约测试 test/output-schema.test.js 锁声明漂移）。id+action 公共；其余按键 optional。
+ */
+const TEST_STATS = {
+  type: 'object', additionalProperties: false, required: ['total', 'running', 'passed', 'failed', 'skipped'],
+  properties: { total: S.num, running: S.num, passed: S.num, failed: S.num, skipped: S.num },
+}
+const TEST_CASE_ROW = {
+  type: 'object', additionalProperties: false, required: ['caseId'],
+  properties: {
+    caseId: S.str, status: S.str, updatedAt: S.str, error: S.str, evidence: S.strArr,
+    report: S.str, durationMs: S.num, commit: S.str,
+  },
+}
+const TEST_OUTPUT_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['id', 'action'],
+  properties: {
+    id: S.str, action: S.str,
+    // report：本次上报回执
+    caseId: S.str, status: S.str, previousStatus: S.str, updatedAt: S.str, resultsJson: S.str, remaining: S.num,
+    // status / finalize：总账统计（total/running/passed/failed/skipped）
+    stats: TEST_STATS, cases: { type: 'array', items: TEST_CASE_ROW }, missing: S.strArr, orphans: S.strArr,
+    skipped: S.bool, hint: S.str, casesJson: S.str,
+    // finalize：全终态校验 + 渲染结果表 + test-report.md 用例覆盖核对（信息性）
+    pass: S.bool, nonFinal: S.strArr, matrix: S.str, uncoveredAcs: S.strArr,
+    reportExists: S.bool, reportMissingCaseIds: S.strArr, detail: S.str,
   },
 }
 
@@ -387,6 +418,33 @@ ctx.tools.register(defineTool({
       return lj(verify)(ws(ctx, args, exec), args, VERIFY_DEPS)
     },
   }), 'autowonder: ticket_verify')
+
+  ctx.tools.register(defineTool({
+    name: 'ticket_test',
+    description: `用例级测试结果总账 evidence/test/results.json 的单一写方（报告 P0-2；QA 逐用例上报的强制通道，手改 results.json 无效）。action：
+- report：上报/更新一条用例 {caseId, status: running|passed|failed|skipped, error?, evidence?, report?, durationMs?, commit?}；只接受 cases.json 在册用例（TC-1/TC1/tc 1 归一化匹配），failed/skipped 必须附 error 理由；withLock+atomicWrite 串行合并，同用例覆盖、非托管字段保留；返回当前状态与剩余数。
+- status：按状态统计（total/running/passed/failed/skipped）+ 逐用例摘要 + 未上报（missing）/清单外（orphans）清单。
+- finalize：要求全部在册用例终态；渲染含状态列的结果表（matrix，粘进 test-report.md 用例表核对）；附 test-report.md 用例覆盖核对。
+兼容：工单无 evidence/test/cases.json → report 明确报错（ERR_NO_CASES）、status/finalize 降级跳过（docs-only/旧票）。`,
+    parameters: {
+      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' },
+      id: { type: 'string', required: true, description: '工单 ID' },
+      action: { type: 'string', required: true, description: 'report | status | finalize' },
+      caseId: { type: 'string', description: 'report 必填：用例 id（TC-1 / TC1 / tc 1 归一化匹配 cases.json 在册清单）' },
+      status: { type: 'string', description: 'report 必填：running | passed | failed | skipped' },
+      error: { type: 'string', description: 'failed/skipped 必填：失败原因或跳过理由' },
+      evidence: { type: 'array', items: { type: 'string' }, description: '可选：证据路径数组（相对工单目录），如 ["evidence/test/shots/TC-1.png"]' },
+      report: { type: 'string', description: '可选：输出/报告摘要' },
+      durationMs: { type: 'number', description: '可选：用例执行耗时毫秒（非负）' },
+      commit: { type: 'string', description: '可选：结果对应的提交 sha' },
+      branch: { type: 'string', description: '可选：覆盖 TICKET.md frontmatter 的 branch 缺省' },
+      head_commit: { type: 'string', description: '可选：覆盖 TICKET.md frontmatter 的 head_commit 缺省' },
+    },
+    output: { schema: TEST_OUTPUT_SCHEMA, render: (_a, v) => JSON_OUT(v) },
+    async execute(args, exec) {
+      return lj(ticketTest)(ws(ctx, args, exec), args)
+    },
+  }), 'autowonder: ticket_test')
 
   ctx.tools.register(defineTool({
     name: 'ticket_workspace',
