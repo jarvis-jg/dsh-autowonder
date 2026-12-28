@@ -55,6 +55,14 @@ ticket_test(workspace=<工作区根>, id=<工单ID>, action=finalize)   # 全终
 
 **失败归因上报（WI-2026-0091 起）**：failed 上报须带归因——`classification`（script|code|env|indeterminate）与 `fault?`（归责说明）。failed 未显式给 classification 时工具按 error 自动建议入库（回执 classificationSource=suggested），显式给即人工覆盖（manual）——机器建议+人工确认双层；期望值不符默认建议 indeterminate（数据可能是脏的，宁交人不误派）。分流与调度员路由一致：code→登 DEF 回 implement；script→**不建 DEF**、调度员回 testing 重派，QA 修脚本后该用例重跑重报（每用例 ≤2）；env→skipped+理由且显式 `classification=env`；indeterminate→不判类，交调度员 blocked。test-report.md 缺陷表增「归因」列（classification/fault）。
 
+**修复护栏（WI-2026-0092 起，script 类修脚本必走）**：修脚本前先把修复前状态存快照 `evidence/test/.snapshots/<caseId>.before/`——脚本文件**必须与当前脚本同名**（含相对子目录路径；异名/改名=无效快照，guard 按 `current_file_missing` 拦截，不会静默放行）+ fix-note.json 登记 `{caseId, root, files, removedAssertions, note}`（root 建议写工单目录绝对路径或 '.'=工单根；**确需删断言先写 removedAssertions 再修**）+ 失败日志 `fail-log.txt`；**每轮只存一次，第二轮不覆盖**。修完必须先过护栏再重跑：
+
+```bash
+node autowonder-bundle/lib/test-diff-guard.js --ticket <工单目录> --case <caseId>   # exit 0 过 / 1 拦截 / 2 用法或快照缺失（不写报告文件）
+```
+
+五类机械拦截：①新增字面量含失败输出 Received/actual 的值（抄实际值，字符串与数字）②删断言数与登记不符 ③强断言换弱（toBe/toEqual/toStrictEqual/toHaveText/toHaveCount/strictEqual/deepStrictEqual 为强）④新增 .skip/.only/空 `.catch(()=>{})`（含单参 `.catch(e => {})`）⑤改期望字面量（字符串+数字）/删 test()/改测试标题。exit 1 = 本轮修复作废：恢复快照重修（计入每用例 ≤2 轮），**不过不交**；ticket_verify 的 test_integrity 会对快照自动复检，作弊必现形。
+
 **篇幅纪律**：test-report.md 在 S 规模 ≤ 5 KB、M 规模 ≤ 10 KB。只写用例矩阵、命令与输出**摘要**（每条 ≤ 2 行，不贴完整命令行与完整 JSON）、缺陷、结论；不复述 PRD、不贴完整 curl 输出、不解释测试理论。
 
 - 自动化用例（automation.kind≠manual）按 cases.json 的 automation.file/testName 复用仓库已有测试命令（单元/集成），记录命令与输出摘要。

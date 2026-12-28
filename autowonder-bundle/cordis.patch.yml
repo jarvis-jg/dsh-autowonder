@@ -3,7 +3,7 @@
 # 开关载体一律 row（插件管理页原生开关 + profile HMR），不做运行时 config 开关。
 # 关一行只移除它自己的路由与注册面——各行注册自己的子前缀，webServer 按最长前缀优先匹配；
 # 关行后请求落回主行前缀，主行的路由域不含可选行域 → 404，不形成「看起来关了其实还在」的假开关。
-#   · autowonder（主行）：工单核心——7 工具（ticket_test 用例结果总账见 WI-2026-0088；ticket_verify 测试级确定性门禁 test_* 五检查+多行 RED 解析见 WI-2026-0089；失败归因分流 classification/fault 归因字段+lib/test-classify.js 预分类见 WI-2026-0091）、看板路由+SSE、
+#   · autowonder（主行）：工单核心——7 工具（ticket_test 用例结果总账见 WI-2026-0088；ticket_verify 测试级确定性门禁 test_* 五检查+多行 RED 解析见 WI-2026-0089；失败归因分流 classification/fault 归因字段+lib/test-classify.js 预分类见 WI-2026-0091；测试修复防作弊护栏 lib/test-diff-guard.js 五类拦截+CLI+test_integrity 顺带检查见 WI-2026-0092）、看板路由+SSE、
 #     行状态路由。结构必开（不拆行即不可关）：
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #   · autowonder-projects / -modes / -backlog / -settings：可选 insert 行，默认开。

@@ -13,6 +13,7 @@ import { spawnShellArgs } from './platform.js'
 import { isBlocking, parseFrontmatter } from './ticket-store.js'
 import { checkCases, casesOf, extractAcIds, normAc } from './test-gate.js'
 import { checkCaseIdCovered, normCaseId } from './test-ledger.js'
+import { guardFix } from './test-diff-guard.js'
 
 const TIMEOUT = 180_000
 /** R-1 (WI-2026-0015): keep this many timestamped preview-gate round files, prune older ones. */
@@ -380,19 +381,43 @@ export async function verify(ws, args, deps = {}) {
   if (on('test_integrity')) {
     if (!hasTestArtifact) results.push({ check: 'test_integrity', ...testSkip })
     else {
+      const details = []
+      let pass = true
+      let skipped = false
       const base = t?.fm.base_commit
-      if (!base) results.push({ check: 'test_integrity', pass: true, skipped: true, detail: 'frontmatter 无 base_commit，改动范围无从计算（跳过）' })
+      if (!base) { skipped = true; details.push('frontmatter 无 base_commit，改动范围无从计算（跳过）') }
       else {
         const d = await git('diff', '--name-only', `${base}..${branch}`)
-        if (d.code !== 0) results.push({ check: 'test_integrity', pass: false, detail: `git diff ${base.slice(0, 12)}..${branch} 失败：${head(d.stderr)}` })
+        if (d.code !== 0) { pass = false; details.push(`git diff ${base.slice(0, 12)}..${branch} 失败：${head(d.stderr)}`) }
         else {
           const files = d.stdout.split('\n').map((s) => s.trim()).filter(Boolean)
           const biz = files.filter(isBusinessFile)
-          if (!biz.length) results.push({ check: 'test_integrity', pass: true, detail: `改动 ${files.length} 个文件无业务代码（测试/文档/清单类），无需 RED 标注` })
-          else if (deliveryReds.length) results.push({ check: 'test_integrity', pass: true, detail: `业务代码改动 ${biz.length} 个文件，RED 已标注（${deliveryReds.map((s) => s.slice(0, 12)).join('、')}）` })
-          else results.push({ check: 'test_integrity', pass: false, detail: `改动含业务代码（${biz.slice(0, 6).join('、')}${biz.length > 6 ? ` 等 ${biz.length} 个` : ''}）但 code-delivery.md 未标注 RED 提交——TDD 先红后绿必须可复放（补 RED 标注；纯文档/版本号改动可不标）` })
+          if (!biz.length) details.push(`改动 ${files.length} 个文件无业务代码（测试/文档/清单类），无需 RED 标注`)
+          else if (deliveryReds.length) details.push(`业务代码改动 ${biz.length} 个文件，RED 已标注（${deliveryReds.map((s) => s.slice(0, 12)).join('、')}）`)
+          else { pass = false; details.push(`改动含业务代码（${biz.slice(0, 6).join('、')}${biz.length > 6 ? ` 等 ${biz.length} 个` : ''}）但 code-delivery.md 未标注 RED 提交——TDD 先红后绿必须可复放（补 RED 标注；纯文档/版本号改动可不标）`) }
         }
       }
+      // WI-2026-0092 (报告 AW-T5)：修复护栏顺带检查——evidence/test/.snapshots/ 存在 *.before 快照时
+      // 逐快照跑 lib/test-diff-guard.js（五类作弊机械拦截）；任一 block → test_integrity 判红。
+      // 无快照 → 行为与 0089 版本逐字节一致（契约 C-3）。
+      const snapsDir = join(dir, 'evidence', 'test', '.snapshots')
+      if (existsSync(snapsDir)) {
+        const snaps = (await readdir(snapsDir, { withFileTypes: true })).filter((e) => e.isDirectory() && e.name.endsWith('.before')).map((e) => e.name)
+        for (const name of snaps) {
+          const cid = name.replace(/\.before$/, '')
+          try {
+            const g = await guardFix({ ticketDir: dir, caseId: cid, snapshotDir: join(snapsDir, name) })
+            if (!g.pass) {
+              pass = false
+              details.push(`修复护栏 diff-guard ${cid}：${g.issues.filter((i) => i.severity === 'block').map((i) => `${i.kind}${i.file ? `(${i.file})` : ''}`).join('、')}——修后脚本含五类作弊，本轮修复作废（恢复快照重修）`)
+            } else details.push(`修复护栏 diff-guard ${cid} 全过（${g.issues.length} 条 warning）`)
+          } catch (e) {
+            pass = false
+            details.push(`修复护栏 diff-guard ${cid} 执行失败：${head(String(e?.message ?? e), 160)}`)
+          }
+        }
+      }
+      results.push({ check: 'test_integrity', pass, ...(skipped ? { skipped: true } : {}), detail: details.join('；') })
     }
   }
 
