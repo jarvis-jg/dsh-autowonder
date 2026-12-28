@@ -269,3 +269,50 @@ test('0088: ticket_test report/status/finalize（含无 test 目录的 skipped �
     await executeConforms(defs, 'ticket_test', { workspace: ws, id: 'WI-2099-0500', action: 'finalize' })
   } finally { await cleanup() }
 })
+
+/* ── WI-2026-0095 — decision 载体的 stepHints / nextHint 输出声明（0094 两连炸实证，先红后绿）──
+ *
+ * 0094 现场：initTicket created 分支 out.squad = { name, ...squad } 会把 squads/decision.yaml 的
+ * stepHints（0051 store 层已解析）带进返回，但 SQUAD_SCHEMA（additionalProperties:false）只声明
+ * name/steps/roles → init 输出校验炸（副作用已落盘）。transition 同族——out.nextHint（0051 给
+ * transition 加的目标步 stepHints 回传）未在 TRANSITION_SCHEMA 声明 → decision 票 transition
+ * 校验炸。本节照 0049 手法：真实 decision.yaml 副本进临时工作区 squads/（it 模式白名单含
+ * decision），真实 execute 对注册 output.schema 校验——修声明，不弱化校验。
+ */
+
+/** 0094 现场复刻：真实载体 decision.yaml（带 stepHints）放进临时工作区 squads/。 */
+async function seedDecisionSquad(ws) {
+  await mkdir(join(ws, 'squads'), { recursive: true })
+  await writeFile(
+    join(ws, 'squads', 'decision.yaml'),
+    await readFile(join(import.meta.dirname, '..', '..', 'squads', 'decision.yaml'), 'utf8'),
+    'utf8',
+  )
+}
+
+test('0095 ①: ticket_init created（decision 载体 yaml 带 stepHints）返回符合 schema（0094 现场实证）', async () => {
+  const defs = toolDefs()
+  const { ws, root, cleanup } = await world('aw-osc-0095a-')
+  try {
+    await seedDecisionSquad(ws)
+    const r = await executeConforms(defs, 'ticket_init', {
+      workspace: ws, id: 'WI-2099-0951', title: '决策票', type: 'feature', squad: 'decision', repo: root, currentState: 'absent',
+    })
+    assert.match(r.squad.stepHints?.[0] || '', /澄清/, '前置自检：out.squad 确实带出 stepHints（否则本测空转）')
+  } finally { await cleanup() }
+})
+
+test('0095 ②: ticket_transition（decision 票 intake→clarifying）返回带 nextHint 且符合 schema（0094 同族）', async () => {
+  const defs = toolDefs()
+  const { ws, root, cleanup } = await world('aw-osc-0095b-')
+  try {
+    await seedDecisionSquad(ws)
+    await executeConforms(defs, 'ticket_init', {
+      workspace: ws, id: 'WI-2099-0952', title: '决策票', type: 'feature', squad: 'decision', repo: root,
+    })
+    const r = await executeConforms(defs, 'ticket_transition', {
+      workspace: ws, id: 'WI-2099-0952', status: 'clarifying', step: 'clarifying', assignee: 'pm', summary: '澄清开工',
+    })
+    assert.match(r.nextHint || '', /澄清/, '前置自检：out.nextHint 确实带出（否则本测空转）')
+  } finally { await cleanup() }
+})
