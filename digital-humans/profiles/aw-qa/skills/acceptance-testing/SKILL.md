@@ -1,6 +1,6 @@
 ---
 name: acceptance-testing
-description: "验收测试：把 AC-n 映射为用例矩阵，在 head_commit 上执行单元/集成/端到端与探索性测试，核销开发交来的 D-n 验证项，缺陷编号 DEF-n（与 D-n / R-n 命名空间隔离），多进程用局部变量记 PID + 括号技巧防 pgrep 自匹配，记录命令摘要与清理证据，输出 evidence/test-report.md（S ≤ 5 KB / M ≤ 10 KB）。凡设计用例、执行验收、回归测试时调用。当 dispatcher 派工做 testing 步骤时用。"
+description: "验收测试：先把用例写成结构化契约 evidence/test/cases.json（先用例后执行）并过 lib/test-gate.js 门禁，矩阵由脚本从 cases.json 渲染；在 head_commit 上执行单元/集成/端到端与探索性测试，核销开发交来的 D-n 验证项，缺陷编号 DEF-n（与 D-n / R-n 命名空间隔离），多进程用局部变量记 PID + 括号技巧防 pgrep 自匹配，记录命令摘要与清理证据，输出 evidence/test-report.md（S ≤ 5 KB / M ≤ 10 KB）。凡设计用例、执行验收、回归测试时调用。当 dispatcher 派工做 testing 步骤时用。"
 ---
 
 # 验收测试（Acceptance Testing）
@@ -15,27 +15,49 @@ description: "验收测试：把 AC-n 映射为用例矩阵，在 head_commit �
 2. 确认仓库处于 `head_commit`（`git rev-parse HEAD`）；不一致则检出正确提交（不要 pull/merge）。
 3. 确认环境：依赖是否安装、需要的服务的可用性。环境不可用 → 记录并回复 BLOCKED（环境不可用不是测试通过）。
 
-## 2. 用例矩阵
+## 2. 用例契约（cases.json 权威，先用例后执行）
 
-为每条 AC 至少设计：1 个正向用例 + 1 个异常/边界用例（若 PRD §5 有对应项）。用例格式：
+**机器可读标注纪律**：用例的权威产物是结构化契约 `evidence/test/cases.json`，test-report.md 的用例矩阵**由脚本从它渲染**（不手写表格）；`evidence/test/gate.json` 是门禁的机读结论，**不得手改**。先写用例、过门禁，再执行。
 
-| 用例 | 覆盖 AC | 类型 | 前置 | 步骤 | 期望结果 |
-|---|---|---|---|---|---|
-| TC-1 | AC-1 | 正向 | … | … | … |
-| TC-2 | AC-1 | 边界 | … | … | … |
+字段契约（version 1）：`{version:1, ticket, requirement_hash, generated_by, cases:[{id, title, type, priority, covers, preconditions, steps:[{step,action,expected}], automation:{kind,file,testName,reason}}]}`
+
+门禁规则（`autowonder-bundle/lib/test-gate.js` 机检，违者 gate FAIL）：
+
+- schema：type ∈ happy_path|negative|edge_case|exception|regression，priority ∈ P0|P1|P2，automation.kind ∈ unit|integration|api|e2e|manual；每条用例 covers 非空、steps 非空。
+- ac_coverage：每条 AC 至少 **1 条正向用例**（type=happy_path）；PRD §5 有对应项的补一条异常/边界用例。
+- covers_ac_real：covers 只引 prd.md（无 PRD 读 TICKET.md 验收标准）里真实存在的 `AC-n` 编号。
+- case_id_unique：用例 id 唯一（TC-1、TC-2…）。
+- case_has_step_expected：每个步骤必须写 `expected`——期望是断言的出处，无出处步骤硬拦。
+- manual_reason：kind=manual 必须写 `automation.reason` 说明无法自动化的原因；非 manual 必须给 file 或 testName。
+
+跑门禁（AutoWonder 仓库根目录下；FAIL 就改 cases.json 重跑直到绿）：
+
+```bash
+node autowonder-bundle/lib/test-gate.js <workspace根目录> <ticketId>   # 写 evidence/test/gate.json；exit 0 绿 / 1 红
+```
+
+矩阵渲染（输出粘进 test-report.md「用例矩阵」节，只补「结果/证据」列）：
+
+```bash
+node autowonder-bundle/lib/test-gate.js <workspace根目录> <ticketId> --matrix
+```
+
+兼容：工单无 `evidence/test/cases.json`（docs-only/旧票）→ 门禁 skipped 不报错。
 
 ## 3. 执行
 
 **篇幅纪律**：test-report.md 在 S 规模 ≤ 5 KB、M 规模 ≤ 10 KB。只写用例矩阵、命令与输出**摘要**（每条 ≤ 2 行，不贴完整命令行与完整 JSON）、缺陷、结论；不复述 PRD、不贴完整 curl 输出、不解释测试理论。
 
-- 优先复用仓库已有测试命令（单元/集成），记录命令与输出摘要。
-- 对没有自动化覆盖的 AC，手工或脚本验证（curl / 小脚本 / UI 操作），记录步骤与结果。
+- 自动化用例（automation.kind≠manual）按 cases.json 的 automation.file/testName 复用仓库已有测试命令（单元/集成），记录命令与输出摘要。
+- manual 用例按 cases.json 的步骤手工或脚本验证（curl / 小脚本 / UI 操作），记录步骤与结果；manual 用例的 AC 若因此无自动化覆盖，在遗留风险里说明。
 - 探索性测试 15 分钟：典型误用、重复提交、空输入、并发、超长输入。
 - **不修代码**；发现缺陷记录为 `DEF-n`（含复现步骤、期望 vs 实际、证据）。**编号命名空间**：`D-n` 是开发交来的验证项，`DEF-n` 是测试发现的缺陷，`R-n` 是评审问题，不得混用。
 - **核销交接项**：开发在 code-delivery 里点名交给 QA 的验证项（D-n），逐条实测并在报告里核销。
 - **进程纪律**：多进程场景每个 PID 启动后立即用**局部变量**记录（`PID=$!`），不复用全局变量；`pgrep -f` 模式用括号技巧（`serv[e]r.js`）防自匹配；kill 前用 `lsof -p` 核对 PID 身份。
 
 ## 4. 写 `evidence/test-report.md`
+
+（「用例矩阵」节由 `--matrix` 渲染粘贴后补「结果」列；不手写用例行）
 
 ```markdown
 # 测试报告 — {WID} {title}
@@ -82,6 +104,7 @@ description: "验收测试：把 AC-n 映射为用例矩阵，在 head_commit �
 测试结论（PASS / FAIL / BLOCKED）、环境状态、版本、证据、缺陷（DEF-n）、已核销的交接项、给下一棒（发布 / 开发返工）的说明。
 
 ## 常见坑速查（来自 lessons）
+- **cases.json 是用例权威**：手写矩阵、手改 gate.json 绕过门禁 = 造假；矩阵一律 `--matrix` 渲染，结论以 gate.json 为准。
 - **断言来源抽查**：独立核验期望值是否由 AC 推导，标 `assertion_provenance: actual-run|inferred`。
 - 独立复跑（worktree 复放 RED、重跑 npm test），不信上棒口头的"绿了"。
 - 进程三重证据：`lsof -a -c node`（别 `| grep node`，会误配表头）、`pgrep 'src/serv[e]r.js'` 括号技巧、git status 干净。
