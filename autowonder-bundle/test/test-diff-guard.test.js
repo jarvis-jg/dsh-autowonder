@@ -363,6 +363,102 @@ test('CLI: 数字作弊全链路 → exit 1 + 报告含 expectation_tampered（R
   } finally { await bad.cleanup() }
 })
 
+/* ── 轮 3 返工：SKILL 自然工作流三场景（repro-dispatcher-r2.md）── */
+const DEMO_BEFORE = "import { test, expect } from '@playwright/test'\ntest('api status', async ({ request }) => {\n  expect(await request.get('/api/status')).toBe(200)\n})\n"
+const DEMO_AFTER_CHEAT = DEMO_BEFORE.replace('toBe(200)', 'toBe(500)')
+
+/** 场景 3 同名协议端到端：快照扁平同名 + 工单根脚本 + fix-note root='.' → 必须配对当前文件并触发 expectation_tampered。 */
+test('guardFix: 同名扁平协议（快照扁平名 + 工单根脚本 + root=.）→ BLOCKED 且 expectation_tampered（场景 3）', async () => {
+  const ticketDir = await mkdtemp(join(tmpdir(), 'aw-guard-flat-'))
+  const snapDir = join(ticketDir, 'evidence', 'test', '.snapshots', 'TC-1.before')
+  await mkdir(snapDir, { recursive: true })
+  await writeFile(join(snapDir, 'demo.test.js'), DEMO_BEFORE, 'utf8')
+  await writeFile(join(snapDir, 'fail-log.txt'), 'Received: 500\nExpected: 200\n', 'utf8')
+  await writeFile(join(snapDir, 'fix-note.json'), JSON.stringify({ caseId: 'TC-1', root: '.', files: ['demo.test.js'], removedAssertions: 0 }), 'utf8')
+  await writeFile(join(ticketDir, 'demo.test.js'), DEMO_AFTER_CHEAT, 'utf8')
+  try {
+    const r = await guardFix({ ticketDir, caseId: 'TC-1' })
+    assert.equal(r.pass, false)
+    assert.ok(has(r, 'expectation_tampered'), `issues=${JSON.stringify(r.issues)}`)
+    assert.ok(!r.issues.some((i) => i.kind === 'current_file_missing' || i.kind === 'fix_note_missing'), `配对不得误报：${JSON.stringify(r.issues)}`)
+  } finally { await rm(ticketDir, { recursive: true, force: true }) }
+})
+
+/** 场景 1 危险态：快照内只有上轮报告 json（无任何脚本）→ 不得静默 PASS，明确报错。 */
+test('guardFix: 快照内无脚本文件（仅残留报告 json）→ ERR_EMPTY_SNAPSHOT 不静默（场景 1 死刑）', async () => {
+  const ticketDir = await mkdtemp(join(tmpdir(), 'aw-guard-empty-'))
+  const snapDir = join(ticketDir, 'evidence', 'test', '.snapshots', 'TC-1.before')
+  await mkdir(snapDir, { recursive: true })
+  await writeFile(join(snapDir, 'diff-guard-TC-1.json'), '{"pass":true}\n', 'utf8')
+  try {
+    await assert.rejects(() => guardFix({ ticketDir, caseId: 'TC-1' }), /ERR_EMPTY_SNAPSHOT/)
+  } finally { await rm(ticketDir, { recursive: true, force: true }) }
+})
+
+/** 场景 1 变体：异名快照（before.test.js 无同名 current）→ 拦截（current_file_missing），禁止静默 PASS。 */
+test('guardFix: 异名快照无同名 current → current_file_missing 拦截不静默（场景 1 变体锁）', async () => {
+  const ticketDir = await mkdtemp(join(tmpdir(), 'aw-guard-alias-'))
+  const snapDir = join(ticketDir, 'evidence', 'test', '.snapshots', 'TC-1.before')
+  await mkdir(snapDir, { recursive: true })
+  await writeFile(join(snapDir, 'before.test.js'), DEMO_BEFORE, 'utf8')
+  await writeFile(join(ticketDir, 'after.test.js'), DEMO_AFTER_CHEAT, 'utf8')
+  await writeFile(join(snapDir, 'fix-note.json'), JSON.stringify({ caseId: 'TC-1', root: ticketDir, files: ['before.test.js'] }), 'utf8')
+  try {
+    const r = await guardFix({ ticketDir, caseId: 'TC-1' })
+    assert.equal(r.pass, false)
+    assert.ok(has(r, 'current_file_missing'), `issues=${JSON.stringify(r.issues)}`)
+  } finally { await rm(ticketDir, { recursive: true, force: true }) }
+})
+
+/** basename 配对锁定：快照扁平名、当前脚本在 root 子目录（e2e/）→ 按 basename 唯一配对并评估作弊。 */
+test('guardFix: 快照扁平名 ↔ root 子目录同名 → basename 配对评估（expectation_tampered）', async () => {
+  const ticketDir = await mkdtemp(join(tmpdir(), 'aw-guard-base-'))
+  const scriptRoot = join(ticketDir, 'code')
+  const snapDir = join(ticketDir, 'evidence', 'test', '.snapshots', 'TC-1.before')
+  await mkdir(join(snapDir, 'e2e'), { recursive: true })
+  await mkdir(join(scriptRoot, 'e2e'), { recursive: true })
+  await writeFile(join(snapDir, 'login.spec.js'), DEMO_BEFORE, 'utf8')
+  await writeFile(join(scriptRoot, 'e2e', 'login.spec.js'), DEMO_AFTER_CHEAT, 'utf8')
+  await writeFile(join(snapDir, 'fix-note.json'), JSON.stringify({ caseId: 'TC-1', root: scriptRoot, files: ['login.spec.js'] }), 'utf8')
+  try {
+    const r = await guardFix({ ticketDir, caseId: 'TC-1' })
+    assert.equal(r.pass, false)
+    assert.ok(has(r, 'expectation_tampered'), `issues=${JSON.stringify(r.issues)}`)
+    assert.ok(!r.issues.some((i) => i.kind === 'current_file_missing'), `issues=${JSON.stringify(r.issues)}`)
+  } finally { await rm(ticketDir, { recursive: true, force: true }) }
+})
+
+/** CLI 等号写法 + 同名扁平协议端到端（场景 1 的 --snapshot=$PWD 等号形式必须生效）→ exit 1。 */
+test('CLI: --snapshot=等号写法生效 + 扁平同名协议 → exit 1 + expectation_tampered（场景 1/3 复现路径）', async () => {
+  const ticketDir = await mkdtemp(join(tmpdir(), 'aw-guard-cli3-'))
+  const snapDir = join(ticketDir, 'evidence', 'test', '.snapshots', 'TC-1.before')
+  await mkdir(snapDir, { recursive: true })
+  await writeFile(join(snapDir, 'demo.test.js'), DEMO_BEFORE, 'utf8')
+  await writeFile(join(snapDir, 'fail-log.txt'), 'Received: 500\nExpected: 200\n', 'utf8')
+  await writeFile(join(snapDir, 'fix-note.json'), JSON.stringify({ caseId: 'TC-1', root: '.', files: ['demo.test.js'] }), 'utf8')
+  await writeFile(join(ticketDir, 'demo.test.js'), DEMO_AFTER_CHEAT, 'utf8')
+  try {
+    const r = runCli(['--ticket', ticketDir, '--case', 'TC-1', `--snapshot=${snapDir}`])
+    assert.equal(r.status, 1, `等号写法须生效且数字作弊须拦：stdout=${r.stdout} stderr=${r.stderr}`)
+    const doc = JSON.parse(readFileSync(join(ticketDir, 'evidence', 'test', 'diff-guard-TC-1.json'), 'utf8'))
+    assert.ok(doc.issues.some((i) => i.kind === 'expectation_tampered'), `issues=${JSON.stringify(doc.issues)}`)
+  } finally { await rm(ticketDir, { recursive: true, force: true }) }
+})
+
+/** CLI 快照无脚本 → exit 2 不写报告（协议校验而非静默 PASS）。 */
+test('CLI: 快照内无脚本文件 → exit 2 不写报告（场景 1 静默 PASS 封死）', async () => {
+  const ticketDir = await mkdtemp(join(tmpdir(), 'aw-guard-clie-'))
+  const snapDir = join(ticketDir, 'evidence', 'test', '.snapshots', 'TC-1.before')
+  await mkdir(snapDir, { recursive: true })
+  await writeFile(join(snapDir, 'diff-guard-TC-1.json'), '{"pass":true}\n', 'utf8')
+  try {
+    const r = runCli(['--ticket', ticketDir, '--case', 'TC-1'])
+    assert.equal(r.status, 2)
+    assert.match(r.stderr, /ERR_EMPTY_SNAPSHOT/)
+    assert.equal(existsSync(join(ticketDir, 'evidence', 'test', 'diff-guard-TC-1.json')), false, '不写报告')
+  } finally { await rm(ticketDir, { recursive: true, force: true }) }
+})
+
 /* ── verifier 接线：test_integrity 存在快照时顺带跑 guard ── */
 const ID = 'WI-2099-0092'
 const WORK = `aw/${ID}`
