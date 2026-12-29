@@ -28,6 +28,30 @@ window.__ModuleLoader__.load({
     const TAB_IDS = TABS.map((x) => x.id)
     function normalizeTab(v, fallback = 'tickets') { return TAB_IDS.includes(v) ? v : fallback }
 
+    /* WI-2026-0100 — 全插件面板统一加载编排（0099 board-all 修法推广到全部面板，消行为漂移）。
+       三语义单点真源：
+       1) 成功清 err + 写 data —— 错误条不粘滞（0040/0061/0099 同族式样收敛）；
+       2) 失败仅 setErr 一次，重试由 useLoadRetry（err 值驱动 2s 单次定时）驱动——同一错误串
+          不改变 deps → effect 不重跑 → 不级联不风暴；覆盖插件热重载/宿主重组窗口（该窗口
+          首拍必失败，重试拍即成功）；
+       3) 失败绝不清已有 data —— 有数据降级继续渲染（0099 staleBanner 式样），全错误态仅在
+          尚无任何数据时（err && !data）。
+       渲染语义（AC5）：面板错误态=降级细条不遮数据或等待态，逐面板枚举锁定见
+       test/panel-orchestration.test.js。静默降级类（gaps/conc/rows 徽章）契约另行保留。 */
+    const loadWithRecovery = (fetcher, { setErr, setData }) => Promise.resolve()
+      .then(fetcher)
+      .then((d) => { setErr(null); setData(d) })
+      .catch((e) => setErr(String(e.message || e))) // 成功清 err+写 data；失败仅 setErr（不清 data=降级不遮）
+    // WI-2026-0100：失败单次延迟重试（约 2s）——0099 board-all 的值驱动 effect 全场共享版。
+    const useLoadRetry = (err, load) => useEffect(() => { if (!err) return; const id = setTimeout(load, 2000); return () => clearTimeout(id) }, [err, load])
+    // WI-2026-0100 (AC1)：panel-loader 注册表——每个面板级 loader 挂载注册/卸载注销；
+    // refreshAll（挂载拍/SSE onmessage/onopen/5s 轮询兜底）单拍跑全集，任何面板不再
+    // 「挂载拉一次就失联」。loader 全为幂等 GET；空 workspace 守卫与静默降级契约在各自
+    // loader 内部保留，跨面板同拍互不遮蔽；单 loader 同步异常不拖垮同拍其余面板。
+    const panelLoaders = new Set()
+    const registerPanelLoader = (load) => { panelLoaders.add(load); return () => { panelLoaders.delete(load) } }
+    const runPanelLoaders = () => { for (const load of panelLoaders) { try { load() } catch { /* 同步异常单 loader 不拖垮同拍 */ } } }
+
     const DICT_ZH = {
       'nav.title': '工单看板', 'tab.tickets': '工单', 'tab.lessons': '经验',
       'lessons.summary': '共 {n} 条经验',
@@ -738,7 +762,12 @@ window.__ModuleLoader__.load({
       const [d, setD] = useState(null)
       const [err, setErr] = useState(null)
       const [busy, setBusy] = useState(false)
-      const load = useCallback(() => api(`/autowonder/ticket?workspace=${encodeURIComponent(workspace)}&id=${encodeURIComponent(id)}`).then(setD).catch((e) => setErr(String(e.message || e))), [workspace, id])
+      // WI-2026-0100：详情抽屉语义对齐统一编排（helper 三语义+单次重试）——修复前 .then(setD)
+      // 成功不清 err，是粘滞错误条家族的第四处。按参数 keying（workspace/id），选票变化即重拉；
+      // 按工单目标 2 显式豁免全局轮询（不进 panel-loaders 注册表）：跨面板刷新拍不重拉用户
+      // 正在阅读的抽屉，瞬断自愈由本组件自身的 useLoadRetry 兜底。
+      const load = useCallback(() => loadWithRecovery(() => api(`/autowonder/ticket?workspace=${encodeURIComponent(workspace)}&id=${encodeURIComponent(id)}`), { setErr, setData: setD }), [workspace, id])
+      useLoadRetry(err, load)
       useEffect(() => { setD(null); setErr(null); load() }, [load])
       // WI-2026-0014: live preview status pill (best-effort; no project → gray state stays)
       const [pv, setPv] = useState(null)
@@ -778,7 +807,9 @@ window.__ModuleLoader__.load({
       }
 
       let body
-      if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
+      // WI-2026-0100 (AC5)：正文在场时错误降级为细提示条不遮数据（0099 board 式样推广）——
+      // 全错误态仅在尚无任何数据时（err && !d），staleBanner 插在抽屉正文顶部。
+      if (err && !d) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
       else if (!d) body = h('div', { className: 'aw-empty' }, tr('page.loading'))
       else {
         const fm = d.fm
@@ -822,6 +853,8 @@ window.__ModuleLoader__.load({
           sec(tr('detail.log'), h('div', { className: 'aw-md' }, renderMarkdown(d.log))),
           d.handoff && sec(tr('detail.handoff'), h('div', { className: 'aw-md' }, renderMarkdown(d.handoff))))
       }
+      // WI-2026-0100 (AC5)：正文在场时错误降级为细提示条，工单内容继续用最后成功载荷渲染。
+      const staleBanner = err && d ? h('div', { className: 'aw-state-banner', role: 'status' }, `${tr('page.error')}: ${err}`) : null
       return h(React.Fragment, null,
         h('div', { className: 'aw-backdrop', onClick: onClose }),
         h('div', { className: 'aw-badge', role: 'dialog', 'aria-modal': true, 'aria-label': tr('detail.title') },
@@ -830,7 +863,7 @@ window.__ModuleLoader__.load({
             h('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
               h('button', { type: 'button', className: 'aw-btn primary', onClick: openInDispatcher, title: tr('detail.openHint') }, tr('detail.open')),
               h('button', { type: 'button', className: 'aw-btn', onClick: onClose }, tr('detail.close')))),
-          h('div', { className: 'aw-badge-body', ref: bodyRef }, body)))
+          h('div', { className: 'aw-badge-body', ref: bodyRef }, staleBanner, body)))
     }
 
     /* ───────── new ticket modal ───────── */
@@ -936,10 +969,12 @@ window.__ModuleLoader__.load({
         if (!workspace) { setErr(null); setData(null); return Promise.resolve() }
         const usp = new URLSearchParams({ workspace })
         if (q) usp.set('q', q); if (kind) usp.set('kind', kind)
-        return api(`/autowonder/lessons?${usp}`)
-          .then((d) => { setErr(null); setData(d) }) // WI-2026-0040: success clears err (no sticky banner)
-          .catch((e) => setErr(String(e.message || e)))
+        // WI-2026-0100：三语义收敛进共享 helper（成功清 err+写 data；失败仅 setErr 不清 data）；
+        // 失败后 useLoadRetry 2s 单次重试（不级联），并注册进共享编排（SSE/轮询拍全量刷新）。
+        return loadWithRecovery(() => api(`/autowonder/lessons?${usp}`), { setErr, setData })
       }, [workspace, q, kind])
+      useLoadRetry(err, load)
+      useEffect(() => registerPanelLoader(load), [load])
       useEffect(() => { const id = setTimeout(load, q ? 250 : 0); return () => clearTimeout(id) }, [load])
 
       const tickets = data?.tickets || []
@@ -954,7 +989,10 @@ window.__ModuleLoader__.load({
         h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')))
 
       let body
-      if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
+      // WI-2026-0100 (AC5)：data 在场时错误降级为细提示条不遮数据（0099 board 式样推广）——
+      // 全错误态仅在尚无任何数据时（err && !data），staleBanner 插在工具栏之后、内容之前。
+      const staleBanner = err && data ? h('div', { className: 'aw-state-banner', role: 'status' }, `${tr('page.error')}: ${err}`) : null
+      if (err && !data) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
       else if (!data) body = h('div', { className: 'aw-empty' }, tr('page.loading'))
       else if (!only && !q && !kind) {
         body = h('div', { className: 'aw-grid' }, tickets.map((t) => h('div', { key: t.id, className: 'aw-card', role: 'button', tabIndex: 0, onClick: () => setOnly(t.id), onKeyDown: (e) => { if (e.key === 'Enter') setOnly(t.id) } },
@@ -977,7 +1015,7 @@ window.__ModuleLoader__.load({
       // (fallback: sum of per-ticket counts); hidden while searching/filtering.
       const total = data && Number.isFinite(data.total) ? data.total : tickets.reduce((n, t) => n + (t && Number(t.count) || 0), 0)
       const sumline = data && !q && !kind && !only ? h('div', { className: 'aw-sumline', role: 'status' }, h('span', null, tr('lessons.summary').replace('{n}', String(total)))) : null
-      return h(React.Fragment, null, head, sumline, body)
+      return h(React.Fragment, null, head, staleBanner, sumline, body)
     }
 
     /* ───────── projects tab (WI-2026-0014) ───────── */
@@ -991,10 +1029,12 @@ window.__ModuleLoader__.load({
         // answers 400 "workspace required"); show the friendly waiting state instead and
         // self-heal automatically once the workspace becomes known (load is keyed on it).
         if (!workspace) { setErr(null); setData(null); return Promise.resolve() }
-        return api(`/autowonder/projects?workspace=${encodeURIComponent(workspace)}`)
-          .then((d) => { setErr(null); setData(d) }) // WI-2026-0040: success clears err (no sticky banner)
-          .catch((e) => setErr(String(e.message || e)))
+        // WI-2026-0100：三语义收敛进共享 helper（成功清 err+写 data；失败仅 setErr 不清 data）；
+        // 失败后 useLoadRetry 2s 单次重试，并注册进共享编排（SSE/轮询拍全量刷新）。
+        return loadWithRecovery(() => api(`/autowonder/projects?workspace=${encodeURIComponent(workspace)}`), { setErr, setData })
       }, [workspace])
+      useLoadRetry(err, load)
+      useEffect(() => registerPanelLoader(load), [load])
       useEffect(() => { setForm(null); load() }, [load])
       const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
       const emptyProject = () => ({ id: '', name: '', repo: '', prodBranch: 'main', preview: { port: 0, install: '', build: '', test: '', start: '', health: '' } })
@@ -1032,8 +1072,11 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
           h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm(emptyProject()) }, tr('proj.new'))))
       let body
+      // WI-2026-0100 (AC5)：data 在场时错误降级为细提示条不遮数据（0099 board 式样推广）——
+      // 全错误态仅在尚无任何数据时（err && !data）；空 workspace 等待态语义保留。
+      const staleBanner = err && data ? h('div', { className: 'aw-state-banner', role: 'status' }, `${tr('page.error')}: ${err}`) : null
       if (!workspace && !err) body = h('div', { className: 'aw-empty' }, tr('proj.waiting'))
-      else if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
+      else if (err && !data) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
       else if (!data) body = h('div', { className: 'aw-empty' }, tr('page.loading'))
       else if (form) {
         body = h('div', { className: 'aw-modal' }, h('div', { className: 'aw-modal-box', role: 'dialog', 'aria-modal': true },
@@ -1079,7 +1122,7 @@ window.__ModuleLoader__.load({
       // counts via projectSummaryOf — complete = all five preview commands configured).
       const psum = data && !form && Array.isArray(data.projects) ? projectSummaryOf(data.projects) : null
       const sumline = psum && psum.total > 0 ? h('div', { className: 'aw-sumline', role: 'status' }, h('span', null, tr('proj.summary').replace('{n}', String(psum.total)).replace('{c}', String(psum.complete)))) : null
-      return h(React.Fragment, null, head, sumline, body)
+      return h(React.Fragment, null, head, staleBanner, sumline, body)
     }
 
     /* ───────── modes tab (WI-2026-0030): built-in read-only + custom CRUD ───────── */
@@ -1095,10 +1138,12 @@ window.__ModuleLoader__.load({
         // friendly waiting state instead and self-heal once the workspace becomes known
         // (load is keyed on it, so the refresh button and the effect recover automatically).
         if (!workspace) { setErr(null); setData(null); return Promise.resolve() }
-        return api(`/autowonder/modes?workspace=${encodeURIComponent(workspace)}`)
-          .then((d) => { setErr(null); setData(d) }) // WI-2026-0061: success clears err (no sticky banner)
-          .catch((e) => setErr(String(e.message || e)))
+        // WI-2026-0100：三语义收敛进共享 helper（同 projects/lessons）；失败 2s 单次重试，
+        // 注册进共享编排（SSE/轮询拍全量刷新）。
+        return loadWithRecovery(() => api(`/autowonder/modes?workspace=${encodeURIComponent(workspace)}`), { setErr, setData })
       }, [workspace])
+      useLoadRetry(err, load)
+      useEffect(() => registerPanelLoader(load), [load])
       useEffect(() => { setForm(null); setFormErr(null); load() }, [load])
       const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
       const bindingsText = (b) => Object.entries(b || {}).map(([k, v]) => `${k}=${v}`).join('\n')
@@ -1154,8 +1199,11 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'aw-btn', onClick: load }, tr('page.refresh')),
           h('button', { type: 'button', className: 'aw-btn primary', onClick: () => setForm({ id: '', name: '', dispatcher: '', rolesText: '', squadsText: '', bindings: '', carrierType: '', redaction: '', entry: '' }) }, tr('mode.new'))))
       let body
+      // WI-2026-0100 (AC5)：data 在场时错误降级为细提示条不遮数据（0099 board 式样推广）——
+      // 全错误态仅在尚无任何数据时（err && !data）；空 workspace 等待态语义保留。
+      const staleBanner = err && data ? h('div', { className: 'aw-state-banner', role: 'status' }, `${tr('page.error')}: ${err}`) : null
       if (!workspace && !err) body = h('div', { className: 'aw-empty' }, tr('mode.waiting'))
-      else if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
+      else if (err && !data) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
       else if (!data) body = h('div', { className: 'aw-empty' }, tr('page.loading'))
       else if (form) {
         body = h('div', { className: 'aw-modal' }, h('div', { className: 'aw-modal-box', role: 'dialog', 'aria-modal': true },
@@ -1197,7 +1245,7 @@ window.__ModuleLoader__.load({
       // counts via modesSummaryOf — builtin by the 0057 builtin===true flag semantics).
       const msum = data && !form && Array.isArray(data.modes) ? modesSummaryOf(data.modes) : null
       const sumline = msum && msum.total > 0 ? h('div', { className: 'aw-sumline', role: 'status' }, h('span', null, tr('mode.summary').replace('{n}', String(msum.total)).replace('{b}', String(msum.builtin)).replace('{c}', String(msum.custom)))) : null
-      return h(React.Fragment, null, head, sumline, body)
+      return h(React.Fragment, null, head, staleBanner, sumline, body)
     }
 
     /* ───────── backlog tab (WI-2026-0031): 待办池 CRUD + 立即开票（值守 S2 联动） ───────── */
@@ -1212,10 +1260,12 @@ window.__ModuleLoader__.load({
       const load = useCallback(() => {
         // WI-2026-0040 同款守卫：workspace 未定不发请求（后端会答 400），就绪后自动自愈。
         if (!workspace) { setErr(null); setData(null); return Promise.resolve() }
-        return api(`/autowonder/backlog?workspace=${encodeURIComponent(workspace)}`)
-          .then((d) => { setErr(null); setData(d) }) // 成功清 err（不挂常驻错误条）
-          .catch((e) => setErr(String(e.message || e)))
+        // WI-2026-0100：三语义收敛进共享 helper（同 projects/lessons/modes）；失败 2s 单次
+        // 重试，注册进共享编排（SSE/轮询拍全量刷新——值守联动展示随拍自愈）。
+        return loadWithRecovery(() => api(`/autowonder/backlog?workspace=${encodeURIComponent(workspace)}`), { setErr, setData })
       }, [workspace])
+      useLoadRetry(err, load)
+      useEffect(() => registerPanelLoader(load), [load])
       useEffect(() => { setForm(null); load() }, [load])
       const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
       const add = async () => {
@@ -1283,8 +1333,11 @@ window.__ModuleLoader__.load({
           e.status === 'opened' && e.ticketId && h('button', { type: 'button', className: 'aw-btn sm', onClick: () => onOpenTicket?.(data.workspace, e.ticketId) }, tr('backlog.viewTicket')),
           h('button', { type: 'button', className: 'aw-btn sm danger', disabled: busy, onClick: () => del(e.id) }, tr('proj.delete'))))
       let body
+      // WI-2026-0100 (AC5)：data 在场时错误降级为细提示条不遮数据（0099 board 式样推广）——
+      // 全错误态仅在尚无任何数据时（err && !data）；空 workspace 等待态语义保留。
+      const staleBanner = err && data ? h('div', { className: 'aw-state-banner', role: 'status' }, `${tr('page.error')}: ${err}`) : null
       if (!workspace && !err) body = h('div', { className: 'aw-empty' }, tr('backlog.waiting'))
-      else if (err) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
+      else if (err && !data) body = h('div', { className: 'aw-empty' }, `${tr('page.error')}: ${err}`)
       else if (!data) body = h('div', { className: 'aw-empty' }, tr('page.loading'))
       else {
         const entries = data.entries || []
@@ -1304,7 +1357,7 @@ window.__ModuleLoader__.load({
       // into this summary line (same counts: BoardPage active + server counts.digest).
       const sumline = data ? h('div', { className: 'aw-sumline', role: 'status', title: tr('backlog.subtitle') },
         h('span', null, `${tr('backlog.count.inflight').replace('{n}', String(active ?? 0))} · ${tr('backlog.count.pending').replace('{n}', String(data.counts?.digest ?? 0))}`)) : null
-      return h(React.Fragment, null, head, sumline, body)
+      return h(React.Fragment, null, head, staleBanner, sumline, body)
     }
 
     /* ───────── settings page (WI-2026-0067，ADR-0004 D3)：四分区配置页 ─────────
@@ -1337,12 +1390,19 @@ window.__ModuleLoader__.load({
       const [savingConc, setSavingConc] = useState(false)
       const [toastMsg, setToastMsg] = useState(null)
       const toast = useCallback((m) => { setToastMsg(m); setTimeout(() => setToastMsg(null), 3200) }, [])
-      const loadConfig = useCallback(() => api(wsRef.current ? `/autowonder/config?workspace=${encodeURIComponent(wsRef.current)}` : '/autowonder/config')
-        .then((d) => { setCfgErr(null); setCfg(d) })
-        .catch((e) => setCfgErr(String(e.message || e))), [])
+      // WI-2026-0100：配置拉取三语义收敛进共享 helper（成功清 err+写 cfg；失败仅 setCfgErr
+      // 不清 cfg=降级不遮，回显保持最后成功载荷），useLoadRetry 2s 单次重试，注册进共享编排。
+      const loadConfig = useCallback(() => loadWithRecovery(
+        () => api(wsRef.current ? `/autowonder/config?workspace=${encodeURIComponent(wsRef.current)}` : '/autowonder/config'),
+        { setErr: setCfgErr, setData: setCfg }), [])
+      useLoadRetry(cfgErr, loadConfig)
+      // WI-2026-0100：rows 徽章（分区①页签开关）静默降级契约保留（失败→null 不渲染，不设
+      // err）——与 BoardPage.loadRows 同职责双组件态，各自持有 state，均注册进共享编排。
       const loadRows = useCallback(() => api('/autowonder/rows')
         .then((d) => setRows(d && d.available && Array.isArray(d.rows) ? d.rows : null))
         .catch(() => setRows(null)), [])
+      useEffect(() => registerPanelLoader(loadConfig), [loadConfig])
+      useEffect(() => registerPanelLoader(loadRows), [loadRows])
       useEffect(() => { loadConfig(); loadRows() }, [loadConfig, loadRows])
       // WI-2026-0074：board-all 同源 workspace 到位后显式带参重拉——cfg 回显正确主工作区，分区①两面板
       // 同治（AC：项目卡与 nurse 模式卡同时渲染）。board-all 失败/空 groups → 维持首拉结果（宽容降级：
@@ -1387,11 +1447,15 @@ window.__ModuleLoader__.load({
         h('div', { className: 'aw-setbody' }, ...kids))
       const rowOff = h('div', { className: 'aw-empty' }, t('settings.rowOff'))
 
+      // WI-2026-0100 (AC5)：cfg 在场时错误降级为顶部细提示条不遮数据（0099 board 式样推广）——
+      // 全错误态仅在尚无任何配置数据时（cfgErr && !cfg）；staleBanner 插在头部行之后、body 之前
+      //（头部 cfgErr 徽章保留，与细条互不替代）。
+      const staleBanner = cfgErr && cfg ? h('div', { className: 'aw-state-banner', role: 'status' }, `${t('page.error')}: ${cfgErr}`) : null
       let body
       if (!settingsOn) body = h('div', { className: 'aw-state-empty' },
         h('div', { className: 'ring', 'aria-hidden': true }),
         h('div', { className: 's' }, t('settings.rowOff')))
-      else if (cfgErr) body = h('div', { className: 'aw-state-error' },
+      else if (cfgErr && !cfg) body = h('div', { className: 'aw-state-error' },
         h('div', { className: 't' }, t('page.error')),
         h('div', { className: 's' }, cfgErr),
         h('button', { type: 'button', className: 'aw-btn', onClick: loadConfig }, t('page.retry')))
@@ -1440,6 +1504,7 @@ window.__ModuleLoader__.load({
             cfg?.workspace && h('span', { className: 'aw-pill', title: cfg.file || '' }, h('i'), cfg.fileMissing ? t('settings.fileMissing') : 'autowonder.json'),
             cfgErr && h('span', { className: 'aw-gapbadge', title: cfgErr }, t('page.error'))),
           h('div', { className: 'aw-header-right' })),
+        staleBanner,
         body,
         toastMsg && h('div', { className: 'aw-toast', role: 'status' }, toastMsg))
     }
@@ -1499,17 +1564,14 @@ window.__ModuleLoader__.load({
       // banner stuck over every later successful refresh (refreshAll kept restoring data,
       // but the `err ? banner : data` branch hid it). Success now clears err, matching the
       // WI-2026-0040/0061 precedent style (projects/modes/backlog/lessons).
-      const load = useCallback(() => api('/autowonder/board-all')
-        .then((d) => { setErr(null); setData(d) }) // 成功清 err（不挂常驻错误条）
-        .catch((e) => setErr(String(e.message || e))), [])
-      // WI-2026-0099 (AC2): single delayed retry on failure (~2s once per error value —
-      // no cascade, no storm). User report: the board often failed to load right after a
-      // plugin hot-reload / host-reassembly window, where the first beat fails by
-      // definition and the retry beat lands once the window closes. Same value-driven
-      // effect style as the toast auto-dismiss: an identical repeated error string does
-      // not re-trigger the effect (single retry), success clears err (AC1) and unmounts
-      // the timer; the SSE/5s polling fallback keeps running alongside.
-      useEffect(() => { if (!err) return; const id = setTimeout(load, 2000); return () => clearTimeout(id) }, [err, load])
+      // WI-2026-0099 → WI-2026-0100：board load 从面板内实现升级为共享 helper 的参照实现——
+      // 三语义单点真源（成功清 err+写 data；失败仅 setErr 不清 data=降级不遮）。失败单次重试
+      // 由共享 useLoadRetry 驱动（同错误串不重触发=单次，不级联不风暴），SSE/5s 轮询兜底并存。
+      const load = useCallback(() => loadWithRecovery(() => api('/autowonder/board-all'), { setErr, setData }), [])
+      useLoadRetry(err, load)
+      // WI-2026-0100 (AC1)：看板自身 loader 注册进共享编排（注册 effect 先于下方 SSE 拍——
+      // 同组件 effect 按声明序执行，挂载拍 runPanelLoaders() 即覆盖自身全集）。
+      useEffect(() => registerPanelLoader(load), [load])
       // WI-2026-0024: global unrouted-gap counter for the header badge. One aggregate fetch,
       // fired alongside every board load (mount / SSE / polling fallback). Silent degrade: on
       // failure or an unusable payload gapTotal becomes null and the badge simply does not
@@ -1518,6 +1580,7 @@ window.__ModuleLoader__.load({
       const loadGaps = useCallback(() => api('/autowonder/rule-gaps?status=open')
         .then((d) => setGapTotal(openGapTotalOf(d)))
         .catch(() => setGapTotal(null)), [])
+      useEffect(() => registerPanelLoader(loadGaps), [loadGaps]) // WI-2026-0100：静默降级契约保留，注册进共享编排
       // WI-2026-0036: global concurrency estimate badge. One fetch fired alongside every board
       // load (mount / SSE / polling fallback), same silent-degrade contract as loadGaps: on
       // failure or an unusable payload `conc` becomes null and the badge simply does not
@@ -1526,6 +1589,7 @@ window.__ModuleLoader__.load({
       const loadConc = useCallback(() => api('/autowonder/concurrency')
         .then((d) => setConc(d && Number.isFinite(d.activeModelStreams) && Number.isFinite(d.budget) ? d : null))
         .catch(() => setConc(null)), [])
+      useEffect(() => registerPanelLoader(loadConc), [loadConc]) // WI-2026-0100：静默降级契约保留，注册进共享编排
       // WI-2026-0065 — row 感知（ADR-0004 D1 / AC3）：projects/modes/backlog 页签跟随对应
       // insert 行的开关。一次拉取（挂载 + SSE 唤醒），数据缺失（主行异常、旧快照）时默认全开
       // ——向后兼容降级，宁可多显示页签（点了会 404 提示）也不藏真在跑的行。
@@ -1533,6 +1597,7 @@ window.__ModuleLoader__.load({
       const loadRows = useCallback(() => api('/autowonder/rows')
         .then((d) => setRows(d && d.available && Array.isArray(d.rows) ? d.rows : null))
         .catch(() => setRows(null)), [])
+      useEffect(() => registerPanelLoader(loadRows), [loadRows]) // WI-2026-0100：静默降级契约保留，注册进共享编排（旧：仅挂载拍直调，refreshAll 漏接）
       const rowOn = useCallback((id) => !(rows && rows.some((rw) => rw && rw.id === id && rw.enabled === false)), [rows])
       // WI-2026-0067（T-12）：排序读侧优先级（DR-6 单真源）——挂载即拉 GET /config，config 命中
       // （dim+dir 双合法）覆盖本地；无值/拉取失败 → 现状 localStorage 兜底，看板永不被配置面打断。
@@ -1561,16 +1626,19 @@ window.__ModuleLoader__.load({
       // WI-2026-0071 (T-A6) fixes the pre-existing defect: the poller survived a successful
       // reconnect (onerror started it, nothing ever stopped it → double refreshes forever).
       // onopen now resets sseDown AND stops the poller; onerror sets sseDown AND starts it.
+      // WI-2026-0100 (AC1)：挂载拍/refreshAll 全量接线——SSE onmessage、onerror 轮询兜底、
+      // onopen 恢复与挂载拍统一走注册表全集（旧病灶：refreshAll 仅 board-all/gaps/conc 三个，
+      // 其余面板挂载拉一次后即失联）。防风暴：loader 全为幂等 GET，每条 SSE 消息一拍；SSE 断
+      // 时 5s 轮询兜底跑同一全集（0071 修复保留：onopen 停轮询）；失败由 useLoadRetry 每错误
+      // 值单次重试（同错误串不级联）。loader 身份变化由上方注册 effect 处理，本 effect 不再
+      // 依赖它们（SSE 连接保持稳定）。
       useEffect(() => {
         setSseDown(false)
-        load()
-        loadGaps()
-        loadConc()
-        loadRows()
+        runPanelLoaders()
         if (!auto) return
         let iv = null
         let es = null
-        const refreshAll = () => { load(); loadGaps(); loadConc() }
+        const refreshAll = () => runPanelLoaders()
         try {
           es = new EventSource('autowonder/events')
           es.onmessage = refreshAll
@@ -1578,7 +1646,7 @@ window.__ModuleLoader__.load({
           es.onerror = () => { setSseDown(true); if (!iv) iv = setInterval(refreshAll, 5000) }
         } catch { setSseDown(true); iv = setInterval(refreshAll, 5000) }
         return () => { if (es) es.close(); if (iv) clearInterval(iv) }
-      }, [auto, load, loadGaps, loadConc])
+      }, [auto])
       useEffect(() => { try { localStorage.setItem('aw.selected', JSON.stringify(selected)) } catch {} }, [selected])
       useEffect(() => { if (!toastMsg) return; const id = setTimeout(() => setToastMsg(null), 3200); return () => clearTimeout(id) }, [toastMsg])
 
