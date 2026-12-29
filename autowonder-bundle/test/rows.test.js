@@ -66,7 +66,7 @@ test('patch declares exactly the five D1 rows in order, all default-on (no disab
 
 test('every row name resolves through package.json exports to an existing entry file', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '3.16.1', '纯前端面稳定性修复按 patch 升级（WI-2026-0104 修复：SettingsPage board-all 裸 api() 升级共享编排 loadWithRecovery+useLoadRetry+注册——热重载/瞬断窗口失败 2s 自愈+boardBanner 降级细条不遮数据（ws 同源 wsRef 去重保留 0074 语义）；上一锚 3.16.0 = 0103 ticket_handoff autoAdvance 序列守卫）')
+  assert.equal(pkg.version, '3.17.0', '新功能按 minor 升级（WI-2026-0106 测试基建：Playwright 引入 devDependencies + e2e/ 看板六页签浏览器冒烟（自起 harness→真 client.js+真 React 渲染→逐页签断言→截图→finally 清理）+ npm run e2e 单命令；测试基建不进运行时；上一锚 3.16.1 = 0104 配置页同源源稳定化（patch）；再上一锚 3.16.0 = 0103 autoAdvance 序列守卫）')
   for (const [, name] of PATCH_ROWS.slice(1)) {
     const sub = '.' + name.slice('@local/dsh-autowonder'.length) // './projects'
     const entry = pkg.exports[sub]

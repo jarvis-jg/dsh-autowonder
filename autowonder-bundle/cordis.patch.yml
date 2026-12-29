@@ -8,6 +8,10 @@
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.17.0（WI-2026-0106）：E2E 测试基建——devDependencies 引入 playwright + e2e/ 目录
+#     （tmp fixture workspace + 本地 harness 仿真宿主 webServer + DSH 自带 React 构建 + Playwright
+#     看板六页签冒烟+截图）+ npm run e2e 单命令。纯测试基建：不改任何运行时路由/工具/面板行为，
+#     本文件行集合零变化；e2e 不混入 node --test 全量，不接 ticket_verify 自动门禁。
 #   · autowonder-projects / -modes / -backlog / -settings：可选 insert 行，默认开。
 #     各行 name 指向本包子路径导出（ppt-studio 单包多行先例），宿主按行独立加载/卸载。
 - insert:

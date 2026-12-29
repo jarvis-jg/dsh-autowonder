@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>AutoWonder E2E harness</title>
+  <style>
+    /* 最简宿主样式：harness 页面只负责承载面板，面板自带 STYLES。 */
+    body { margin: 0; font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f6f7f9; color: #1c1e21; }
+    #aw-nav { display: flex; gap: 8px; padding: 10px 16px; background: #fff; border-bottom: 1px solid #e3e5e8; }
+    #aw-nav button { cursor: pointer; padding: 6px 12px; border: 1px solid #d0d3d8; border-radius: 6px; background: #fff; font-size: 13px; }
+    #aw-nav button.on { background: #1c64f2; border-color: #1c64f2; color: #fff; font-weight: 600; }
+    .aw-host { padding: 16px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <nav id="aw-nav" aria-label="harness panels"></nav>
+  <main class="aw-host">
+    <div id="panel-autowonder"></div>
+    <div id="panel-autowonder-settings" hidden></div>
+  </main>
+  <script src="./boot.js"></script>
+</body>
+</html>
