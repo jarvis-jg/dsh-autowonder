@@ -791,20 +791,31 @@ export async function handoff(ws, args) {
         const steps = sq.steps || []
         const cur = steps.indexOf(t.fm.step)
         const next = cur >= 0 ? steps[cur + 1] : undefined
-        const to = next
-          ? { status: STEP_STATUS[next], step: next, assignee: STEP_ROLE[next] }
-          : { status: 'done', step: 'close', assignee: 'dispatcher' }
-        const verdict = legalTransition(t.fm, to, sq)
-        if (verdict !== true) out.autoAdvance = { advanced: false, reason: verdict }
-        else {
-          const fm2 = { ...t.fm, ...to, updated: ts }
-          delete fm2.blocked_reason
-          delete fm2.blocked_from
-          await atomicWrite(join(dir, 'TICKET.md'), serializeFrontmatter(fm2, FM_ORDER, t.body))
-          await appendLog(dir, `| ${ts.slice(11, 19)} | ${to.assignee} | ${to.step} | 自动推进（handoff verdict=${args.verdict}） |`)
-          out.autoAdvance = { advanced: true, to }
-          if (to.status === 'done') {
-            try { out.lessonsIndexed = (await indexLessons(ws, id)).indexed } catch { out.lessonsIndexed = 0 }
+        // WI-2026-0103（engine-r2/P-2）— autoAdvance 序列守卫：solo/quickfix 止于 testing。
+        // 实证 0095/0097 跳步 + 0102 异常推进（调度员三次手动纠偏）：这两条序列没有 reviewing 步，
+        // QA 在 testing PASS 后 autoAdvance 直落 releasing，跳过调度员的显式发布放行。
+        // 含 reviewing 的序列（dev-review/standard/fullchain/greenfield/standard-ui）不受影响；
+        // implement→testing 的推进保留（dev 完成→QA 接手是正常流转）。
+        if (['solo', 'quickfix'].includes(t.fm.squad) && t.fm.step === 'testing' && next === 'releasing') {
+          const reason = 'autoAdvance 序列守卫（WI-2026-0103，0095/0097/0102 三次实证）：solo/quickfix 序列止于 testing——QA 已核销，调度员请显式 handoff 放行 releasing（调度员放行，工具不代步）'
+          out.autoAdvance = { advanced: false, reason }
+          out.hint = reason
+        } else {
+          const to = next
+            ? { status: STEP_STATUS[next], step: next, assignee: STEP_ROLE[next] }
+            : { status: 'done', step: 'close', assignee: 'dispatcher' }
+          const verdict = legalTransition(t.fm, to, sq)
+          if (verdict !== true) out.autoAdvance = { advanced: false, reason: verdict }
+          else {
+            const fm2 = { ...t.fm, ...to, updated: ts }
+            delete fm2.blocked_reason
+            delete fm2.blocked_from
+            await atomicWrite(join(dir, 'TICKET.md'), serializeFrontmatter(fm2, FM_ORDER, t.body))
+            await appendLog(dir, `| ${ts.slice(11, 19)} | ${to.assignee} | ${to.step} | 自动推进（handoff verdict=${args.verdict}） |`)
+            out.autoAdvance = { advanced: true, to }
+            if (to.status === 'done') {
+              try { out.lessonsIndexed = (await indexLessons(ws, id)).indexed } catch { out.lessonsIndexed = 0 }
+            }
           }
         }
       }
