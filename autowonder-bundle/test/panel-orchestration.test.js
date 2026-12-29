@@ -61,7 +61,7 @@ test('AC1-枚举①: err 面板 loader 全部走共享 helper loadWithRecovery�
   for (const [comp, name] of ERR_LOADERS) {
     const cs = componentSrc(comp)
     assert.match(cs, new RegExp(`const ${name} = useCallback\\(`), `${comp}.${name} loader 定义在场`)
-    assert.match(cs, /loadWithRecovery\(\(\) => api\(/,
+    assert.match(cs, /loadWithRecovery\(\s*\(\) => api\(/,
       `${comp} 经统一编排 helper（err 面板类：三语义单点真源，不再各面板手写 then/catch 漂移）`)
   }
 })
@@ -71,6 +71,8 @@ test('AC1-枚举②: err 面板全部挂 useLoadRetry——err 值驱动 2s 单�
     assert.match(componentSrc(comp), new RegExp(`useLoadRetry\\(${errState}, ${name}\\)`),
       `${comp} 失败后由 useLoadRetry 单次重试（${errState} 值驱动）`)
   }
+  assert.match(componentSrc('BoardPage'), /useLoadRetry\(err, load\)/,
+    'board 主面板（0099 参照实现）同样挂共享重试钩子——0099 面板内 effect 已收敛进 useLoadRetry')
 })
 
 test('AC1-枚举③: 全部面板级 loader（10/11）注册进 panel-loaders 注册表；详情抽屉显式豁免', () => {
@@ -177,20 +179,23 @@ test('AC2-行为④: useLoadRetry——err 驱动 2s 单次定时；err=null 不
   const ct = globalThis.clearTimeout
   const scheduled = []
   const cleared = []
-  globalThis.setTimeout = (fn, ms) => { scheduled.push(ms); return 42 }
+  let nextId = 1
+  globalThis.setTimeout = (fn, ms) => { scheduled.push(ms); return nextId++ }
   globalThis.clearTimeout = (id) => cleared.push(id)
   try {
     useLoadRetryImpl('boom', load)
     assert.deepEqual(deps, ['boom', load],
       'deps=[err, load]：同一错误串不改变 deps → React 不重跑 effect（单次重试不级联的机制点）')
-    effectFn()
+    let cleanup1 = effectFn()
     assert.equal(scheduled.length, 1, 'err 非 null：恰好排一个定时（单次）')
     assert.equal(scheduled[0], 2000, '延迟 2s')
-    const cleanup = effectFn()
-    assert.equal(scheduled.length, 2, 'err 仍非 null（另一拍）：再排一个——由 cleanup 保证不叠加')
-    assert.equal(typeof cleanup, 'function', '返回清理函数')
-    cleanup()
-    assert.deepEqual(cleared, [42, 42], '每拍 effect 运行都清理上一拍定时（不叠定时器）')
+    cleanup1()
+    assert.deepEqual(cleared, [1], '上一拍定时被清理（React 重渲染语义：新拍前先清旧拍，不叠定时器）')
+    let cleanup2 = effectFn()
+    assert.equal(scheduled.length, 2, '清理后新拍重新排定（重试节奏由 deps 驱动，不级联）')
+    assert.equal(typeof cleanup2, 'function', '返回清理函数')
+    cleanup2()
+    assert.deepEqual(cleared, [1, 2], '每拍 cleanup 各清自己的定时')
     useLoadRetryImpl(null, load)
     assert.equal(effectFn(), undefined, 'err=null：不排定时（成功清 err 即卸载重试）')
     assert.equal(scheduled.length, 2, 'err=null 拍没有新增定时')

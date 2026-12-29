@@ -66,7 +66,7 @@ test('patch declares exactly the five D1 rows in order, all default-on (no disab
 
 test('every row name resolves through package.json exports to an existing entry file', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '3.14.0', '新功能按 minor 升级（WI-2026-0099 修复：工单面板错误条粘滞——成功清 err（0040/0061 同族第三处）+失败 2s 值驱动单次重试+data 在场错误降级细提示条不遮数据；上一锚 3.13.0 = 0097 子目录仓 test_cmd 自动定位）')
+  assert.equal(pkg.version, '3.15.0', '新功能按 minor 升级（WI-2026-0100 修复：全插件面板统一加载编排——refreshAll 全量接线（panel-loaders 注册表，挂载拍/SSE/5s 轮询兜底跑全集）+共享 loadWithRecovery 三语义+useLoadRetry 失败 2s 单次重试+err 面板 staleBanner 降级不遮数据（静默降级徽章契约保留）；上一锚 3.14.0 = 0099 工单面板错误自愈）')
   for (const [, name] of PATCH_ROWS.slice(1)) {
     const sub = '.' + name.slice('@local/dsh-autowonder'.length) // './projects'
     const entry = pkg.exports[sub]
