@@ -384,6 +384,8 @@ window.__ModuleLoader__.load({
 .aw-state-empty .s{font-size:12px;color:var(--dsw-alias-label-tertiary);line-height:1.7}
 .aw-state-empty .aw-btn{margin-top:16px}
 .aw-state-error{margin-top:16px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 7%,transparent);border-radius:12px;padding:26px 20px;text-align:center}
+/* WI-2026-0099 (AC3): thin stale-error banner — shows alongside live board data, never hides it. */
+.aw-state-banner{margin:0 0 12px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 7%,transparent);color:var(--dsw-alias-label-primary);border-radius:8px;padding:6px 12px;font-size:12px;text-align:left}
 .aw-state-error .t{font-size:13px;color:var(--dsw-alias-label-primary)}
 .aw-state-error .s{font-size:12px;color:var(--dsw-alias-label-tertiary);margin-top:6px;word-break:break-all}
 .aw-state-error .aw-btn{margin-top:14px}
@@ -1492,7 +1494,22 @@ window.__ModuleLoader__.load({
       useEffect(() => { try { localStorage.setItem('aw.tab', tab) } catch {} }, [tab])
       const [toastMsg, setToastMsg] = useState(null)
       const toast = useCallback((m) => { setToastMsg(m); setTimeout(() => setToastMsg(null), 3200) }, [])
-      const load = useCallback(() => api('/autowonder/board-all').then(setData).catch((e) => setErr(String(e.message || e))), [])
+      // WI-2026-0099: was the last panel whose load did not clear err on success — one
+      // transient failure (plugin hot-reload / host-reassembly window) left the error
+      // banner stuck over every later successful refresh (refreshAll kept restoring data,
+      // but the `err ? banner : data` branch hid it). Success now clears err, matching the
+      // WI-2026-0040/0061 precedent style (projects/modes/backlog/lessons).
+      const load = useCallback(() => api('/autowonder/board-all')
+        .then((d) => { setErr(null); setData(d) }) // 成功清 err（不挂常驻错误条）
+        .catch((e) => setErr(String(e.message || e))), [])
+      // WI-2026-0099 (AC2): single delayed retry on failure (~2s once per error value —
+      // no cascade, no storm). User report: the board often failed to load right after a
+      // plugin hot-reload / host-reassembly window, where the first beat fails by
+      // definition and the retry beat lands once the window closes. Same value-driven
+      // effect style as the toast auto-dismiss: an identical repeated error string does
+      // not re-trigger the effect (single retry), success clears err (AC1) and unmounts
+      // the timer; the SSE/5s polling fallback keeps running alongside.
+      useEffect(() => { if (!err) return; const id = setTimeout(load, 2000); return () => clearTimeout(id) }, [err, load])
       // WI-2026-0024: global unrouted-gap counter for the header badge. One aggregate fetch,
       // fired alongside every board load (mount / SSE / polling fallback). Silent degrade: on
       // failure or an unusable payload gapTotal becomes null and the badge simply does not
@@ -1648,7 +1665,11 @@ window.__ModuleLoader__.load({
         : activeTab === 'lessons' ? h(LessonsPanel, { workspace: all[0]?.workspace || '', tr: t, toast })
         // WI-2026-0071 (AC-10 five states): error → panel + retry (page.retry); loading → KPI +
         // six-lane skeleton pulse with the control row kept; empty → ring + primary new-ticket CTA.
-        : err ? h('div', { className: 'aw-state-error' },
+        // WI-2026-0099 (AC3): the full error state stays only when nothing has loaded yet
+        // (err && !data). Once data is on screen a fresh error degrades to the thin
+        // staleBanner (see return) instead of hiding the board — the lanes/KPIs keep
+        // rendering from the last good payload while AC1/AC2 self-heal on the next beat.
+        : err && !data ? h('div', { className: 'aw-state-error' },
             h('div', { className: 't' }, t('page.error')),
             h('div', { className: 's' }, err),
             h('button', { type: 'button', className: 'aw-btn', onClick: load }, t('page.retry')))
@@ -1691,8 +1712,13 @@ window.__ModuleLoader__.load({
                   lanesView.fold.cancelled.map(foldCard)))
             })())
 
+      // WI-2026-0099 (AC3): stale-error banner — thin top notice when data is already on
+      // screen; the board body keeps rendering from the last good payload (degrade, never
+      // block) while AC1/AC2 self-heal on the next beat.
+      const staleBanner = err && data ? h('div', { className: 'aw-state-banner', role: 'status' }, `${t('page.error')}: ${err}`) : null
+
       return h('div', { className: 'aw-page' },
-        h('style', null, STYLES), header, kpis, body,
+        h('style', null, STYLES), header, kpis, staleBanner, body,
         selectedTicket && h(Detail, { workspace: selectedTicket.workspace, id: selectedTicket.id, tr: t, ctx, onClose: () => setSelected(null), onChanged: load, toast }),
         showNew && h(NewTicketModal, { workspaces: (data?.groups || []).map((g) => ({ path: g.workspace, title: g.title })), initialWorkspace: selectedTicket?.workspace || all[0]?.workspace || '', tr: t, ctx, onClose: () => setShowNew(false), onCreated: load, toast }),
         toastMsg && h('div', { className: 'aw-toast', role: 'status' }, toastMsg))
