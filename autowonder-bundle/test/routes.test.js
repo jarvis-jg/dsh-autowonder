@@ -231,39 +231,39 @@ test('POST /preview with an unknown action → 400 ERR_BAD_ACTION', async () => 
 
 /* ───────────── WI-2026-0067: GET/POST /config（工单配置，ADR-0004 D3；契约 = evidence/api-contract.md §1-2） ───────────── */
 
-test('GET/POST /config: workspace 缺省主工作区 + CRUD + partial 合并 + 钳制 400 + 损坏拒绝 + notify 恰一次（WI-2026-0067）', async () => {
-  const ws0 = await mkdtemp(join(tmpdir(), 'aw-config-main-'))
+test('GET/POST /config: 全局单源 CRUD + partial 合并 + 钳制 400 + 损坏拒绝 + notify 恰一次（0067 → 0110 契约演进）', async () => {
+  const prevData = process.env.AUTOWONDER_DATA_DIR
+  const dataDir = await mkdtemp(join(tmpdir(), 'aw-config-global-'))
+  process.env.AUTOWONDER_DATA_DIR = dataDir
   try {
-    const deps = { ...defaultDeps(null), defaultWorkspace: () => ws0 }
+    const deps = { ...defaultDeps(null) }
+    const gpath = join(dataDir, 'config.json')
 
-    // GET 缺省主工作区：文件缺失 → fileMissing:true + 默认配置（A-⑤ concurrency 5 + sort id-desc）
+    // GET：无全局无旧文件 → fileMissing:true + 默认配置（A-⑤）+ 无 workspace 字段（0110：全局无归属）
     const get0 = await handle({ method: 'GET', path: '/config', query: q({}) }, deps)
     assert.equal(get0.code, 200)
-    assert.equal(get0.body.workspace, ws0)
     assert.equal(get0.body.fileMissing, true)
+    assert.equal(get0.body.workspace, undefined, '0110：响应无 workspace 字段（全局单源无归属）')
     assert.deepEqual(get0.body.config, { concurrency: 5, sort: { dim: 'id', dir: 'desc' } })
 
-    // POST：写入 + 落盘 workspace 根 autowonder.json + 响应 fileMissing:false
+    // POST：写全局 + 响应 fileMissing:false + file=全局路径
     const post1 = await handle({ method: 'POST', path: '/config', query: q({}), body: { concurrency: 8, sort: { dim: 'usage', dir: 'asc' } } }, deps)
     assert.equal(post1.code, 200)
     assert.deepEqual(post1.body.config, { concurrency: 8, sort: { dim: 'usage', dir: 'asc' } })
-    assert.equal(existsSync(join(ws0, 'autowonder.json')), true)
-    assert.equal(JSON.parse(await readFile(join(ws0, 'autowonder.json'), 'utf8')).concurrency, 8)
+    assert.equal(post1.body.file, gpath)
+    assert.equal(JSON.parse(await readFile(gpath, 'utf8')).config.concurrency, 8)
 
     // POST partial：只给 concurrency → sort 保留（读-并-写）
     const post2 = await handle({ method: 'POST', path: '/config', body: { concurrency: 2 } }, deps)
     assert.deepEqual(post2.body.config, { concurrency: 2, sort: { dim: 'usage', dir: 'asc' } })
 
-    // POST 带 workspace 参数路由到指定工作区，主工作区文件不受影响
+    // workspace 参数兼容忽略（0110）：body/query 带了也不炸、不落 per-workspace 文件（不做并行双写）
     const ws1 = await mkdtemp(join(tmpdir(), 'aw-config-other-'))
     const post3 = await handle({ method: 'POST', path: '/config', body: { workspace: ws1, concurrency: 3 } }, deps)
-    assert.equal(post3.body.workspace, ws1)
-    assert.equal(JSON.parse(await readFile(join(ws1, 'autowonder.json'), 'utf8')).concurrency, 3)
-    assert.equal(JSON.parse(await readFile(join(ws0, 'autowonder.json'), 'utf8')).concurrency, 2)
-
-    // GET 带 workspace 参数读指定工作区
+    assert.equal(post3.code, 200)
+    assert.equal(existsSync(join(ws1, 'autowonder.json')), false, '不写 per-workspace 文件')
+    assert.equal(JSON.parse(await readFile(gpath, 'utf8')).config.concurrency, 3)
     const get1 = await handle({ method: 'GET', path: '/config', query: q({ workspace: ws1 }) }, deps)
-    assert.equal(get1.body.workspace, ws1)
     assert.equal(get1.body.config.concurrency, 3)
     await rm(ws1, { recursive: true, force: true })
 
@@ -281,20 +281,20 @@ test('GET/POST /config: workspace 缺省主工作区 + CRUD + partial 合并 + �
       assert.match(bad.body.error, errRe)
     }
 
-    // 损坏文件：GET 400 + POST 拒绝覆盖（同错误码，文件保持原样）
-    await writeFile(join(ws0, 'autowonder.json'), 'oops')
+    // 损坏全局文件：GET 400 + POST 拒绝覆盖（同错误码，文件保持原样）
+    await writeFile(gpath, 'oops')
     const corrupt = await handleSafe({ method: 'GET', path: '/config', query: q({}) }, deps)
     assert.equal(corrupt.code, 400)
     assert.match(corrupt.body.error, /ERR_CONFIG_CORRUPT/)
     const corruptPost = await handleSafe({ method: 'POST', path: '/config', body: { concurrency: 5 } }, deps)
     assert.equal(corruptPost.code, 400)
     assert.match(corruptPost.body.error, /ERR_CONFIG_CORRUPT/)
-    assert.equal(await readFile(join(ws0, 'autowonder.json'), 'utf8'), 'oops', '损坏文件未被改写')
+    assert.equal(await readFile(gpath, 'utf8'), 'oops', '损坏文件未被改写')
 
     // notifyConfigChanged：成功保存恰好一次；400 不调（SSE emit 缝隙，T-6 注入真实现）
     let notified = 0
     const depsN = { ...deps, notifyConfigChanged: () => { notified += 1 } }
-    await rm(join(ws0, 'autowonder.json')) // 修复损坏文件 → 空 patch 以默认落盘一次
+    await rm(gpath) // 修复损坏文件 → 空 patch 以默认落盘一次
     const okN = await handle({ method: 'POST', path: '/config', body: {} }, depsN)
     assert.equal(okN.code, 200)
     assert.equal(notified, 1, '成功保存恰好 emit 一次')
@@ -302,10 +302,15 @@ test('GET/POST /config: workspace 缺省主工作区 + CRUD + partial 合并 + �
     assert.equal(badN.code, 400)
     assert.equal(notified, 1, '校验失败不 emit')
 
-    // 无 workspace 且无 defaultWorkspace → 400（不让 resolveWorkspace 吞 undefined）
+    // 无注册表无候选 → 仍 200（0110：全局单源不再依赖 defaultWorkspace 解析成败）
     const noWs = await handle({ method: 'GET', path: '/config', query: q({}) }, { ...defaultDeps(null), defaultWorkspace: undefined })
-    assert.equal(noWs.code, 400)
-  } finally { await rm(ws0, { recursive: true, force: true }) }
+    assert.equal(noWs.code, 200)
+    assert.deepEqual(noWs.body.config, { concurrency: 5, sort: { dim: 'id', dir: 'desc' } })
+  } finally {
+    if (prevData === undefined) delete process.env.AUTOWONDER_DATA_DIR
+    else process.env.AUTOWONDER_DATA_DIR = prevData
+    await rm(dataDir, { recursive: true, force: true })
+  }
 })
 
 /* ───────────── WI-2026-0074: defaultWorkspace 锚定 v3 注册表（cwd 降为最终 fallback） ─────────────
@@ -316,48 +321,64 @@ test('GET/POST /config: workspace 缺省主工作区 + CRUD + partial 合并 + �
  * 修复口径：锚定 workspaceRegistry v3（主工作区 mainDirectory，legacy 字段兜底），解析不到注册表时
  * 宽容降级 process.cwd()（与旧实现行为等价——?.cwd 那半截从未生效过）。 */
 
-test('defaultWorkspace 锚定 workspaceRegistry v3：返回首个注册工作区的 mainDirectory（优先于 legacy 字段）', () => {
+test('defaultWorkspace 锚定 workspaceRegistry v3：无 default() → 首个注册工作区的 mainDirectory（优先于 legacy 字段；0110 起 async 契约）', async () => {
   const reg = {
     list: () => [{ id: 'w-main', title: '主工作区', defaultEnvironmentId: 'env-1', path: '/legacy/spelling' }],
     environments: { mainDirectory: (id) => (id === 'env-1' ? '/registered/main' : undefined) },
   }
   const ctx = { get: (id) => (id === 'workspaceRegistry' ? reg : undefined) }
-  assert.equal(defaultDeps(ctx).defaultWorkspace(), '/registered/main',
+  assert.equal(await defaultDeps(ctx).defaultWorkspace(), '/registered/main',
     '锚定注册表 environments.mainDirectory(envId)（v3 canonical 源，与 listWorkspaces WI-2026-0043 同源）')
 })
 
-test('defaultWorkspace：mainDirectory 缺失 → legacy path/directory/cwd 字段兜底（listWorkspaces 同序）', () => {
+test('defaultWorkspace：mainDirectory 缺失 → legacy path/directory/cwd 字段兜底（listWorkspaces 同序；async 契约）', async () => {
   const mk = (w) => ({ get: (id) => (id === 'workspaceRegistry' ? { list: () => [w] } : undefined) })
-  assert.equal(defaultDeps(mk({ id: 'w', path: '/via-path' })).defaultWorkspace(), '/via-path', '无 envId → legacy path')
-  assert.equal(defaultDeps(mk({ id: 'w', defaultEnvironmentId: 'gone', directory: '/via-directory' })).defaultWorkspace(), '/via-directory',
+  assert.equal(await defaultDeps(mk({ id: 'w', path: '/via-path' })).defaultWorkspace(), '/via-path', '无 envId → legacy path')
+  assert.equal(await defaultDeps(mk({ id: 'w', defaultEnvironmentId: 'gone', directory: '/via-directory' })).defaultWorkspace(), '/via-directory',
     'envId 无主目录 → legacy directory')
-  assert.equal(defaultDeps(mk({ id: 'w', defaultEnvironmentId: 'gone', cwd: '/via-cwd' })).defaultWorkspace(), '/via-cwd',
+  assert.equal(await defaultDeps(mk({ id: 'w', defaultEnvironmentId: 'gone', cwd: '/via-cwd' })).defaultWorkspace(), '/via-cwd',
     'legacy cwd 字段（注册表实体的，非进程 cwd）')
 })
 
-test('defaultWorkspace：无注册表 / 空列表 / 抛异常 → 宽容降级 process.cwd()（现有行为保持，绝不炸）', () => {
-  assert.equal(defaultDeps({ get: () => undefined }).defaultWorkspace(), process.cwd(), '无注册表服务')
-  assert.equal(defaultDeps({ get: (id) => (id === 'workspaceRegistry' ? { list: () => [] } : undefined) }).defaultWorkspace(), process.cwd(), '空列表')
-  assert.equal(defaultDeps({ get: () => { throw new Error('ctx.get boom') } }).defaultWorkspace(), process.cwd(), 'ctx.get 抛异常')
+test('defaultWorkspace：无注册表 / 空列表 / 抛异常 → 宽容降级 process.cwd()（现有行为保持，绝不炸；async 契约）', async () => {
+  assert.equal(await defaultDeps({ get: () => undefined }).defaultWorkspace(), process.cwd(), '无注册表服务')
+  assert.equal(await defaultDeps({ get: (id) => (id === 'workspaceRegistry' ? { list: () => [] } : undefined) }).defaultWorkspace(), process.cwd(), '空列表')
+  assert.equal(await defaultDeps({ get: () => { throw new Error('ctx.get boom') } }).defaultWorkspace(), process.cwd(), 'ctx.get 抛异常')
   const reg = { list: () => { throw new Error('storage down') } }
-  assert.equal(defaultDeps({ get: (id) => (id === 'workspaceRegistry' ? reg : undefined) }).defaultWorkspace(), process.cwd(), 'list() 抛异常')
+  assert.equal(await defaultDeps({ get: (id) => (id === 'workspaceRegistry' ? reg : undefined) }).defaultWorkspace(), process.cwd(), 'list() 抛异常')
   const junk = { get: (id) => (id === 'workspaceRegistry' ? { list: () => [null, 42, { title: '无路径' }] } : undefined) }
-  assert.equal(defaultDeps(junk).defaultWorkspace(), process.cwd(), '垃圾条目（无任何路径字段）→ 降级')
+  assert.equal(await defaultDeps(junk).defaultWorkspace(), process.cwd(), '垃圾条目（无任何路径字段）→ 降级')
 })
 
-test('GET /config 缺省 workspace：经锚定 defaultWorkspace 读注册表主工作区（运行服务器语境修复口径）', async () => {
-  const ws0 = await mkdtemp(join(tmpdir(), 'aw-config-anchored-'))
+test('GET /config: 迁移候选按 defaultWorkspace 优先排序（default() 可解析 → 其旧配置值胜出，而非注册表首条）', async () => {
+  const prevData = process.env.AUTOWONDER_DATA_DIR
+  const dataDir = await mkdtemp(join(tmpdir(), 'aw-config-migrate-'))
+  process.env.AUTOWONDER_DATA_DIR = dataDir
+  const wsFirst = await mkdtemp(join(tmpdir(), 'aw-config-first-'))
+  const wsPrefer = await mkdtemp(join(tmpdir(), 'aw-config-prefer-'))
   try {
-    await writeFile(join(ws0, 'autowonder.json'), JSON.stringify({ concurrency: 11 }))
+    await writeFile(join(wsFirst, 'autowonder.json'), JSON.stringify({ concurrency: 22 }))
+    await writeFile(join(wsPrefer, 'autowonder.json'), JSON.stringify({ concurrency: 11 }))
     const reg = {
-      list: () => [{ id: 'w-main', title: '主', defaultEnvironmentId: 'env-x', path: '/not/a/real/dir' }],
-      environments: { mainDirectory: (id) => (id === 'env-x' ? ws0 : undefined) },
+      list: () => [
+        { id: 'w-first', title: '首条', defaultEnvironmentId: 'env-first' },
+        { id: 'w-prefer', title: '默认', defaultEnvironmentId: 'env-prefer' },
+      ],
+      environments: { mainDirectory: (id) => (id === 'env-first' ? wsFirst : id === 'env-prefer' ? wsPrefer : undefined) },
+      default: async () => ({ id: 'w-prefer', title: '默认', defaultEnvironmentId: 'env-prefer' }),
     }
-    // 不注入 defaultWorkspace：走 defaultDeps(ctx) 的真实锚定实现（旧实现此场景返回 process.cwd() → RED）。
+    // 走 defaultDeps(ctx) 真实锚定实现：GET /config 迁移候选 = [wsPrefer, wsFirst]（defaultWorkspace 优先）
     const deps = { ...defaultDeps({ get: (id) => (id === 'workspaceRegistry' ? reg : undefined) }) }
     const out = await handle({ method: 'GET', path: '/config', query: q({}) }, deps)
     assert.equal(out.code, 200)
-    assert.equal(out.body.workspace, ws0, '缺省解析 = 注册表主工作区 mainDirectory（而非进程 cwd / legacy 误导字段）')
-    assert.equal(out.body.config.concurrency, 11, '读到的是主工作区真实配置')
-  } finally { await rm(ws0, { recursive: true, force: true }) }
+    assert.equal(out.body.migrated, true, '一次性迁移完成')
+    assert.equal(out.body.config.concurrency, 11, 'defaultWorkspace（wsPrefer=11）胜出首条（wsFirst=22）')
+    assert.ok(existsSync(join(wsPrefer, 'autowonder.json.bak')), '迁移前 .bak 备份在场')
+  } finally {
+    if (prevData === undefined) delete process.env.AUTOWONDER_DATA_DIR
+    else process.env.AUTOWONDER_DATA_DIR = prevData
+    await rm(dataDir, { recursive: true, force: true })
+    await rm(wsFirst, { recursive: true, force: true })
+    await rm(wsPrefer, { recursive: true, force: true })
+  }
 })

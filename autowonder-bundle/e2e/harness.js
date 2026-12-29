@@ -37,10 +37,12 @@ function withWindowStub() {
 }
 
 /**
- * 起 harness 服务。返回 { url, close }。
- * @param {{ workspace: string, port?: number }} opts workspace=tmp fixture 工作区绝对路径。
+ * 起 harness 服务。返回 { url, panels, deps, close }。
+ * @param {{ workspace: string, port?: number, registry?: object }} opts workspace=tmp fixture 工作区绝对路径。
+ *   WI-2026-0110 probe 扩展：`registry` 可注入自定义 workspaceRegistry 桩（缺省=单工作区 fixture 桩，
+ *   形状与 0106 逐字节一致）；`deps` 暴露 defaultDeps(ctx)（probe 直调 defaultWorkspace() 实证解析值）。
  */
-export async function startHarness({ workspace, port = 0 } = {}) {
+export async function startHarness({ workspace, port = 0, registry } = {}) {
   if (!workspace) throw new Error('startHarness: workspace required')
 
   // ── 1) Node 侧加载 chunk（先装 window 桩，再 import；factory 按 require 语义手动执行）──
@@ -73,12 +75,13 @@ export async function startHarness({ workspace, port = 0 } = {}) {
   const mains = {}
   const routes = [] // { path, handler } —— webServer.register 语义（最长前缀匹配在下方路由分发）
   const disposers = []
-  const registry = {
+  // WI-2026-0110 probe：registry 可注入覆盖；缺省形状=0106 单工作区桩（既有 e2e 零变化）。
+  const registry0 = registry || {
     list: () => [{ title: 'e2e-fixture', defaultEnvironmentId: 'env-e2e' }],
     environments: { mainDirectory: (envId) => workspace },
   }
   const ctx = {
-    get(name) { return name === 'workspaceRegistry' ? registry : undefined },
+    get(name) { return name === 'workspaceRegistry' ? registry0 : undefined },
     effect(fn) { const d = fn(); if (typeof d === 'function') disposers.push(d); return d },
     logger: { info() {}, warn() {}, error() {}, debug() {} },
     emit() {},
@@ -171,6 +174,7 @@ export async function startHarness({ workspace, port = 0 } = {}) {
   return {
     url: `http://127.0.0.1:${addr.port}/`,
     panels,
+    deps, // WI-2026-0110 probe：真 defaultDeps（defaultWorkspace() 直调实证用）
     close: async () => {
       for (const s of sockets) s.destroy()
       await new Promise((ok) => server.close(ok))

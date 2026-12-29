@@ -19,6 +19,11 @@ import {
 } from './project-store.js'
 import { loadModes, saveMode, deleteMode, validateMode } from './mode-store.js'
 import { readConfig, saveConfig } from './autowonder-config.js'
+// WI-2026-0110 — 工单配置全局单源（升级范围 2026-12-29）：readConfig/saveConfig 的默认绑定改为
+// 全局版本（bundle 数据目录 .data/config.json + 旧 per-workspace 文件一次性迁移），契约见
+// lib/global-config.js 与本票 evidence/design-notes.md §3。调用方（routes）按 defaultWorkspace
+// 优先排序传入迁移候选；per-workspace autowonder-config.js 模块保留（迁移读旧文件复用其净化语义）。
+import { readGlobalConfig, saveGlobalConfig } from './global-config.js'
 
 const BAD = (msg) => ({ code: 400, body: { error: msg } })
 
@@ -58,10 +63,11 @@ export function defaultDeps(ctx) {
     // existence probe (DR-1) for tests; production leaves it unset → the default ~/.dsh probe.
     loadModes, saveMode, deleteMode, validateMode,
     // WI-2026-0067 injection points: 工单配置 store（workspace 根 autowonder.json，契约见该票
-    // evidence/api-contract.md §1-2）。Tests inject fakes for readConfig/saveConfig; production
-    // keeps the real defaults below. `notifyConfigChanged` 缺省不设——POST /config 成功后 typeof
+    // evidence/api-contract.md §1-2；WI-2026-0110 起绑定全局单源 lib/global-config.js）。Tests
+    // inject fakes for readConfig/saveConfig; production keeps the real defaults below.
+    // `notifyConfigChanged` 缺省不设——POST /config 成功后 typeof
     // 判定调用（index.js 注入 ctx.emit('autowonder/config-changed')，SSE 联动看板徽章）。
-    readConfig, saveConfig,
+    readConfig: readGlobalConfig, saveConfig: saveGlobalConfig,
     // WI-2026-0031 injection points: backlog markdown store (tickets/_backlog.md, 文件即状态) and
     // the open-trigger seam — initTicket + 首棒 transition with the same parameters the值守 S2
     // duty uses. Tests inject fakes for readBacklog/writeBacklog/initTicket/transition;
@@ -77,7 +83,24 @@ export function defaultDeps(ctx) {
     // (session) 是会话级语义），故锚定注册表是正解；legacy path/directory/cwd 字段兜底顺序与
     // listWorkspaces（WI-2026-0043）一致。mainDirectory 不做 existsSync 过滤——注册表是权威源，
     // 不可读时由各路由的读侧行为兜底（/board-all 式 skip 或 readConfig 报错），不在此吞错。
-    defaultWorkspace: () => {
+    // WI-2026-0110 — 默认锚点语义升级（两段：可解析优先，否则首条）。宿主 WorkspaceRegistry
+    // default(resolveDirectory) 是 **async** API（app.asar 实读）：defaultWorkspaceId 可解析 →
+    // 该实体；空悬 ID（设计内状态，schema 注释 "retained after its registration is deleted"）→
+    // undefined **不回退**。resolver 传 throw——杜绝宿主全新空库分支创建 Documents 工作区的副作用，
+    // 异常一律吸收回落首条。首条语义 = 持久注册序头部（追加工作区不改序 ⇒ 解析稳定，回归测试
+    // test/workspace-default.test.js「追加不翻转」）。无注册表/异常仍宽容降级 process.cwd()（0074 保持）。
+    defaultWorkspace: async () => {
+      try {
+        const reg = ctx?.get?.('workspaceRegistry')
+        if (reg && typeof reg.default === 'function') {
+          const entity = await reg.default(async () => { throw new Error('plugin never provides a default-directory resolver') })
+          const envId = entity?.defaultEnvironmentId
+          const main = envId ? reg?.environments?.mainDirectory?.(envId) : undefined
+          for (const p of [main, entity?.path, entity?.directory, entity?.cwd]) {
+            if (typeof p === 'string' && p) return p
+          }
+        }
+      } catch { /* 空悬 ID / 宿主 default() 异常：回落首条，绝不把缺省解析变成 500 */ }
       try {
         const reg = ctx?.get?.('workspaceRegistry')
         const list = typeof reg?.list === 'function' ? reg.list() : []
@@ -529,6 +552,10 @@ export async function handle(request, deps, opts = {}) {
   }
 
   if (method === 'GET' && sub === '/board-all') {
+    // WI-2026-0110 — 默认锚点标记：defaultWorkspace() 可解析 → 值；不可解析 → null（绝不把
+    // process.cwd() 降级值标成默认）。客户端据 defaultWorkspace 显示绑定；additive，旧客户端零影响。
+    const defaultWs = await deps.defaultWorkspace?.()
+    const defaultAnchor = typeof defaultWs === 'string' && defaultWs && defaultWs !== process.cwd() ? defaultWs : null
     const groups = []
     for (const w of deps.listWorkspaces()) {
       if (!w.path || !existsSync(w.path)) continue
@@ -537,7 +564,7 @@ export async function handle(request, deps, opts = {}) {
         if (b.tickets.length) groups.push({ workspace: w.path, title: w.title || basename(w.path), tickets: b.tickets })
       } catch { /* workspace dir unreadable: skip */ }
     }
-    return r(200, { groups })
+    return r(200, { groups, defaultWorkspace: defaultAnchor })
   }
 
   if (method === 'GET' && sub === '/lessons') {
@@ -615,16 +642,21 @@ export async function handle(request, deps, opts = {}) {
     // BUDGET——徽章是 best-effort 数据面，配置损坏绝不把看板打成 400（静默降级契约）。
     let budget = CONCURRENCY_BUDGET
     try {
-      const mainWs = deps.defaultWorkspace?.()
-      if (mainWs) {
-        const cfg = await deps.readConfig(deps.resolveWorkspace(mainWs))
-        if (Number.isInteger(cfg?.config?.concurrency)) budget = cfg.config.concurrency
-      }
+      // WI-2026-0110：值源升级=全局单源（lib/global-config.js，含一次性迁移）；任何读不到/损坏/
+      // 语义垃圾 → 回落 CONCURRENCY_BUDGET——徽章 best-effort，配置损坏绝不把看板打成 400。
+      const cfg = await deps.readConfig()
+      if (Number.isInteger(cfg?.config?.concurrency)) budget = cfg.config.concurrency
     } catch { /* config 不可用 → 默认预算，徽章数据面从不阻断看板 */ }
     return r(200, concurrencyOf({ groups }, budget))
   }
 
   /* ───────────────────────── WI-2026-0067: GET/POST /config（工单配置，ADR-0004 D3） ───────────────────────── */
+
+  /* WI-2026-0110 升级（需求方拍板 2026-12-29）：值源 = 插件全局单源（lib/global-config.js：
+   * bundle 数据目录 .data/config.json；旧 per-workspace autowonder.json 一次性自动迁移+备份，
+   * 旧文件只读兜底绝不删除）。契约演进：GET/POST 响应 { file, fileMissing, migrated?, stale?, config }
+   * （workspace 字段移除——全局单源无归属）；GET query.workspace / POST body.workspace 兼容忽略
+   * （旧客户端不炸）；写侧严格校验/损坏拒覆盖/SSE emit 语义与 0067 一致。 */
 
   /**
    * WI-2026-0067 — 工单配置读写（workspace 根 autowonder.json；契约 = tickets/WI-2026-0067/
@@ -639,16 +671,22 @@ export async function handle(request, deps, opts = {}) {
    * SSE 联动看板徽章——设计 §4 联动链第 1/4 环）。校验失败/损坏不 emit。
    */
   if (method === 'GET' && sub === '/config') {
-    const wsrc = query?.get('workspace') || deps.defaultWorkspace?.()
-    if (!wsrc) return BAD('workspace required')
-    return r(200, await deps.readConfig(deps.resolveWorkspace(wsrc)))
+    // 迁移候选=defaultWorkspace 优先排序的注册工作区（排序失败也不炸——列表顺序仅影响迁移取哪个旧文件）。
+    let candidates = []
+    try {
+      const preferred = await deps.defaultWorkspace?.()
+      candidates = deps.listWorkspaces().map((w) => w.path)
+      if (typeof preferred === 'string' && preferred) {
+        candidates = [preferred, ...candidates.filter((p) => p !== preferred)]
+      }
+    } catch { /* 注册表不可用：无候选 → 纯默认/既有全局 */ }
+    return r(200, await deps.readConfig(candidates))
   }
 
   if (method === 'POST' && sub === '/config') {
     const b = body || {}
-    const wsrc = b.workspace || deps.defaultWorkspace?.()
-    if (!wsrc) return BAD('workspace required')
-    const out = await deps.saveConfig(deps.resolveWorkspace(wsrc), b)
+    void b.workspace // 兼容忽略（全局单源无归属）
+    const out = await deps.saveConfig(b)
     if (typeof deps.notifyConfigChanged === 'function') deps.notifyConfigChanged()
     return r(200, out)
   }
@@ -659,7 +697,11 @@ export async function handle(request, deps, opts = {}) {
     const workspace = query?.get('workspace')
     if (!workspace) return BAD('workspace required')
     const wsx = deps.resolveWorkspace(workspace)
-    return r(200, { workspace: wsx, projects: await deps.listProjects(wsx) })
+    // WI-2026-0110 — 模式元数据随响应（additive）：modes.json 数组序 = 面板组序（DR③）；
+    // modes.json 缺失/损坏时 modes=[]（面板全部落未分组，读失败不 500——列表是数据面）。
+    let modes = []
+    try { modes = (await deps.loadModes(wsx)).map((m) => ({ id: m.id, name: m.name, enabled: m.enabled !== false })) } catch { /* 无模式清单 → 空元数据 */ }
+    return r(200, { workspace: wsx, projects: await deps.listProjects(wsx), modes })
   }
 
   if (method === 'POST' && sub === '/projects') {
@@ -667,8 +709,20 @@ export async function handle(request, deps, opts = {}) {
     if (!b.workspace || !b.project) return BAD('workspace, project required')
     const wsx = deps.resolveWorkspace(b.workspace)
     const project = await validateProject(wsx, b.project) // save-time validation → store errors surface as 400
+    // WI-2026-0110 DR② — modeIds 引用性校验（非阻塞）：未知/停用模式 id → warnings 点名 200。
+    try {
+      const byId = new Map((await deps.loadModes(wsx)).map((m) => [m?.id, m]))
+      for (const mid of project.modeIds || []) {
+        const m = byId.get(mid)
+        if (!m) project.warnings.push(`modeIds 引用了不存在的模式 id（绑定保留，仅提示不阻断）：${mid}`)
+        else if (m.enabled === false) project.warnings.push(`modeIds 引用了已停用的模式（绑定保留，仅提示不阻断）：${mid}（${m.name || mid}）`)
+      }
+    } catch { /* modes 清单不可读：跳过引用性校验（结构性校验已在 validateProject 完成） */ }
     if (b.dryRun === true) return r(200, { ok: true, project, warnings: project.warnings }) // A-3: board 校验按钮
-    return r(200, await deps.saveProject(wsx, project))
+    const out = await deps.saveProject(wsx, project)
+    // WI-2026-0110 DR②：保存响应透出 warnings（store 侧剥 warnings 仅 caller-facing；引用性
+    // 警告必须在保存响应可见——面板 toast 语义与 dryRun 一致）。
+    return r(200, { ...out, warnings: project.warnings })
   }
 
   if (method === 'DELETE' && sub === '/projects') {

@@ -63,12 +63,17 @@ async function main() {
   let browserStrategy = '未启动'
   const startedAt = new Date().toISOString()
   let failed = null
+  let prevDataDir // WI-2026-0110：AUTOWONDER_DATA_DIR 原值（finally 恢复用）
   try {
     // ── fixture + harness（tmp 最小工作区，绝不触碰真实工作区数据）──
     await rm(OUT_DIR, { recursive: true, force: true }) // 幂等：重跑不残留旧截图
     await mkdir(OUT_DIR, { recursive: true })
     ws = await makeFixtureWorkspace()
     STEP(`fixture workspace: ${ws}`)
+    // WI-2026-0110 — 全局配置单源：e2e 必须锚 tmp 数据目录（否则迁移/保存会写真实 bundle .data）。
+    // 数据目录放 fixture 内 → finally rm(ws) 一并焚毁；prev 恢复保证并发进程零串扰。
+    prevDataDir = process.env.AUTOWONDER_DATA_DIR
+    process.env.AUTOWONDER_DATA_DIR = join(ws, '.aw-e2e-data')
     harness = await startHarness({ workspace: ws })
     STEP(`harness: ${harness.url}`)
 
@@ -137,6 +142,13 @@ async function main() {
     /* 页签 4：项目（分区①左） */
     await textAt(page, '#panel-autowonder-settings .aw-sec h3', '项目配置', '分区①项目配置标题在场')
     await textAt(page, '#panel-autowonder-settings .aw-card .aw-id', 'e2e-fixture', 'fixture 项目卡在场')
+    // WI-2026-0110 — 按模式分组端到端：fixture 唯一项目读侧迁移绑 'it'；modes.json 只有 e2e-mode
+    // 但 loadModes 缺省种子补种 it（0057 语义）→ 项目落「IT 交付模式」组（组序=数组序，种子在前）；
+    // 未分组区不渲染（绑定有效）。
+    await textAt(page, '#panel-autowonder-settings .aw-pgroup-head .aw-title-sm', 'IT 交付模式', '项目面板按模式分组：组头=模式名（迁移绑定生效）')
+    await page.waitForFunction(() => ![...document.querySelectorAll('#panel-autowonder-settings .aw-pgroup-head .aw-title-sm')]
+      .some((el) => el.textContent === '未分组'), undefined, { timeout: 15000 })
+    ok('绑定有效 → 未分组区不渲染')
     await page.screenshot({ path: join(OUT_DIR, 'tab-4-projects.png'), fullPage: true })
 
     /* 页签 5：模式（分区①右） */
@@ -151,7 +163,7 @@ async function main() {
     await page.screenshot({ path: join(OUT_DIR, 'tab-5-modes.png'), fullPage: true })
 
     /* 页签 6：配置（页头 + 分区②并发度 + 分区③排序） */
-    await textAt(page, '#panel-autowonder-settings .aw-pill', 'autowonder.json', '配置文件回显（autowonder.json，fixture 落盘非缺失态）')
+    await textAt(page, '#panel-autowonder-settings .aw-pill', '全局配置', '配置值源 pill=「全局配置」（WI-2026-0110 全局单源）')
     await page.waitForFunction(() => {
       const input = document.querySelector('#panel-autowonder-settings input[type="number"]')
       return !!input && input.value === '7'
@@ -186,6 +198,7 @@ async function main() {
     if (!isMutation && err && err.stack) console.error(err.stack)
   } finally {
     // ── finally 清理（AC5：进程 / 端口 / tmp 零残留）──
+    try { if (typeof prevDataDir === 'undefined') delete process.env.AUTOWONDER_DATA_DIR; else process.env.AUTOWONDER_DATA_DIR = prevDataDir } catch { /* 已死 */ }
     try { if (browser) await browser.close() } catch { /* 已死 */ }
     let harnessClosed = false
     try { if (harness) { await harness.close(); harnessClosed = true } } catch { /* 已死 */ }

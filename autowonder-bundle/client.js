@@ -103,6 +103,8 @@ window.__ModuleLoader__.load({
       'proj.id': '项目 ID', 'proj.name': '显示名', 'proj.repo': '仓库（本地绝对路径 / http(s):// / ssh:// / git@）', 'proj.branch': '生产分支',
       'proj.port': '预览端口（0=自动）', 'proj.install': 'install 命令', 'proj.build': 'build 命令', 'proj.test': 'test 命令', 'proj.start': 'start 命令', 'proj.health': 'health（URL 或命令）',
       'proj.portInvalid': '端口须为 0–65535 的整数，留空 = 自动', 'proj.validate': '校验', 'proj.validated': '校验通过', 'proj.empty': '还没有项目。点「新建项目」注册仓库：路径、生产分支与预览四件套。', 'proj.remoteUnverified': '远程仓库：注册不校验，prepare 时验证',
+      // WI-2026-0110 — 项目按模式绑定（分组显示；组序=modes.json 数组序 DR③）
+      'settings.ungrouped': '未分组', 'proj.ungroupedWarn': '绑定的模式缺失或已停用（数据保留）', 'proj.modeTag': '模式',
       // WI-2026-0040: friendly waiting state while the workspace cannot be determined yet
       // (board data not loaded / every workspace has zero tickets). Not an error.
       'proj.waiting': '看板数据尚未就绪：项目配置按工作区存放，需要看板先加载出工单才能确定工作区；就绪后会自动加载',
@@ -143,6 +145,9 @@ window.__ModuleLoader__.load({
       'settings.title': '工单配置',
       'settings.subtitle': '项目与模式已从工单看板页签迁入本页；并发预算与默认排序在此调整，保存即时生效。看板见侧栏「工单看板」。',
       'settings.fileMissing': '尚未保存过配置',
+      // WI-2026-0110 — 工单配置全局单源（升级范围）：页头 pill + 保存目标显示 + 旧文件 stale 警示
+      'settings.globalConfig': '全局配置', 'settings.saveTarget': '写入目标：全局配置（对所有工作区生效）',
+      'settings.staleOld': '检测到旧版 per-工作区配置在迁移后被外部改动（{n} 个）——插件只读全局单源，旧文件不会被使用',
       'settings.rowOff': '组件已关闭——在插件管理页开启对应行后显示',
       'settings.projects.title': '项目配置', 'settings.projects.sub': '从工单看板「项目」页签迁入：仓库、生产分支与预览四件套。',
       'settings.modes.title': '模式管理', 'settings.modes.sub': '从工单看板「模式」页签迁入：内置只读、自定义可管。',
@@ -198,6 +203,7 @@ window.__ModuleLoader__.load({
       'proj.id': 'Project ID', 'proj.name': 'Name', 'proj.repo': 'Repo (absolute path / http(s):// / ssh:// / git@)', 'proj.branch': 'Production branch',
       'proj.port': 'Preview port (0 = auto)', 'proj.install': 'install command', 'proj.build': 'build command', 'proj.test': 'test command', 'proj.start': 'start command', 'proj.health': 'health (URL or command)',
       'proj.portInvalid': 'Port must be an integer 0–65535; blank = auto', 'proj.validate': 'Validate', 'proj.validated': 'Validation passed', 'proj.empty': 'No projects yet. Use "New project" to register a repo: path, production branch and preview commands.', 'proj.remoteUnverified': 'Remote repo is validated at prepare time',
+      'settings.ungrouped': 'Ungrouped', 'proj.ungroupedWarn': 'Bound mode missing or disabled (data kept)', 'proj.modeTag': 'Mode',
       // WI-2026-0040: friendly waiting state while the workspace cannot be determined yet.
       'proj.waiting': 'Board data is not ready yet: projects are stored per workspace, which is determined once tickets load — it will load automatically.',
       'new.project': 'Project', 'new.projectManual': 'Manual repo (no project)',
@@ -237,6 +243,8 @@ window.__ModuleLoader__.load({
       'settings.title': 'Ticket settings',
       'settings.subtitle': 'Projects and modes moved here from the board tabs; adjust the concurrency budget and default sort — changes apply immediately. The board stays one sidebar entry away.',
       'settings.fileMissing': 'Not saved yet',
+      'settings.globalConfig': 'Global config', 'settings.saveTarget': 'Write target: global config (applies to all workspaces)',
+      'settings.staleOld': 'Legacy per-workspace config changed externally after migration ({n}) — the plugin reads the global source only; legacy files are not used',
       'settings.rowOff': 'Component disabled — enable its row on the plugins page',
       'settings.projects.title': 'Projects', 'settings.projects.sub': 'Moved from the board "Projects" tab: repos, production branches, preview commands.',
       'settings.modes.title': 'Modes', 'settings.modes.sub': 'Moved from the board "Modes" tab: built-in read-only, custom editable.',
@@ -343,6 +351,9 @@ window.__ModuleLoader__.load({
 /* projects/modes/lessons/backlog panels reuse these shared classes */
 .aw-sec{border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
 .aw-sec .aw-group{margin:0;padding:10px 14px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}
+/* WI-2026-0110 — 项目面板按模式分组（组头 + 组内网格；未分组区同构） */
+.aw-pgroup{margin:0 0 14px}.aw-pgroup-head{display:flex;align-items:center;gap:8px;margin:2px 0 8px}
+.aw-pgroup-head::after{content:'';flex:1;height:1px;background:var(--dsw-alias-border-l1)}
 .aw-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);padding:8px 14px;border-radius:8px;font-size:12px;z-index:60;box-shadow:0 4px 16px color-mix(in srgb, var(--dsw-alias-state-idle-primary) 24%, transparent)}
 .aw-modal{position:fixed;inset:0;background:color-mix(in srgb, var(--dsw-alias-label-primary) 26%, transparent);z-index:55;display:flex;align-items:center;justify-content:center;padding:20px}
 .aw-modal-box{width:min(640px,100%);max-height:90vh;overflow:auto;background:var(--dsw-alias-bg-layer-1);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;gap:12px;border:1px solid var(--dsw-alias-border-l1)}
@@ -616,6 +627,33 @@ window.__ModuleLoader__.load({
       const list = Array.isArray(projects) ? projects.filter((p) => p && typeof p === 'object') : []
       const complete = list.filter((p) => ['install', 'build', 'test', 'start', 'health'].every((k) => Boolean(p.preview && p.preview[k]))).length
       return { total: list.length, complete }
+    }
+    /**
+     * WI-2026-0110 — 项目按模式分组（配置页项目面板显示面；数据模型 modeIds 见 lib/project-store.js）。
+     * 纯函数（__pure 测试面，test/project-groups.test.js）。规则（需求方拍板语义）：
+     * - 组序 = modes.json 数组序（DR③）；只渲染有项目的组；
+     * - 项目多绑 → 在每个绑定且「存在且启用」的模式组重复出现；
+     * - 引用了不存在/停用模式：仍有有效组 → 只在有效组出现并带 dangling 警示（不丢数据）；
+     *   全部失效或空 modeIds → 落「未分组」区；仅「有绑定但全失效」才带警示（空绑定=用户没绑，无警示）。
+     */
+    function projectGroupsOf(projects, modes) {
+      const list = Array.isArray(projects) ? projects.filter((p) => p && typeof p === 'object' && p.id) : []
+      const modeList = Array.isArray(modes) ? modes.filter((m) => m && typeof m === 'object' && m.id) : []
+      const byId = new Map(modeList.map((m) => [m.id, m]))
+      const indexOf = new Map(modeList.map((m, i) => [m.id, i]))
+      const groups = new Map(modeList.map((m) => [m.id, []]))
+      const ungrouped = []
+      for (const p of list) {
+        const ids = Array.isArray(p.modeIds) ? p.modeIds.filter((x) => typeof x === 'string') : []
+        const valid = [...new Set(ids)].filter((id) => byId.has(id) && byId.get(id).enabled !== false)
+        const dangling = [...new Set(ids)].filter((id) => !valid.includes(id))
+        if (valid.length) for (const id of valid) groups.get(id).push({ project: p, dangling })
+        else ungrouped.push({ project: p, warn: ids.length > 0, dangling })
+      }
+      return {
+        groups: modeList.filter((m) => groups.get(m.id).length > 0).map((m) => ({ id: m.id, name: m.name || m.id, enabled: m.enabled !== false, items: groups.get(m.id) })),
+        ungrouped,
+      }
     }
     function modesSummaryOf(modes) {
       const list = Array.isArray(modes) ? modes.filter((m) => m && typeof m === 'object') : []
@@ -1037,14 +1075,15 @@ window.__ModuleLoader__.load({
       useEffect(() => registerPanelLoader(load), [load])
       useEffect(() => { setForm(null); load() }, [load])
       const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
-      const emptyProject = () => ({ id: '', name: '', repo: '', prodBranch: 'main', preview: { port: 0, install: '', build: '', test: '', start: '', health: '' } })
+      const emptyProject = () => ({ id: '', name: '', repo: '', prodBranch: 'main', modeIds: [], preview: { port: 0, install: '', build: '', test: '', start: '', health: '' } })
       // n2: form-state validation — an invalid port shows the red hint and disables both buttons; the submit guard keeps the request path clean (no silent coercion).
       const portCheck = parsePortInput(form?.preview?.port)
       const submit = async (dryRun) => {
         if (!portCheck.ok) return
         setBusy(true)
         try {
-          const project = { id: form.id?.trim(), name: form.name?.trim(), repo: form.repo?.trim(), prodBranch: form.prodBranch?.trim() || 'main', preview: { port: portCheck.port, install: form.preview?.install || '', build: form.preview?.build || '', test: form.preview?.test || '', start: form.preview?.start || '', health: form.preview?.health || '' } }
+          // WI-2026-0110：modeIds 透传（编辑不丢绑定；本票不提供绑定编辑器——分组显示面为主）
+          const project = { id: form.id?.trim(), name: form.name?.trim(), repo: form.repo?.trim(), prodBranch: form.prodBranch?.trim() || 'main', modeIds: Array.isArray(form.modeIds) ? form.modeIds : [], preview: { port: portCheck.port, install: form.preview?.install || '', build: form.preview?.build || '', test: form.preview?.test || '', start: form.preview?.start || '', health: form.preview?.health || '' } }
           if (dryRun) {
             const r = await post('/autowonder/projects', { workspace, project, dryRun: true })
             toast(`${tr('proj.validated')}${(r.warnings || []).length ? ` · ${r.warnings.join('；')}` : ''}`)
@@ -1102,21 +1141,33 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'aw-btn primary', disabled: busy || !portCheck.ok || !form.id || !form.name || !form.repo, onClick: () => submit(false) }, tr('new.create')))))
       } else {
         const projects = data.projects || []
-        body = projects.length === 0 ? h('div', { className: 'aw-empty' }, tr('proj.empty'))
-          : h('div', { className: 'aw-grid' }, projects.map((p) => {
-            const cmds = ['install', 'build', 'test', 'start', 'health'].filter((k) => p.preview?.[k])
-            return h('div', { key: p.id, className: 'aw-card' },
-              h('div', { className: 'aw-card-top' }, h('span', { className: 'aw-id' }, p.id), h('span', { className: 'aw-tag' }, p.prodBranch)),
-              h('p', { className: 'aw-title-line', title: p.name }, p.name),
-              h('div', { className: 'aw-hint', title: p.repo }, String(p.repo).slice(0, 80)),
-              h('div', { className: 'aw-tags' },
-                h('span', { className: 'aw-tag' }, p.preview?.port ? `:${p.preview.port}` : ':auto'),
-                h('span', { className: 'aw-tag' }, `${cmds.length}/5`),
-                /^https?:\/\/|git@/.test(p.repo) && h('span', { className: 'aw-tag' }, 'remote')),
-              h('div', { style: { display: 'flex', gap: 6 } },
-                h('button', { type: 'button', className: 'aw-btn sm', onClick: () => setForm({ ...p, preview: { port: p.preview?.port ?? 0, install: p.preview?.install || '', build: p.preview?.build || '', test: p.preview?.test || '', start: p.preview?.start || '', health: p.preview?.health || '' }, _existing: true }) }, tr('proj.edit')),
-                h('button', { type: 'button', className: 'aw-btn sm danger', onClick: () => del(p.id) }, tr('proj.delete'))))
-          }))
+        // WI-2026-0110 — 按模式分组显示（组头=模式名，组序=modes.json 数组序 DR③；未分组区带警示）
+        const card = (p, dangling) => {
+          const cmds = ['install', 'build', 'test', 'start', 'health'].filter((k) => p.preview?.[k])
+          return h('div', { key: p.id, className: 'aw-card' },
+            h('div', { className: 'aw-card-top' }, h('span', { className: 'aw-id' }, p.id), h('span', { className: 'aw-tag' }, p.prodBranch)),
+            h('p', { className: 'aw-title-line', title: p.name }, p.name),
+            h('div', { className: 'aw-hint', title: p.repo }, String(p.repo).slice(0, 80)),
+            h('div', { className: 'aw-tags' },
+              h('span', { className: 'aw-tag' }, p.preview?.port ? `:${p.preview.port}` : ':auto'),
+              h('span', { className: 'aw-tag' }, `${cmds.length}/5`),
+              /^https?:\/\/|git@/.test(p.repo) && h('span', { className: 'aw-tag' }, 'remote'),
+              Array.isArray(dangling) && dangling.length > 0 && h('span', { className: 'aw-gapbadge', title: dangling.join('、') }, tr('proj.ungroupedWarn'))),
+            h('div', { style: { display: 'flex', gap: 6 } },
+              h('button', { type: 'button', className: 'aw-btn sm', onClick: () => setForm({ ...p, preview: { port: p.preview?.port ?? 0, install: p.preview?.install || '', build: p.preview?.build || '', test: p.preview?.test || '', start: p.preview?.start || '', health: p.preview?.health || '' }, _existing: true }) }, tr('proj.edit')),
+              h('button', { type: 'button', className: 'aw-btn sm danger', onClick: () => del(p.id) }, tr('proj.delete'))))
+        }
+        if (projects.length === 0) body = h('div', { className: 'aw-empty' }, tr('proj.empty'))
+        else {
+          const { groups: pgroups, ungrouped } = projectGroupsOf(projects, data.modes)
+          body = h('div', null,
+            pgroups.map((g) => h('div', { key: `mode:${g.id}`, className: 'aw-pgroup' },
+              h('div', { className: 'aw-pgroup-head' }, h('span', { className: 'aw-title-sm' }, g.name)),
+              h('div', { className: 'aw-grid' }, g.items.map((it) => card(it.project, it.dangling))))),
+            ungrouped.length > 0 && h('div', { className: 'aw-pgroup' },
+              h('div', { className: 'aw-pgroup-head' }, h('span', { className: 'aw-title-sm' }, tr('settings.ungrouped'))),
+              h('div', { className: 'aw-grid' }, ungrouped.map((it) => card(it.project, it.warn ? it.dangling : null)))))
+        }
       }
       // WI-2026-0073 (AC1/AC2): fragment root + lightweight summary line (list state only;
       // counts via projectSummaryOf — complete = all five preview commands configured).
@@ -1484,7 +1535,9 @@ window.__ModuleLoader__.load({
               h('input', { className: 'aw-input', type: 'number', min: 1, max: 99, step: 1, value: concValue, 'aria-label': t('settings.conc.title'), onChange: (e) => setConcInput(e.target.value) }),
               h('button', { type: 'button', className: 'aw-btn primary', disabled: !concValid || savingConc || !workspace, onClick: saveConc }, savingConc ? '…' : t('settings.conc.save'))),
             !concValid && h('div', { className: 'aw-err' }, t('settings.conc.bad')),
-            h('div', { className: 'aw-hint' }, t('badge.concurrencyHint').replace('{b}', String(cfg?.config?.concurrency ?? 5)))),
+            h('div', { className: 'aw-hint' }, t('badge.concurrencyHint').replace('{b}', String(cfg?.config?.concurrency ?? 5))),
+            // WI-2026-0110 — 保存目标显示（升级范围：全局单源，防误以为写当前工作区）
+            h('div', { className: 'aw-hint' }, t('settings.saveTarget'))),
           // 分区③ 排序偏好（回显同看板键集 SORT_DIMS×SORT_DIRS；改值双写）
           sec(t('settings.sort.title'), t('settings.sort.sub'),
             h('div', { className: 'aw-setrow' },
@@ -1495,7 +1548,8 @@ window.__ModuleLoader__.load({
               h('span', { className: 'aw-hint' }, t('sort.dir')),
               h('select', { className: 'aw-select', value: sortDir, 'aria-label': t('sort.dir'), onChange: (e) => setSort(sortDim, e.target.value) },
                 h('option', { value: 'desc' }, t('sort.dir.desc')),
-                h('option', { value: 'asc' }, t('sort.dir.asc'))))),
+                h('option', { value: 'asc' }, t('sort.dir.asc')))),
+            h('div', { className: 'aw-hint' }, t('settings.saveTarget'))),
           // 分区④ 扩展位（仅 IA + 文案，未排期不实现）
           sec(t('settings.ext.title'), t('settings.ext.sub'),
             h('div', { className: 'aw-hint' }, t('settings.ext.body'))))
@@ -1513,11 +1567,15 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'aw-btn', onClick: () => { loadConfig(); loadBoard() } }, t('page.refresh')))),
         h('div', { className: 'aw-header-row' },
           h('div', { className: 'aw-header-left' },
-            cfg?.workspace && h('span', { className: 'aw-pill', title: cfg.file || '' }, h('i'), cfg.fileMissing ? t('settings.fileMissing') : 'autowonder.json'),
+            // WI-2026-0110 — 全局单源：pill 显示「全局配置」（不再显示 per-工作区文件名/归属）
+            cfg && h('span', { className: 'aw-pill', title: cfg.file || '' }, h('i'), cfg.fileMissing ? t('settings.fileMissing') : t('settings.globalConfig')),
             cfgErr && h('span', { className: 'aw-gapbadge', title: cfgErr }, t('page.error'))),
           h('div', { className: 'aw-header-right' })),
         staleBanner,
         boardBanner,
+        // WI-2026-0110 DR① — 旧 per-工作区配置迁移后被外部改动 → 警示条（不吞不阻塞，读全局）
+        Array.isArray(cfg?.stale) && cfg.stale.length > 0 && h('div', { className: 'aw-state-banner', role: 'status', title: cfg.stale.join('\n') },
+          t('settings.staleOld').replace('{n}', String(cfg.stale.length))),
         body,
         toastMsg && h('div', { className: 'aw-toast', role: 'status' }, toastMsg))
     }
@@ -1831,7 +1889,7 @@ window.__ModuleLoader__.load({
       // WI-2026-0067：追加 TABS/TAB_IDS/normalizeTab（页签收敛守卫面）与 sortPrefFromConfig/
       // resolveSortPref（排序读侧优先级，DR-6）——test/board-tabs.test.js 消费。
       // WI-2026-0073：追加 projectSummaryOf/modesSummaryOf/ticketOnlyBadges（汇总行+徽章收编）。
-      __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf, SORT_DIMS, SORT_DIRS, DEFAULT_SORT_DIM, DEFAULT_SORT_DIR, DEFAULT_SORT_PREF, normalizeSortPref, ticketIdSuffix, compareTicketIds, compareTicketsByDim, sortGroupedTicketsDimDir, LANE_DEFS, FILTER_ALL, FILTER_ENUMS, normalizeFilter, groupedLanesOf, projectSummaryOf, modesSummaryOf, ticketOnlyBadges, TABS, TAB_IDS, normalizeTab, sortPrefFromConfig, resolveSortPref },
+        __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf, SORT_DIMS, SORT_DIRS, DEFAULT_SORT_DIM, DEFAULT_SORT_DIR, DEFAULT_SORT_PREF, normalizeSortPref, ticketIdSuffix, compareTicketIds, compareTicketsByDim, sortGroupedTicketsDimDir, LANE_DEFS, FILTER_ALL, FILTER_ENUMS, normalizeFilter, groupedLanesOf, projectSummaryOf, projectGroupsOf, modesSummaryOf, ticketOnlyBadges, TABS, TAB_IDS, normalizeTab, sortPrefFromConfig, resolveSortPref },
     }
   },
 })

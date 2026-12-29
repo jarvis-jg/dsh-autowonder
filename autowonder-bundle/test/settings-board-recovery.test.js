@@ -77,6 +77,6 @@ test('AC3: 渲染降级——boardBanner 细条不遮数据；全错误态仍 cf
     '全错误态重试按钮同时触发两 loader（board 失败不再只靠 2s 自动重试）')
   assert.match(settingsSrc, /onClick: \(\) => \{ loadConfig\(\); loadBoard\(\) \} \}, t\('page\.refresh'\)\)/,
     '工具栏刷新同时触发两 loader')
-  assert.match(settingsSrc, /staleBanner,\s*\n\s*boardBanner,\s*\n\s*body,/,
-    'boardBanner 插在 staleBanner 之后、body 之前（降级细条不遮数据位）')
+  assert.match(settingsSrc, /staleBanner,\s*\n\s*boardBanner,\s*\n[\s\S]*?settings\.staleOld[\s\S]*?\n\s*body,/,
+    'boardBanner 插在 staleBanner 之后、body 之前（降级细条不遮数据位；0110 在 boardBanner 与 body 之间插入旧配置 stale 警示条，同样不遮数据位）')
 })
