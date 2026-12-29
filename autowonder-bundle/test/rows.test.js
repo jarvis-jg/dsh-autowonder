@@ -66,7 +66,7 @@ test('patch declares exactly the five D1 rows in order, all default-on (no disab
 
 test('every row name resolves through package.json exports to an existing entry file', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '3.16.0', '修复按 minor 升级（WI-2026-0103：ticket_handoff autoAdvance 序列守卫——solo/quickfix（implement→testing→releasing，无 reviewing 步）止于 testing：QA 在 testing 核销后不自动推 releasing，返回 reason/hint 提示调度员显式 handoff 放行；0095/0097/0102 三次实证+调度员三次纠偏；0082 K-1 注记：修复合并+宿主重启后显式传参纪律可退役，test_cmd 自动定位已上线（0097）；上一锚 3.15.0 = 0100 全插件面板统一加载编排）')
+  assert.equal(pkg.version, '3.16.1', '纯前端面稳定性修复按 patch 升级（WI-2026-0104 修复：SettingsPage board-all 裸 api() 升级共享编排 loadWithRecovery+useLoadRetry+注册——热重载/瞬断窗口失败 2s 自愈+boardBanner 降级细条不遮数据（ws 同源 wsRef 去重保留 0074 语义）；上一锚 3.16.0 = 0103 ticket_handoff autoAdvance 序列守卫）')
   for (const [, name] of PATCH_ROWS.slice(1)) {
     const sub = '.' + name.slice('@local/dsh-autowonder'.length) // './projects'
     const entry = pkg.exports[sub]
