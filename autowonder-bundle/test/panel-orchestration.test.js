@@ -1,7 +1,7 @@
 /**
  * WI-2026-0100 — 全插件面板统一加载编排（client.js 结构断言 + helper 行为断言；
  * node --test 无 React 运行时，0099 board-panel-err 断言式样推广到全场）：
- * AC1 枚举锁定——全部面板级 loader（盘点全集 11 个）接入统一编排：err 面板类走共享
+ * AC1 枚举锁定——全部面板级 loader（盘点全集 12 个，0104 增 SettingsPage.loadBoard 同源源）接入统一编排：err 面板类走共享
  *     loadWithRecovery（成功清 err+写 data；失败仅 setErr；失败不清已有 data=降级不遮）+
  *     useLoadRetry（err 值驱动 2s 单次重试，不级联不风暴）；面板级 loader 全部注册进
  *     panel-loaders 注册表，refreshAll（挂载拍/SSE onmessage/onopen/5s 轮询兜底）跑全集；
@@ -40,6 +40,7 @@ const ERR_LOADERS = [
   ['ModesPanel', 'load', 'err'],
   ['BacklogPanel', 'load', 'err'],
   ['SettingsPage', 'loadConfig', 'cfgErr'],
+  ['SettingsPage', 'loadBoard', 'boardErr'], // WI-2026-0104：同源源（board-all groups[0].workspace 提取）
 ]
 /** AC1 枚举③——注册进共享编排的面板级 loader（= 全部，除 Detail 豁免）：[组件, loader 名]。 */
 const REGISTRY_LOADERS = [
@@ -49,6 +50,7 @@ const REGISTRY_LOADERS = [
   ['BacklogPanel', 'load'],
   ['SettingsPage', 'loadConfig'],
   ['SettingsPage', 'loadRows'],
+  ['SettingsPage', 'loadBoard'], // WI-2026-0104：同源源入册
   ['BoardPage', 'load'],
   ['BoardPage', 'loadGaps'],
   ['BoardPage', 'loadConc'],
@@ -75,7 +77,7 @@ test('AC1-枚举②: err 面板全部挂 useLoadRetry——err 值驱动 2s 单�
     'board 主面板（0099 参照实现）同样挂共享重试钩子——0099 面板内 effect 已收敛进 useLoadRetry')
 })
 
-test('AC1-枚举③: 全部面板级 loader（10/11）注册进 panel-loaders 注册表；详情抽屉显式豁免', () => {
+test('AC1-枚举③: 全部面板级 loader（11/12）注册进 panel-loaders 注册表；详情抽屉显式豁免', () => {
   for (const [comp, name] of REGISTRY_LOADERS) {
     assert.match(componentSrc(comp), new RegExp(`useEffect\\(\\(\\) => registerPanelLoader\\(${name}\\), \\[${name}\\]\\)`),
       `${comp}.${name} 注册进共享编排（refreshAll 全量接线，卸载即注销）`)
@@ -88,14 +90,14 @@ test('AC1-枚举③: 全部面板级 loader（10/11）注册进 panel-loaders �
     '注册/注销成对（组件卸载不再误刷）')
 })
 
-test('AC1-枚举④: loader 总数锁定 11——新增 loader 漏接（未编排+未入本枚举）会红', () => {
+test('AC1-枚举④: loader 总数锁定 12——新增 loader 漏接（未编排+未入本枚举）会红', () => {
   const names = [...src.matchAll(/const (load\w*) = useCallback/g)].map((m) => m[1])
-  assert.equal(names.length, 11,
-    `面板级 loader 总数锁定 11（盘点全集：6×load + loadConfig + 2×loadRows + loadGaps + loadConc），实得 ${names.length}——新增 loader 必须接入统一编排并更新本枚举，漏接会红`)
+  assert.equal(names.length, 12,
+    `面板级 loader 总数锁定 12（盘点全集：6×load + loadConfig + 2×loadRows + loadGaps + loadConc + loadBoard），实得 ${names.length}——新增 loader 必须接入统一编排并更新本枚举，漏接会红`)
   const count = {}
   for (const n of names) count[n] = (count[n] || 0) + 1
-  assert.deepEqual(count, { load: 6, loadConfig: 1, loadRows: 2, loadGaps: 1, loadConc: 1 },
-    'loader 名录与调度员盘点一致（loadRows 两处=同职责双组件态：SettingsPage/BoardPage 各自持有）')
+  assert.deepEqual(count, { load: 6, loadConfig: 1, loadRows: 2, loadGaps: 1, loadConc: 1, loadBoard: 1 },
+    'loader 名录与调度员盘点一致（loadRows 两处=同职责双组件态：SettingsPage/BoardPage 各自持有；loadBoard=0104 SettingsPage 同源源）')
 })
 
 test('AC1-枚举⑤: refreshAll=注册表全集——挂载拍/SSE onmessage/onopen/5s 轮询兜底全走 runPanelLoaders', () => {

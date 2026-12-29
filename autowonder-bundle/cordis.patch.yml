@@ -4,7 +4,7 @@
 # 关一行只移除它自己的路由与注册面——各行注册自己的子前缀，webServer 按最长前缀优先匹配；
 # 关行后请求落回主行前缀，主行的路由域不含可选行域 → 404，不形成「看起来关了其实还在」的假开关。
 #   · autowonder（主行）：工单核心——7 工具（ticket_test 用例结果总账见 WI-2026-0088；ticket_verify 测试级确定性门禁 test_* 五检查+多行 RED 解析见 WI-2026-0089；失败归因分流 classification/fault 归因字段+lib/test-classify.js 预分类见 WI-2026-0091；测试修复防作弊护栏 lib/test-diff-guard.js 五类拦截+CLI+test_integrity 顺带检查见 WI-2026-0092；结果新鲜度 用例级 case_hash+action=stale 定向复测清单+finalize 回归表 regression 见 WI-2026-0093）、看板路由+SSE、
-#     行状态路由。ticket_verify 子目录仓 test_cmd 自动定位（默认 npm test 就近定位最近 package.json，显式 test_cmd 最高优先级）见 WI-2026-0097。工单面板错误自愈（成功清 err 0040/0061 同族第三处+失败 2s 值驱动单次重试+data 在场错误降级细提示条不遮数据；浏览器端改动看板页刷新即生效，无需宿主重启）见 WI-2026-0099。全插件面板统一加载编排（共享 loadWithRecovery 三语义+useLoadRetry 单次重试+panel-loaders 注册表全量接线 refreshAll——挂载拍/SSE onmessage/onopen/5s 轮询兜底跑全部面板级 loader；gaps/conc/rows 徽章静默降级契约保留；浏览器端改动看板页刷新即生效，无需宿主重启）见 WI-2026-0100。结构必开（不拆行即不可关）：
+#     行状态路由。ticket_verify 子目录仓 test_cmd 自动定位（默认 npm test 就近定位最近 package.json，显式 test_cmd 最高优先级）见 WI-2026-0097。工单面板错误自愈（成功清 err 0040/0061 同族第三处+失败 2s 值驱动单次重试+data 在场错误降级细提示条不遮数据；浏览器端改动看板页刷新即生效，无需宿主重启）见 WI-2026-0099。全插件面板统一加载编排（共享 loadWithRecovery 三语义+useLoadRetry 单次重试+panel-loaders 注册表全量接线 refreshAll——挂载拍/SSE onmessage/onopen/5s 轮询兜底跑全部面板级 loader；gaps/conc/rows 徽章静默降级契约保留；浏览器端改动看板页刷新即生效，无需宿主重启）见 WI-2026-0100。配置页同源源稳定化（SettingsPage board-all 裸 api() 升级共享编排 loadWithRecovery+useLoadRetry——热重载/瞬断窗口失败 2s 自愈+boardBanner 降级细条不遮数据；浏览器端改动配置页刷新即生效，无需宿主重启）见 WI-2026-0104。结构必开（不拆行即不可关）：
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
