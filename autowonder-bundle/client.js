@@ -1401,17 +1401,25 @@ window.__ModuleLoader__.load({
       const loadRows = useCallback(() => api('/autowonder/rows')
         .then((d) => setRows(d && d.available && Array.isArray(d.rows) ? d.rows : null))
         .catch(() => setRows(null)), [])
+      // WI-2026-0104 — 同源 workspace 源（board-all groups[0].workspace，0074 口径不变）从裸 api()
+      // effect 升级为共享编排（0099/0100 式样）：病灶=裸调 .catch(() => {}) 无重试无恢复——热重载/
+      // 瞬断窗口该拍失败 → wsRef 恒空 → 配置页工作区失源（分区①项目/模式面板空显）。三语义：成功清
+      // boardErr+写 boardAll+ws 提取；失败仅 setBoardErr 不清 boardAll=降级不遮（cfg 回显兜底继续渲染）。
+      // ws 提取经 wsRef 去重：仅变化拍显式带参重拉 config（0074 首拉宽容降级+到位重拉自愈语义不变；
+      // 空 groups 维持首拉结果=原宽容降级注释），重试/轮询拍不冗余请求。
+      const [boardErr, setBoardErr] = useState(null)
+      const [boardAll, setBoardAll] = useState(null)
+      const applyBoard = useCallback((d) => {
+        setBoardAll(d)
+        const ws = d?.groups?.[0]?.workspace || ''
+        if (ws && wsRef.current !== ws) { wsRef.current = ws; setWsSrc(ws); loadConfig() }
+      }, [loadConfig])
+      const loadBoard = useCallback(() => loadWithRecovery(() => api('/autowonder/board-all'), { setErr: setBoardErr, setData: applyBoard }), [applyBoard])
+      useLoadRetry(boardErr, loadBoard)
       useEffect(() => registerPanelLoader(loadConfig), [loadConfig])
       useEffect(() => registerPanelLoader(loadRows), [loadRows])
-      useEffect(() => { loadConfig(); loadRows() }, [loadConfig, loadRows])
-      // WI-2026-0074：board-all 同源 workspace 到位后显式带参重拉——cfg 回显正确主工作区，分区①两面板
-      // 同治（AC：项目卡与 nurse 模式卡同时渲染）。board-all 失败/空 groups → 维持首拉结果（宽容降级：
-      // 后端 defaultWorkspace 锚定注册表为第二重保障，两面任一成立即正确）。
-      useEffect(() => {
-        api('/autowonder/board-all')
-          .then((d) => { const ws = d?.groups?.[0]?.workspace || ''; wsRef.current = ws; setWsSrc(ws); if (ws) loadConfig() })
-          .catch(() => {})
-      }, [loadConfig])
+      useEffect(() => registerPanelLoader(loadBoard), [loadBoard])
+      useEffect(() => { loadConfig(); loadRows(); loadBoard() }, [loadConfig, loadRows, loadBoard])
       const rowOn = useCallback((id) => !(rows && rows.some((rw) => rw && rw.id === id && rw.enabled === false)), [rows])
       const settingsOn = rowOn('autowonder-settings')
       // 分区① workspace：同源优先（WI-2026-0074 board-all groups[0]），config 回显兜底（同一路径两个观察者，一致时等值）
@@ -1451,6 +1459,10 @@ window.__ModuleLoader__.load({
       // 全错误态仅在尚无任何配置数据时（cfgErr && !cfg）；staleBanner 插在头部行之后、body 之前
       //（头部 cfgErr 徽章保留，与细条互不替代）。
       const staleBanner = cfgErr && cfg ? h('div', { className: 'aw-state-banner', role: 'status' }, `${t('page.error')}: ${cfgErr}`) : null
+      // WI-2026-0104 (AC3)：board 同源源失败降级细条——页面已有数据（boardAll 或 cfg）时顶部细提示
+      // 条不遮数据（0099 staleBanner 同款 aw-state-banner CSS，零新增）；全错误态仍仅 cfgErr && !cfg
+      //（0100 锁定式样），其重试按钮与工具栏刷新一并触发两 loader。
+      const boardBanner = boardErr && (boardAll || cfg) ? h('div', { className: 'aw-state-banner', role: 'status' }, `${t('page.error')}: ${boardErr}`) : null
       let body
       if (!settingsOn) body = h('div', { className: 'aw-state-empty' },
         h('div', { className: 'ring', 'aria-hidden': true }),
@@ -1458,7 +1470,7 @@ window.__ModuleLoader__.load({
       else if (cfgErr && !cfg) body = h('div', { className: 'aw-state-error' },
         h('div', { className: 't' }, t('page.error')),
         h('div', { className: 's' }, cfgErr),
-        h('button', { type: 'button', className: 'aw-btn', onClick: loadConfig }, t('page.retry')))
+        h('button', { type: 'button', className: 'aw-btn', onClick: () => { loadConfig(); loadBoard() } }, t('page.retry')))
       else {
         body = h(React.Fragment, null,
           // 分区① 项目与模式（两面板整体迁入；分别随行——关行显示静默占位，不白屏）
@@ -1498,13 +1510,14 @@ window.__ModuleLoader__.load({
             h('h1', { className: 'aw-title' }, t('settings.title')),
             h('p', { className: 'aw-sub' }, t('settings.subtitle'))),
           h('div', { className: 'aw-toolbar', style: { margin: 0 } },
-            h('button', { type: 'button', className: 'aw-btn', onClick: loadConfig }, t('page.refresh')))),
+            h('button', { type: 'button', className: 'aw-btn', onClick: () => { loadConfig(); loadBoard() } }, t('page.refresh')))),
         h('div', { className: 'aw-header-row' },
           h('div', { className: 'aw-header-left' },
             cfg?.workspace && h('span', { className: 'aw-pill', title: cfg.file || '' }, h('i'), cfg.fileMissing ? t('settings.fileMissing') : 'autowonder.json'),
             cfgErr && h('span', { className: 'aw-gapbadge', title: cfgErr }, t('page.error'))),
           h('div', { className: 'aw-header-right' })),
         staleBanner,
+        boardBanner,
         body,
         toastMsg && h('div', { className: 'aw-toast', role: 'status' }, toastMsg))
     }
