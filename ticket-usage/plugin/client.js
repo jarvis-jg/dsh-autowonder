@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
 
     const DICT_ZH = {
       'page.title': '工单用量',
-      'page.subtitle': '按工单归属每个岗位棒次的 token 用量（数据来自会话日志里模型实际报告的用量）。调度员与非工单会话单列，不摊入工单。',
+      'page.subtitle': '按工单归属每个岗位棒次的 token 用量（全局聚合全部注册工作区，数据来自会话日志里模型实际报告的用量）。调度员与非工单会话单列，不摊入工单。',
       'page.export': '导出 CSV',
       'page.exporting': '导出中…',
       'page.exportDisabled': '数据源重建中，暂不可导出',
@@ -63,6 +63,7 @@ window.__ModuleLoader__.load({
       'detail.th.output': '输出',
       'detail.th.roles': '岗位分布',
       'detail.th.calls': '调用',
+      'detail.th.workspace': '工作区',
       'runs.head.time': '时间',
       'runs.head.role': '岗位',
       'runs.head.label': '会话标签',
@@ -83,6 +84,7 @@ window.__ModuleLoader__.load({
       'nonticket.count': '{n} 个',
       'nonticket.note': '这些会话同时服务多个工单或不属于任何工单，无法精确归属，因此单独列出。',
       'foot.source': '数据源：{dir}',
+      'foot.workspaces': '数据源：{n} 个工作区（全局聚合）',
       'foot.built': '最近构建 {t} · 耗时 {ms} ms · 本轮解析 {n} 个日志 · 缓存 {c} 条',
       'state.loading': '正在加载工单用量…',
       'state.error': '读取失败：{m}',
@@ -95,7 +97,7 @@ window.__ModuleLoader__.load({
     }
     const DICT_EN = {
       'page.title': 'Ticket usage',
-      'page.subtitle': 'Per-ticket token usage as reported by model sessions; dispatcher and non-ticket sessions are listed separately.',
+      'page.subtitle': 'Per-ticket token usage aggregated across all registered workspaces, as reported by model sessions; dispatcher and non-ticket sessions are listed separately.',
       'page.export': 'Export CSV',
       'page.exporting': 'Exporting…',
       'page.exportDisabled': 'Source rebuilding — export unavailable',
@@ -139,6 +141,7 @@ window.__ModuleLoader__.load({
       'detail.th.output': 'Output',
       'detail.th.roles': 'Role mix',
       'detail.th.calls': 'Calls',
+      'detail.th.workspace': 'Workspace',
       'runs.head.time': 'Time',
       'runs.head.role': 'Role',
       'runs.head.label': 'Session',
@@ -159,6 +162,7 @@ window.__ModuleLoader__.load({
       'nonticket.count': '{n}',
       'nonticket.note': 'These sessions serve multiple tickets or none at all and cannot be attributed; they are listed separately.',
       'foot.source': 'Source: {dir}',
+      'foot.workspaces': 'Source: {n} workspaces (global)',
       'foot.built': 'Built {t} · {ms} ms · {n} logs scanned · {c} cached',
       'state.loading': 'Loading ticket usage…',
       'state.error': 'Failed to read: {m}',
@@ -250,6 +254,7 @@ window.__ModuleLoader__.load({
 .tu-row:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
 .tu-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--dsw-alias-label-primary); white-space: nowrap; }
 .tu-title-cell { font-size: 12px; color: var(--dsw-alias-label-tertiary); max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tu-ws { display: block; font-size: 12px; color: var(--dsw-alias-label-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
 .tu-badge {
   display: inline-block; font-size: 12px; line-height: 18px; padding: 0 8px; border-radius: 999px;
   border: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); white-space: nowrap;
@@ -414,6 +419,17 @@ window.__ModuleLoader__.load({
       return { summary: s, totalTicketTokens, ticketCount, todayRow, dispatcherPct }
     }
 
+    /* ───────── WI-2026-0101 — 工作区维度（node --test 覆盖）─────────
+     * 多工作区聚合（workspaces.length > 1）时明细表加「工作区」列、脚注显工作区数；
+     * 单工作区/旧快照（无 workspaces 字段）UI 完全不变（AC2 兼容）。 */
+    function workspaceDim(data) {
+      return Array.isArray(data?.workspaces) && data.workspaces.length > 1
+    }
+    function workspaceCell(t) {
+      const v = t?.workspace
+      return v == null ? '' : String(v)
+    }
+
     /* ───────── WI-2026-0021 V-f — ticket-list sort primitives (client copy) ─────────
      * The DSH web module loader has no relative `require`, so client.js cannot import
      * lib/sort.js (the node-tested single source of truth). Below are its inline copies,
@@ -565,6 +581,7 @@ window.__ModuleLoader__.load({
       const facts = useMemo(() => kpiFacts(data), [data])
       const s = facts.summary
       const csv = csvState({ data, busy: csvBusy, error })
+      const wsDim = workspaceDim(data)
 
       const exportCsv = useCallback(() => {
         if (csvState({ data, busy: csvBusy, error }) !== 'idle') return
@@ -639,6 +656,7 @@ window.__ModuleLoader__.load({
 
       const thead = h('thead', null, h('tr', null,
         h('th', null, tr('detail.th.ticket')),
+        wsDim ? h('th', null, tr('detail.th.workspace')) : null,
         h('th', null, tr('detail.th.size')),
         h('th', null, tr('detail.th.status')),
         h('th', { className: 'tu-num' }, tr('detail.th.runs')),
@@ -659,6 +677,7 @@ window.__ModuleLoader__.load({
           onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenId(open ? null : t.id) } },
         },
           h('td', null, h('span', { className: 'tu-id' }, t.id), h('div', { className: 'tu-title-cell', title: t.meta?.title }, t.meta?.title || '—')),
+          wsDim ? h('td', null, h('span', { className: 'tu-ws', title: t.workspacePath || undefined }, workspaceCell(t) || '—')) : null,
           h('td', null, t.meta?.size || '—'),
           h('td', null, h('span', { className: `tu-badge${kind ? ` tu-badge--${kind}` : ''}` }, t.meta?.status || '—')),
           h('td', { className: 'tu-num' }, String(Array.isArray(t.runs) ? t.runs.length : 0)),
@@ -668,7 +687,7 @@ window.__ModuleLoader__.load({
           h('td', { className: 'tu-num' }, String(t.calls)))
         if (!open) return [row]
         return [row, h('tr', { key: `${t.id}-detail`, className: 'tu-detail' },
-          h('td', { colSpan: 8 }, h('div', { className: 'tu-detail-inner' },
+          h('td', { colSpan: wsDim ? 9 : 8 }, h('div', { className: 'tu-detail-inner' },
             h('div', null,
               h('div', { className: 'tu-dsec-label' }, tr('detail.legend')),
               h(RoleLegend, { roles: t.roles, tr })),
@@ -699,7 +718,9 @@ window.__ModuleLoader__.load({
         h('div', { className: 'tu-note' }, tr('nonticket.note')))
 
       const footnote = h('div', { className: 'tu-meta-foot' },
-        h('span', null, tr('foot.source').replace('{dir}', data?.sessionsDir || '')),
+        wsDim
+          ? h('span', null, tr('foot.workspaces').replace('{n}', String(data.workspaces.length)))
+          : h('span', null, tr('foot.source').replace('{dir}', data?.sessionsDir || '')),
         h('span', null, tr('foot.built')
           .replace('{t}', data?.generatedAt ? new Date(data.generatedAt).toLocaleTimeString(undefined, { hour12: false }) : '—')
           .replace('{ms}', String(data?.buildMs ?? '—'))
@@ -797,6 +818,7 @@ window.__ModuleLoader__.load({
       __pure: {
         SORT_KEYS, DEFAULT_SORT_KEY, normalizeSortKey, usageTotal, compareTicketUsage, sortTicketRows,
         uiState, csvState, trendBars, roleLadder, roleLadderClass, visibleTickets, statusKind, kpiFacts,
+        workspaceDim, workspaceCell,
         ROLE_ORDER, TREND_WINDOW, DICT_ZH, DICT_EN,
       },
     }

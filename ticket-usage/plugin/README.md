@@ -9,11 +9,20 @@
 - **单列不摊派**：调度员根会话、读书/实验/聊天/IM 会话同时服务多个工单或不属于任何工单，单独列出。
 - **读取失败显示「—」**，不渲染成 0。
 
+## 多工作区聚合（WI-2026-0101）
+
+- **工作区清单来源（AC5）**：与工单看板 `/board-all` 同源——机会式读宿主根作用域的 `workspaceRegistry` 服务（DSH v3：`list()` + `environments.mainDirectory(defaultEnvironmentId)`，legacy `path/directory/cwd` 字段兜底，按 path 去重）。插件不 import autowonder-bundle 内部模块，对齐方式 = 同一注册表服务 + 同一解析式样（`lib/workspaces.js resolveWorkspaceList`）。
+- **降级契约（AC2）**：注册表缺席 / 为空 / 抛异常 / 条目全无可用 path 时，退回单工作区 fallback（`workspacePath`，缺省 cwd）——0101 之前的单区行为；绝不因注册表不可用静默清零用量。
+- **聚合语义（AC1）**：逐工作区独立 `foldAll` + `attribute`，按「工作区实例」扁平合并——每条工单带 `workspace`（展示标题）与 `workspacePath`；跨工作区同票号（如两区各有 `WI-2026-0001`）= 两条实例互不覆盖；棒次同样携带工作区维度；快照附 `workspaces[]` 逐区摘要，全量 `summary`/`days` 求和合并。
+- **缓存**：fold-cache 键按工作区 slug 加前缀（`lib/workspaces.js namespacedCache`），跨区同名会话目录不串写；`cached` 口径仍为全部条目数。
+- **性能**：扫描成本随工作区数线性（每区一次会话目录扫描 + 一份 roster 读取）；沿用快照 `REFRESH_MS=60s` 机制（命中快照零扫描），`buildMs`/`scanned` 记录总耗时与解析量，`workspaces[].scanned` 记录逐区解析量。
+- **前端（AC3）**：多工作区时「工单明细」表出现「工作区」列、脚注显示工作区数；单工作区 UI 不变。`export.csv` 首列恒为 `workspace`（单工作区也在场）。
+
 ## 配置
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
-| `workspacePath` | 当前目录 | 工作区根目录，其下应有 `tickets/`；会话日志目录按该路径推导 |
+| `workspacePath` | 当前目录 | 单工作区 fallback（WI-2026-0101 起为降级语义）：仅当宿主 `workspaceRegistry` 缺席/为空/不可用时作为唯一工作区 |
 | `stateDir` | `~/.dsh/ticket-usage` | 折叠缓存（按日志 mtime 复用，未变化的日志不重新解析） |
 
 ## 使用
@@ -43,6 +52,6 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/ticket-usage/summary` | 完整快照；`?refresh=1` 强制重建 |
-| GET | `/ticket-usage/export.csv` | 工单级 CSV（防公式注入） |
+| GET | `/ticket-usage/export.csv` | 工单级 CSV（workspace 首列，防公式注入） |
 
 两个路由都要求 Host owner 会话。

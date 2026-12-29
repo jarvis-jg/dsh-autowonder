@@ -142,7 +142,7 @@ test('aggregateAll: 两工作区聚合——summary 求和、同票号跨区不�
     const w2 = out.workspaces.find((w) => w.path === ws2)
     assert.equal(w1.sessions, 2)
     assert.equal(w2.sessions, 2)
-    assert.equal(w1.ticketInputTokens, 120, 'ws-1 工单 in 100+40')
+    assert.equal(w1.ticketInputTokens, 140, 'ws-1 工单 in 100+40')
     assert.equal(w2.ticketInputTokens, 230, 'ws-2 工单 in 200+30')
     assert.ok(w1.sessionsDir && w1.ticketsDir, '逐区目录在场')
 
@@ -239,7 +239,7 @@ test('ticketsCsv: workspace 首列在场；行数=工单数+表头；防注入�
   }
   const csv = ticketsCsv(data)
   const lines = csv.split('\n')
-  assert.equal(lines.length, 4, '表头 + 3 行')
+  assert.equal(lines.length, 5, '表头 + 3 行（第三行 title 含内嵌换行，引号包裹内物理占 2 行）')
   const head = lines[0].split(',')
   assert.equal(head[0], 'workspace', 'workspace 是第一列（AC3）')
   assert.equal(head[1], 'ticket', 'ticket 第二列')
@@ -247,6 +247,7 @@ test('ticketsCsv: workspace 首列在场；行数=工单数+表头；防注入�
   // 每行首字段 = 工单实例的 workspace
   assert.equal(lines[1].split(',')[0], '主工作区')
   assert.equal(lines[2].split(',')[0], '第二区')
+  assert.ok(lines[3].startsWith('主工作区,WI-2026-0009,'), '第三行实例行起始字段正确')
   // 同票号两区各自成行，不合并不覆盖
   assert.ok(lines[1].includes('WI-2026-0001') && lines[2].includes('WI-2026-0001'))
   // 防公式注入：=开头 → 前缀撇号；含逗号/引号/换行 → 引号包裹并双写引号（现行 esc 语义）
