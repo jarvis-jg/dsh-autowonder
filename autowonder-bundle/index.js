@@ -395,7 +395,7 @@ ctx.tools.register(defineTool({
       close_notes: { type: 'object', description: '可选 { "D-1": "核销说明", ... }' },
       assumptions: { type: 'array', items: { type: 'string' }, description: '本棒替需求方做的假设（会同时登记为 A-n），如 ["byPath 为闭集"]' },
       next: { type: 'string', description: '给下一棒的说明：要读什么、注意什么、禁止什么（≤ 500 字）' },
-      autoAdvance: { type: 'boolean', description: '可选。verdict 为 DONE/PASS 且无阻塞编号时，原子地把工单切到下一棒（status/step/assignee），省掉一次 ticket_transition；有阻塞或 verdict 非 DONE/PASS 时不推进（返回 autoAdvance.reason）' },
+      autoAdvance: { type: 'boolean', description: '可选。verdict 为 DONE/PASS 且无阻塞编号时，原子地把工单切到下一棒（status/step/assignee），省掉一次 ticket_transition；有阻塞或 verdict 非 DONE/PASS 时不推进（返回 autoAdvance.reason）。序列守卫（WI-2026-0103）：solo/quickfix 序列止于 testing——QA 在 testing 核销后不自动推 releasing，返回 reason/hint 提示调度员显式 handoff 放行；含 reviewing 的序列不受影响' },
       ruleGaps: { type: 'array', items: { type: 'object', properties: { rule: { type: 'string', description: '缺的规范一句话' }, source: { type: 'string', description: '公约 | 技能 | CLAUDE.md' } }, required: ['rule'], additionalProperties: false }, description: '规范缺口：本棒 R/DEF 是哪条规范没覆盖导致的；登记后 close 时由调度员分流' },
     },
     output: { schema: HANDOFF_SCHEMA, render: (_a, v) => JSON_OUT(v) },
