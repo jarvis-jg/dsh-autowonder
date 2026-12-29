@@ -311,8 +311,12 @@ export function attribute(sessions, roster) {
   }
 }
 
+/** Slugify a workspace path the way DSH names its session directory (--<slug>--). */
+export function workspaceSlug(workspacePath) {
+  return workspacePath.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+}
+
 /** Encode a workspace path the way DSH names its session directory. */
 export function workspaceSessionDir(home, workspacePath) {
-  const slug = workspacePath.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '')
-  return join(home, '.dsh', 'sessions', `--${slug}--`)
+  return join(home, '.dsh', 'sessions', `--${workspaceSlug(workspacePath)}--`)
 }

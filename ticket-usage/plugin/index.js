@@ -1,7 +1,8 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
-import { readTicketRoster, foldAll, attribute, workspaceSessionDir } from './lib/fold.js'
+import { aggregateAll, resolveWorkspaceList } from './lib/workspaces.js'
+import { ticketsCsv } from './lib/csv.js'
 
 export const name = 'ticket-usage'
 export const inject = ['webServer']
@@ -26,8 +27,11 @@ export async function apply(ctx, config) {
     : join(home, '.dsh', 'ticket-usage')
   if (!existsSync(stateDir)) mkdirSync(stateDir, { recursive: true })
   const cacheFile = join(stateDir, 'fold-cache.json')
-  const ticketsDir = join(workspacePath, 'tickets')
-  const sessionsDir = workspaceSessionDir(home, workspacePath)
+
+  // WI-2026-0101 — 工作区清单与看板 /board-all 同源：机会式读宿主根作用域 workspaceRegistry
+  //（同 autowonder-bundle lib/routes.js listWorkspaces 的访问式样，不 import 其内部模块）；
+  // 注册表缺席/为空/异常 → 单工作区 fallback（config.workspacePath 或 cwd，AC2 兼容契约）。
+  const workspaces = resolveWorkspaceList(ctx?.get?.('workspaceRegistry'), workspacePath)
 
   /** sessionId -> { mtime, record } */
   const cache = new Map()
@@ -62,18 +66,19 @@ export async function apply(ctx, config) {
 
   async function rebuild(reason = 'manual') {
     const started = Date.now()
-    const roster = readTicketRoster(ticketsDir)
-    const { sessions, scanned } = foldAll({ sessionsDir, roster, cache })
-    const result = attribute(sessions, roster)
+    const result = aggregateAll({ home, workspaces, cache })
+    const first = result.workspaces[0]
     snapshot = {
       generatedAt: new Date().toISOString(),
       buildMs: Date.now() - started,
       reason,
-      scanned,
+      scanned: result.scanned,
       cached: cache.size,
+      // 兼容契约（WI-2026-0101）：单工作区语义字段保留——取注册表序第一区（fallback 即
+      // config.workspacePath），foot.source 与旧消费方不变；多区全景看 workspaces[]。
       workspacePath,
-      sessionsDir,
-      ticketsDir,
+      sessionsDir: first?.sessionsDir ?? null,
+      ticketsDir: first?.ticketsDir ?? null,
       ...result,
     }
     snapshotAt = Date.now()
@@ -126,27 +131,12 @@ export async function apply(ctx, config) {
             sendJson(res, 503, { error: lastError || 'usage snapshot unavailable' })
             return
           }
-          const esc = (v) => {
-            let s = String(v ?? '')
-            if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
-            return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-          }
-          const head = ['ticket', 'title', 'size', 'status', 'runs', 'input_tokens', 'output_tokens', 'calls', 'pm_in', 'dev_in', 'reviewer_in', 'qa_in', 'release_in', 'first', 'last']
-          const lines = [head.join(',')]
-          for (const t of data.tickets) {
-            const r = t.roles || {}
-            lines.push([
-              t.id, t.meta.title, t.meta.size, t.meta.status, t.runs.length,
-              t.inputTokens, t.outputTokens, t.calls,
-              r.pm?.inputTokens ?? 0, r.dev?.inputTokens ?? 0, r.reviewer?.inputTokens ?? 0, r.qa?.inputTokens ?? 0, r.release?.inputTokens ?? 0,
-              t.first ? new Date(t.first).toISOString() : '', t.last ? new Date(t.last).toISOString() : '',
-            ].map(esc).join(','))
-          }
+          const csv = ticketsCsv(data)
           res.statusCode = 200
           res.setHeader('content-type', 'text/csv; charset=utf-8')
           res.setHeader('content-disposition', 'attachment; filename="ticket-usage.csv"')
           res.setHeader('cache-control', 'no-store')
-          res.end(lines.join('\n'))
+          res.end(csv)
           return
         }
         sendJson(res, 404, { error: `Unknown ticket-usage route: ${req.method} ${subpath}` })
