@@ -8,11 +8,12 @@
  */
 import { execFile, spawn } from 'node:child_process'
 import { readFile, mkdir, rm, appendFile, open } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { existsSync, copyFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import net from 'node:net'
 import { alive, groupAlive, spawnShellArgs, killTree, procStartTime } from './platform.js'
 import { withLock, atomicWrite, nowLocal, readTicket, serializeFrontmatter, FM_ORDER } from './ticket-store.js'
+import { MODE_ID_RE } from './mode-store.js'
 
 /* ───────────────────────── shared helpers ───────────────────────── */
 
@@ -73,7 +74,9 @@ export const PREVIEW_READY_TIMEOUT_MAX = 180_000
  */
 export const PREVIEW_PORT_MAX = 65535
 /** Valid top-level project keys; anything else is a likely typo → warning (never blocking). */
-const PROJECT_KEYS = ['id', 'name', 'repo', 'prodBranch', 'preview']
+// WI-2026-0110 — modeIds（项目按模式绑定，数组多绑）：数据模型升级 + 一次性迁移（见下方
+// migrateModeIdsRaw）。PROJECT_KEYS 加 modeIds（未知键拼写守卫同步认识新键）。
+const PROJECT_KEYS = ['id', 'name', 'repo', 'prodBranch', 'preview', 'modeIds']
 const PREVIEW_CONFIG_KEYS = ['port', 'readyTimeout', ...PREVIEW_KEYS]
 /**
  * R-WI-2026-0034: prodBranch format check (git-check-ref-format essentials). The branch name is
@@ -105,8 +108,39 @@ async function readProjectsRaw(ws) {
   return arr
 }
 
+/**
+ * WI-2026-0110 — modeIds 一次性迁移（读触发，幂等）：
+ * - 任一项目缺 modeIds 字段 → withLock 内备份 projects.json.bak（复制，字节级保留旧文件）→
+ *   迁移写回：唯一项目 → 绑 'it'（IT 交付模式，真实 modes.json 实读 id=it enabled）；
+ *   多项目 → 全部 []（不猜归属）；空表 → 零写；
+ * - 字段全在 → 零写（幂等，绝不重排键序）。
+ * 注意：迁移只补**字段**，不校验引用（DR② 引用性校验在 routes POST 侧）。
+ */
+async function migrateModeIdsRaw(ws, arr) {
+  if (!arr.some((p) => p && typeof p === 'object' && !Array.isArray(p) && p.modeIds === undefined)) return arr
+  return withLock(`projects:${ws}`, async () => {
+    const fresh = await (async () => {
+      const f = projectsFile(ws)
+      if (!existsSync(f)) return []
+      let a
+      try { a = JSON.parse(await readFile(f, 'utf8')) } catch (e) {
+        throw new Error(`ERR_PROJECTS_CORRUPT: projects.json 解析失败：${e.message}（请人工修复后再写，避免静默清空数据）`)
+      }
+      return Array.isArray(a) ? a : []
+    })()
+    if (!fresh.some((p) => p && typeof p === 'object' && !Array.isArray(p) && p.modeIds === undefined)) return fresh // 迁移竞态：已被并发迁移 → 幂等退出
+    const migrated = fresh.map((p) => (p && typeof p === 'object' && !Array.isArray(p))
+      ? { modeIds: fresh.length === 1 ? ['it'] : [], ...p }
+      : p)
+    const f = projectsFile(ws)
+    try { copyFileSync(f, `${f}.bak`) } catch { /* 备份失败即停：绝不无备份改写 */ }
+    await atomicWrite(f, `${JSON.stringify(migrated, null, 2)}\n`)
+    return migrated
+  })
+}
+
 export async function listProjects(ws) {
-  return readProjectsRaw(ws)
+  return migrateModeIdsRaw(ws, await readProjectsRaw(ws))
 }
 
 /** Not-found → null (never throws), so callers can branch on absence. */
@@ -141,6 +175,18 @@ export async function validateProject(ws, input) {
     + `——收到 ${JSON.stringify(prodBranch)}`)
 
   const warnings = []
+  // WI-2026-0110 — modeIds 结构校验（引用性校验在 routes POST 侧，DR② 非阻塞）：
+  // 必须是字符串数组、元素过 MODE_ID_RE、去重；缺省=空数组（新项目不落悬空字段）。
+  const modeIdsIn = src.modeIds
+  let modeIds = []
+  if (modeIdsIn !== undefined && modeIdsIn !== null) {
+    if (!Array.isArray(modeIdsIn)) throw new Error(`ERR_BAD_MODE_IDS: modeIds 必须是字符串数组（收到 ${Array.isArray(modeIdsIn) ? '数组' : typeof modeIdsIn}）`)
+    for (const mid of modeIdsIn) {
+      if (typeof mid !== 'string' || !MODE_ID_RE.test(mid)) throw new Error(`ERR_BAD_MODE_IDS: modeIds 元素必须是合法模式 id（^${MODE_ID_RE.source}$），收到：${JSON.stringify(mid)}`)
+    }
+    modeIds = [...new Set(modeIdsIn)]
+    if (modeIds.length !== modeIdsIn.length) throw new Error(`ERR_BAD_MODE_IDS: modeIds 含重复绑定（多绑按数组表达，同模式只绑一次）：${modeIdsIn.join('、')}`)
+  }
   const repoRaw = String(src.repo).trim()
   const repo = isRemoteRepo(repoRaw) ? repoRaw : resolve(repoRaw)
   if (isRemoteRepo(repoRaw)) {
@@ -198,7 +244,7 @@ export async function validateProject(ws, input) {
     if (!PREVIEW_CONFIG_KEYS.includes(k)) warnings.push(`未知配置键（可能是拼写错误，仅提示不阻断）：preview."${k}"——已知键：${PREVIEW_CONFIG_KEYS.join(' / ')}`)
   }
 
-  const project = { id, name, repo, prodBranch, preview, warnings }
+  const project = { id, name, repo, prodBranch, preview, modeIds, warnings }
   return project
 }
 

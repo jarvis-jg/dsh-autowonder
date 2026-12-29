@@ -66,7 +66,7 @@ test('patch declares exactly the five D1 rows in order, all default-on (no disab
 
 test('every row name resolves through package.json exports to an existing entry file', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '3.17.0', '新功能按 minor 升级（WI-2026-0106 测试基建：Playwright 引入 devDependencies + e2e/ 看板六页签浏览器冒烟（自起 harness→真 client.js+真 React 渲染→逐页签断言→截图→finally 清理）+ npm run e2e 单命令；测试基建不进运行时；上一锚 3.16.1 = 0104 配置页同源源稳定化（patch）；再上一锚 3.16.0 = 0103 autoAdvance 序列守卫）')
+  assert.equal(pkg.version, '3.18.0', '新功能按 minor 升级（WI-2026-0110 行为语义变化：项目按模式绑定 modeIds 数据模型升级+一次性迁移、工单配置收敛全局单源 .data/config.json+旧 per-工作区文件迁移备份、defaultWorkspace 默认锚点可解析优先否则首条、配置页项目面板按模式分组/保存目标显示；上一锚 3.17.0 = 0106 E2E 测试基建（minor）；再上 3.16.1 = 0104（patch））')
   for (const [, name] of PATCH_ROWS.slice(1)) {
     const sub = '.' + name.slice('@local/dsh-autowonder'.length) // './projects'
     const entry = pkg.exports[sub]

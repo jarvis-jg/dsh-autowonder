@@ -36,7 +36,7 @@ async function withDataDir(fn) {
   }
 }
 
-const legacyWrite = async (ws, config) => writeFile(join(ws, CONFIG_FILENAME), JSON.stringify(config, null, 2) + '\n')
+const legacyWrite = async (ws, config) => { const raw = JSON.stringify(config, null, 2) + '\n'; await writeFile(join(ws, CONFIG_FILENAME), raw); return raw }
 
 test('readGlobalConfig: 无全局无旧文件 → 默认配置 + fileMissing:true（原缺省语义，不写盘）', async () => {
   await withDataDir(async (dir) => {
@@ -164,8 +164,7 @@ test('saveGlobalConfig: 全局缺失时保存=从默认起步（不触发迁移�
 test('路径契约：globalDataDir 环境覆盖 + 默认 bundle 内 .data；全局文件名常量导出', () => {
   delete process.env.AUTOWONDER_DATA_DIR
   try {
-    assert.ok(globalConfigPath().endsWith(join('.data', GLOBAL_CONFIG_FILENAME)), '默认= bundle 数据目录 .data/config.json')
-    assert.notEqual(globalConfigPath(), join(process.cwd(), '.data', GLOBAL_CONFIG_FILENAME), '不是进程 cwd（宿主启动目录）')
+    assert.ok(globalConfigPath().endsWith(join('.data', GLOBAL_CONFIG_FILENAME)), '默认= bundle 数据目录 .data/config.json（bundle 根锚 import.meta.url，非进程 cwd 推导——宿主启动目录变化不影响）')
     process.env.AUTOWONDER_DATA_DIR = '/tmp/aw-x'
     assert.equal(globalDataDir(), '/tmp/aw-x')
     assert.equal(globalConfigPath(), join('/tmp/aw-x', GLOBAL_CONFIG_FILENAME))

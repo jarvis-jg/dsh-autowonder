@@ -23,7 +23,7 @@ import { handle } from '../lib/routes.js'
 const mkWs = () => mkdtemp(join(tmpdir(), 'aw-modebind-'))
 const PROJECTS_FILE = 'projects.json'
 
-const baseProject = { id: 'autowonder', name: 'AutoWonder 平台', repo: '/tmp/aw-modebind-repo', prodBranch: 'main',
+const baseProject = { id: 'autowonder', name: 'AutoWonder 平台', repo: 'https://example.com/aw/modebind-fixture.git', prodBranch: 'main',
   preview: { port: 0, install: '', build: '', test: '', start: '', health: '' } }
 
 /* ── 一次性迁移（读触发）── */
@@ -110,6 +110,7 @@ test('saveProject: modeIds 往返保留（编辑不丢绑定）', async () => {
 const MODES = [{ id: 'it', name: 'IT 交付模式', enabled: true }, { id: 'clinic-mode', name: '口腔科模式', enabled: false }]
 
 const mkHandleDeps = (ws) => ({
+  resolveWorkspace: (x) => x,
   listProjects: (w) => listProjects(w),
   saveProject: (w, p) => saveProject(w, p),
   loadModes: async () => MODES,

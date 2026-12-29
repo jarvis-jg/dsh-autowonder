@@ -98,11 +98,15 @@ const which = (path, dirs) => (path === dirs.dsh ? 'dsh' : path === dirs.kq ? 'k
 
 async function runOrder(name, order, dirs, browser) {
   STEP(`===== 顺序 ${name}: ${order.join(' → ')} =====`)
+  // WI-2026-0110 fix 起：/config 为全局单源（读触发迁移）——probe 必须锚 tmp 数据目录，
+  // 绝不让仿真宿主把迁移写进真实 bundle .data（只读镜像纪律）。
+  const prevDataDir = process.env.AUTOWONDER_DATA_DIR
+  process.env.AUTOWONDER_DATA_DIR = join(dirs.dsh, '.aw-probe-data')
   const harness = await startHarness({ workspace: dirs.dsh, registry: mkRegistry(dirs, order) })
   const out = { order, groupsOrder: null, groups0: null, defaultWorkspace: null, defaultWsWhich: null, projectsCount: null, projectIds: [], panelCards: null, panelWorkspaceLabel: null, screenshot: null }
   try {
-    // ② defaultWorkspace() 解析（真 defaultDeps 直调——pre-fix 为同步首条语义）
-    const dw = harness.deps.defaultWorkspace()
+    // ② defaultWorkspace() 解析（真 defaultDeps 直调；0110 起 async 契约——await 兼容同步/异步值）
+    const dw = await harness.deps.defaultWorkspace()
     out.defaultWorkspace = typeof dw === 'string' ? dw : String(dw)
     out.defaultWsWhich = which(out.defaultWorkspace, dirs)
 
@@ -146,6 +150,8 @@ async function runOrder(name, order, dirs, browser) {
     STEP(`①groups=${out.groupsOrder.join(',')} groups0=${out.groups0} ②default=${out.defaultWsWhich} ③projects=${out.projectsCount}(${out.projectIds.join(',') || '∅'}) ④panelCards=${out.panelCards} wsLabel=${out.panelWorkspaceLabel}`)
   } finally {
     await harness.close()
+    if (prevDataDir === undefined) delete process.env.AUTOWONDER_DATA_DIR
+    else process.env.AUTOWONDER_DATA_DIR = prevDataDir
   }
   return out
 }
