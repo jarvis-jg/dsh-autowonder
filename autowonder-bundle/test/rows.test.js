@@ -66,7 +66,7 @@ test('patch declares exactly the five D1 rows in order, all default-on (no disab
 
 test('every row name resolves through package.json exports to an existing entry file', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '3.18.0', '新功能按 minor 升级（WI-2026-0110 行为语义变化：项目按模式绑定 modeIds 数据模型升级+一次性迁移、工单配置收敛全局单源 .data/config.json+旧 per-工作区文件迁移备份、defaultWorkspace 默认锚点可解析优先否则首条、配置页项目面板按模式分组/保存目标显示；上一锚 3.17.0 = 0106 E2E 测试基建（minor）；再上 3.16.1 = 0104（patch））')
+  assert.equal(pkg.version, '3.18.1', '版本锚点（WI-2026-0109 patch：测试基建——classify 规则表单一数据源 CLASSIFY_RULES/CLASSIFY_FALLBACK 导出（携带触发样例）+ 契约渲染 docs/classify-contract.md（npm run classify:contract）与测试 fixture 同源 + 同步机检（突变：改表不同步必红）+ 0091 R-1 裸 locator 契约样例声明；分流行为零变化，不进运行时；rebase onto 8c987e5 后版本重定 3.17.1→3.18.1（main 已占 3.18.0）；上一锚 3.18.0 = 0110 多工作区数据错位修复（minor）；再上 3.17.0 = 0106 Playwright E2E 测试基建（minor））')
   for (const [, name] of PATCH_ROWS.slice(1)) {
     const sub = '.' + name.slice('@local/dsh-autowonder'.length) // './projects'
     const entry = pkg.exports[sub]
