@@ -317,42 +317,81 @@ export async function apply(ctx, config) {
   await ensureSeeded(dataDir, defaultsDir)
   await syncAll()
 
-  /**
-   * 重启/热重载恢复扫描（AC4/DR-2/DR-5）：ctx.get('workspaceRegistry') 枚举工作区
-   * （v3 mainDirectory 读法照抄 autowonder routes.js listWorkspaces 先例）+ cwd 兜底，
-   * 逐工作区宽松读 modes.json（损坏 → 跳过，绝不写回）→ 过滤 builtin → 重算注册。
-   * 事件是 best-effort：装载/热重载窗口内丢失的事件由本扫描兜底，事件只管及时性。
+  /* ───────────── WI-2026-0108 — 恢复扫描晚就绪有限重试（AC-1/AC-2） ─────────────
+   *
+   * 根因（实证）：0.4.0-rc.2 workspaceRegistry 实体缓存在其 [Service.init] 异步填充
+   * （dsh-workspace src/index.ts：init L409-439，L437 rebuildEntities 才落缓存；init 前
+   * list() 经 requireState 抛 'workspace registry is not started yet'，L1446-1448）。
+   * 本插件 apply 与其并发启动：单次扫描时 list() 抛错被裸 catch 吞掉（sawRegistry 已置
+   * true，连 DR-2 warn 都不发）→ cwd 兜底（宿主进程目录无 modes.json）→ 零模式 → 两
+   * 模式预设静默丢失。官方等待机制比对：loader `await:true` 拦截会推迟整个 apply（12
+   * 数字人预设与 web 路由全部延后）且覆盖不了 list() 恒空的登记册态；就绪事件无公开
+   * API——故按票面约束择「有限次退避重试」：仅包恢复扫描，不动主装载时序。
+   *
+   * 语义：每轮 = 枚举（registry 目录 + cwd 兜底，行为不回退）→ 宽松读 modes.json →
+   * 既有过滤（builtin/停用/调度员缺失）→ 重算注册。登记册 ready 即终局（不再重试，
+   * 即使零模式——此刻扫描结果即最终真值）；missing/empty/error 有限重试，扫完即停；
+   * 超限发 AC-2 显式 warn（含枚举到的目录清单），不再静默。单发 setTimeout + unref：
+   * 有限次数与上限时长，无常驻定时器，卸载/退出即止。事件桥（MODE_CHANGED）行为不变。
    */
-  function listWorkspaceDirs() {
-    const dirs = []
-    let sawRegistry = false
+  const MODE_SCAN_RETRY_DEFAULTS = Object.freeze({
+    maxAttempts: 6, // 总扫描轮数 = 首轮 + 5 重试
+    delaysMs: Object.freeze([200, 400, 800, 1600, 3200]), // 轮间退避，累计等待 ≤ 6.2s
+    deadlineMs: 8000, // 上限时长硬顶
+  })
+
+  /** 归一化重试参数（config.modeScan 可覆盖，测试传微小值；带安全钳位防配置失控）。 */
+  function modeScanRetry(input) {
+    const d = MODE_SCAN_RETRY_DEFAULTS
+    const clamp = (v, lo, hi) => (Number.isFinite(v) && v >= lo ? Math.min(v, hi) : undefined)
+    const maxAttempts = clamp(Number(input?.maxAttempts), 1, 20) ?? d.maxAttempts
+    const delaysMs = Array.isArray(input?.delaysMs) && input.delaysMs.length > 0 && input.delaysMs.every((n) => Number.isFinite(n) && n >= 0)
+      ? input.delaysMs.slice(0, 32).map((n) => clamp(n, 0, 5000))
+      : [...d.delaysMs]
+    const deadlineMs = clamp(Number(input?.deadlineMs), 0, 30000) ?? d.deadlineMs
+    return { maxAttempts, delaysMs, deadlineMs }
+  }
+
+  /**
+   * 读一次登记册：'ready'=list() 给出非空工作区表；'empty'=表为空（0.4.0-rc.2 下同样
+   * 可能是 init 未完成的面相，AC-1「先空后有」）；'missing'=服务未挂；'error'=list()
+   * 抛（init 未完成的实证路径）。任何路径都不抛——判定交给状态，兜底交给 cwd（DR-2）。
+   */
+  function readWorkspaceRegistryOnce() {
     try {
       const reg = ctx.get('workspaceRegistry')
-      if (reg && typeof reg.list === 'function') {
-        sawRegistry = true
-        const list = reg.list() || []
-        for (const w of list) {
-          const envId = w?.defaultEnvironmentId
-          const main = envId ? reg?.environments?.mainDirectory?.(envId) : undefined
-          if (typeof main === 'string' && main) dirs.push(main)
-          for (const legacy of [w?.path, w?.directory, w?.cwd]) {
-            if (typeof legacy === 'string' && legacy) dirs.push(legacy)
-          }
+      if (!reg || typeof reg.list !== 'function') return { state: 'missing', dirs: [] }
+      const list = reg.list() || []
+      const dirs = []
+      for (const w of list) {
+        const envId = w?.defaultEnvironmentId
+        const main = envId ? reg?.environments?.mainDirectory?.(envId) : undefined
+        if (typeof main === 'string' && main) dirs.push(main)
+        for (const legacy of [w?.path, w?.directory, w?.cwd]) {
+          if (typeof legacy === 'string' && legacy) dirs.push(legacy)
         }
       }
-    } catch { /* registry 不可得 → cwd 兜底（DR-2） */ }
+      return { state: list.length ? 'ready' : 'empty', dirs }
+    } catch {
+      return { state: 'error', dirs: [] }
+    }
+  }
+
+  /** 每轮枚举目录：registry 目录 + workingDirectory cwd 兜底（DR-2，行为不回退）+ 终极 process.cwd()。 */
+  function enumerateWorkspaceDirs(registryDirs) {
+    const dirs = registryDirs.filter((d) => typeof d === 'string' && d)
     try {
       const wd = ctx.get('workingDirectory')
       const cwd = wd ? (wd.cwd ?? (typeof wd.current === 'function' ? wd.current() : undefined)) : undefined
       if (typeof cwd === 'string' && cwd) dirs.push(cwd)
     } catch { /* ignore */ }
-    if (!sawRegistry) warn('workspaceRegistry 不可得，模式预设恢复扫描退化为 cwd 兜底（DR-2）')
     if (!dirs.length) dirs.push(process.cwd())
     return [...new Set(dirs)]
   }
 
-  async function syncModePresetsAll() {
-    for (const dir of listWorkspaceDirs()) {
+  /** 单轮注册：逐目录宽松读 modes.json（损坏 → 跳过，绝不写回）→ 过滤 builtin → 重算。 */
+  async function syncModePresetsAll(dirs) {
+    for (const dir of dirs) {
       const modes = await readModesLoose(dir)
       for (const mode of modes) {
         if (isBuiltinMode(mode)) continue
@@ -365,8 +404,57 @@ export async function apply(ctx, config) {
     }
   }
 
-  // 恢复扫描入 serialize 队列：与既有 profile 操作/后续事件 handler 串行，不抢写 registrations
-  await serialize(() => syncModePresetsAll())
+  /**
+   * 重启/热重载恢复扫描（AC4/DR-2/DR-5 + 0108 AC-1/AC-2）：ctx.get('workspaceRegistry')
+   * 枚举工作区（v3 mainDirectory 读法照抄 autowonder routes.js listWorkspaces 先例）+
+   * cwd 兜底，晚就绪有限重试见上方 WI-2026-0108 段注释。
+   */
+  const retry = modeScanRetry(config?.modeScan)
+  let scanTimer = null
+  const scanStartedAt = Date.now()
+
+  /**
+   * 单轮扫描：返回 true=终局（ready / 超限 / 已卸载），false=需再试。轮内全程在调用方
+   * serialize 任务里执行，与既有 profile 操作/后续事件 handler 串行，不抢写 registrations。
+   */
+  async function recoveryScanRound(attempt) {
+    if (disposed) return true
+    const { state, dirs: registryDirs } = readWorkspaceRegistryOnce()
+    const dirs = enumerateWorkspaceDirs(registryDirs)
+    await syncModePresetsAll(dirs)
+    if (state === 'ready') return true // 登记册就绪：本轮即最终真值，扫完即停
+    if (attempt >= retry.maxAttempts || Date.now() - scanStartedAt >= retry.deadlineMs) {
+      warn(`模式预设恢复扫描：等待工作区登记册就绪超限（已扫 ${attempt}/${retry.maxAttempts} 次、耗时 ${Date.now() - scanStartedAt}ms，登记册状态：${state}），本次按 cwd 兜底收尾不再重试；已枚举目录：[${dirs.join(' , ')}]`)
+      return true
+    }
+    return false
+  }
+
+  /** 派下一轮：单发定时器 + unref（不保活事件循环，卸载/退出即止，禁止常驻）。 */
+  function scheduleRecoveryScanRound(attempt) {
+    const delay = retry.delaysMs[Math.min(attempt - 1, retry.delaysMs.length - 1)]
+    scanTimer = setTimeout(() => {
+      scanTimer = null
+      if (disposed) return
+      serialize(async () => {
+        if (await recoveryScanRound(attempt + 1)) return
+        scheduleRecoveryScanRound(attempt + 1)
+      }).catch(() => {})
+    }, delay)
+    scanTimer.unref?.()
+  }
+
+  // 首轮入 serialize 队列等待落定（登记册 ready 时行为与 0053 完全一致）；未就绪转后台有限重试
+  await serialize(async () => {
+    if (await recoveryScanRound(1)) return
+    scheduleRecoveryScanRound(1)
+  })
+  ctx.effect(() => () => {
+    if (scanTimer) {
+      clearTimeout(scanTimer)
+      scanTimer = null
+    }
+  }, 'digital-humans: mode scan retry timer')
 
   /**
    * 桥事件（autowonder 落盘成功后 emit）：created/updated 带 mode 快照、deleted 带 id。

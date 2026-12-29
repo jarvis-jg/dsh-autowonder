@@ -411,7 +411,7 @@ test('重启恢复扑空显式化（0108 AC-2）：登记册始终不可得/始�
     // 子场景一：list 始终抛（init 永不完成）→ 超限 warn；cwd 兜底仍完成 nurse 注册
     const brokenReg = { list() { throw new Error('workspace registry is not started yet') } }
     const b1 = await boot({
-      getOverrides: { workspaceRegistry: brokenReg, workingDirectory: ws },
+      getOverrides: { workspaceRegistry: brokenReg, workingDirectory: { cwd: ws } },
       modeScan: { maxAttempts: 3, delaysMs: [5, 5], deadlineMs: 200 },
       extraProfiles: [AW_DISPATCHER],
     })
@@ -420,7 +420,7 @@ test('重启恢复扑空显式化（0108 AC-2）：登记册始终不可得/始�
     // 子场景二：list 始终返回 []（始终为空）→ 同样显式 warn 不静默
     const emptyReg = { list() { return [] } }
     const b2 = await boot({
-      getOverrides: { workspaceRegistry: emptyReg, workingDirectory: ws },
+      getOverrides: { workspaceRegistry: emptyReg, workingDirectory: { cwd: ws } },
       modeScan: { maxAttempts: 3, delaysMs: [5, 5], deadlineMs: 200 },
       extraProfiles: [AW_DISPATCHER],
     })
