@@ -53,13 +53,14 @@ async function snapshot(ws, dir = ws, out = {}) {
 const HEADER = (repo) => `squad=solo size=S repo=${repo}`
 
 test('0120-① 体检分级：重复/死链/过期/健康 各命中且口径正确', async () => {
+  const ws0 = await tmpWs() // 0002 的 repo= 指向一个真实存在的目录（用 ws0 自身，零额外残留）
   const ws = await writeIndex(await tmpWs(), [
     ['WI-2099-0001', '票一', HEADER('/nope/repo-gone'), [ // repo 失效 → stale header-repo（块级，不连坐条目）
       '- **K-1 （dev）进程纪律**：pgrep 用括号技巧，引用 WI-2099-0999 的结论\n  <!-- tags: dev -->',
       '- **K-1 （dev）编号撞车**：同票第二条 K-1（同票同编号多次折入）\n  <!-- tags: dev -->',
       '- **P-1 独有健康条目**：没有任何病灶\n  <!-- tags: -->',
     ]],
-    ['WI-2099-0002', '票二', HEADER(join(tmpdir(), 'aw-health-repo-exists')), [
+    ['WI-2099-0002', '票二', HEADER(ws0), [
       '- **K-2 （qa）进程纪律**：同题跨票（相似标题重复折入）\n  <!-- tags: qa -->',
       '- **P-2 过期路径**：详见 tickets/WI-2099-0001/evidence/gone.md\n  <!-- tags: -->',
     ]],
@@ -67,12 +68,11 @@ test('0120-① 体检分级：重复/死链/过期/健康 各命中且口径正�
       '- **K-3 源票不在**：索引块源票目录已删\n  <!-- tags: -->',
     ]],
   ], ['WI-2099-0001', 'WI-2099-0002'])
-  await mkdir(join(tmpdir(), 'aw-health-repo-exists'), { recursive: true }).catch(() => {})
   try {
     const r = await lessonsHealth(ws)
     assert.equal(r.totalTickets, 3)
     assert.equal(r.totalItems, 6)
-    assert.deepEqual(r.counts, { duplicate: 2, deadLink: 2, stale: 2, healthy: 1 })
+    assert.deepEqual(r.counts, { duplicate: 2, deadLink: 2, stale: 3, healthy: 1 })
     // 重复：1 跨票同题（normalizedTitle 去（role）标记）+ 1 同票同编号
     const cross = r.duplicates.find((d) => d.normalizedTitle === '进程纪律')
     assert.deepEqual(cross.froms.sort(), ['WI-2099-0001', 'WI-2099-0002'])
@@ -87,14 +87,15 @@ test('0120-① 体检分级：重复/死链/过期/健康 各命中且口径正�
     assert.equal(deadBody.item, 'K-1')
     const deadSrc = r.deadLinks.find((d) => d.ref === 'WI-2099-0003' && d.where === 'header')
     assert.ok(deadSrc, '源票消失记为 header 死链')
-    // 过期：头部 repo= 失效（块级）+ 工作区可核验相对路径失效
+    // 过期：头部 repo= 失效（0001/0003 两块，块级不连坐条目）+ 工作区可核验相对路径失效（0002）
     assert.ok(r.stale.some((s) => s.where === 'header-repo' && s.from === 'WI-2099-0001'))
+    assert.ok(r.stale.some((s) => s.where === 'header-repo' && s.from === 'WI-2099-0003'))
     const stalePath = r.stale.find((s) => s.where === 'body-path' && s.path === 'tickets/WI-2099-0001/evidence/gone.md')
     assert.equal(stalePath.from, 'WI-2099-0002')
     // 健康：totalItems 6 − 病灶条目 5（0001 K-1×2、0002 K-2、0002 P-2、0003 K-3 源票死链连坐）= 1
     // ——源票消失连坐整块条目，只有 0001 P-1 全净。
     assert.equal(r.healthy, 1)
-  } finally { await rm(ws, { recursive: true, force: true }) }
+  } finally { await rm(ws, { recursive: true, force: true }); await rm(ws0, { recursive: true, force: true }) }
 })
 
 test('0120-① 体检严格只读：全树快照字节级不变、不新建任何文件', async () => {
@@ -220,10 +221,11 @@ test('0120-② recordAdoption：首写带头部与块；同票重折字节级幂
 test('0120-② indexLessons 接线：收口折入带 adopted 标记 → 台账落行；无标记不建台账；重折幂等', async () => {
   const ws = await mkdtemp(join(tmpdir(), 'aw-adoption-wire-'))
   await mkdir(join(ws, 'squads'), { recursive: true })
+  await mkdir(join(ws, 'repo'), { recursive: true })
   await writeFile(join(ws, 'squads', 'quickfix.yaml'), 'steps:\n  - implement\nroles:\n  - dev\n  - qa\n  - release\n')
   try {
     const squads = await loadSquads(join(ws, 'squads'))
-    const r = await initTicket(ws, squads, { id: 'WI-2099-0001', title: 't', squad: 'quickfix', repo: '/nope/demo', body: 'b' })
+    const r = await initTicket(ws, squads, { id: 'WI-2099-0001', title: 't', squad: 'quickfix', repo: join(ws, 'repo'), body: 'b' })
     await writeFile(join(r.dir, 'evidence', 'lessons.md'), [
       '# L',
       '- **K-1 采纳自 hints**：先写失败测试',
@@ -241,7 +243,7 @@ test('0120-② indexLessons 接线：收口折入带 adopted 标记 → 台账�
     assert.equal(await readFile(ledger, 'utf8'), t1, '重折字节级幂等')
     assert.equal(b.adopted, 1)
     // 无标记票：不建台账（最小接线）
-    const r2 = await initTicket(ws, squads, { id: 'WI-2099-0002', title: 't2', squad: 'quickfix', repo: '/nope/demo', body: 'b' })
+    const r2 = await initTicket(ws, squads, { id: 'WI-2099-0002', title: 't2', squad: 'quickfix', repo: join(ws, 'repo'), body: 'b' })
     await writeFile(join(r2.dir, 'evidence', 'lessons.md'), '# L\n- **K-1 无采纳**：普通\n')
     const c = await indexLessons(ws, 'WI-2099-0002')
     assert.equal(c.adopted, 0)
@@ -252,10 +254,11 @@ test('0120-② indexLessons 接线：收口折入带 adopted 标记 → 台账�
 test('0120-② 契约防炸：adopted 写在 bullet 同行内不影响折叠与台账（必须独立属性行）', async () => {
   const ws = await mkdtemp(join(tmpdir(), 'aw-adoption-inline-'))
   await mkdir(join(ws, 'squads'), { recursive: true })
+  await mkdir(join(ws, 'repo'), { recursive: true })
   await writeFile(join(ws, 'squads', 'quickfix.yaml'), 'steps:\n  - implement\nroles:\n  - dev\n  - qa\n  - release\n')
   try {
     const squads = await loadSquads(join(ws, 'squads'))
-    const r = await initTicket(ws, squads, { id: 'WI-2099-0001', title: 't', squad: 'quickfix', repo: '/nope/demo', body: 'b' })
+    const r = await initTicket(ws, squads, { id: 'WI-2099-0001', title: 't', squad: 'quickfix', repo: join(ws, 'repo'), body: 'b' })
     await writeFile(join(r.dir, 'evidence', 'lessons.md'), '# L\n- **K-1 行内标记**：正文 <!-- adopted: K-3@WI-2026-0003 -->\n')
     const a = await indexLessons(ws, 'WI-2099-0001')
     assert.equal(a.indexed, 1, '行内标记不破坏 extractLessons 折叠')

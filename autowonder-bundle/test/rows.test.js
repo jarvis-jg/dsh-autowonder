@@ -66,7 +66,7 @@ test('patch declares exactly the five D1 rows in order, all default-on (no disab
 
 test('every row name resolves through package.json exports to an existing entry file', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '3.19.0', '版本锚点（WI-2026-0112 minor：A-n 定稿门禁——ticket_transition 的 planning→implementing（design+plan→implement）在有未决假设（open A-n）时拒绝（ERR_ASSUMPTIONS_OPEN，hint 列编号+看板「接受/推翻」闭环指引），迁移成功输出 assumptionsConfirmed 条数标记（accepted 数）；handoff autoAdvance 从 design+plan 推 implement 同拦（独立写盘路径不拦即绕过）；solo/dev-review/quickfix 与 decision/nurse-mgmt 序列零影响；上一锚 3.18.1 = 0109 classify 规则表单一数据源（patch，rebase 后由 3.17.1 重定）；再上 3.18.0 = 0110 多工作区数据错位修复（minor）；再上 3.17.0 = 0106 Playwright E2E 测试基建（minor））')
+  assert.equal(pkg.version, '3.20.0', '版本锚点（WI-2026-0120 minor：lessons 健康体检+采纳台账（优化方向表 #1）——新工具 ticket_lessons_health 只读扫 _lessons/index.md 出分级报告（重复：跨票同题/同票同编号多次折入；死链：引用不存在票号含索引块源票消失整块连坐；过期：header repo= 失效〔块级不连坐〕与工作区内可核验路径失效，/tmp 与外来相对路径不核）+ 采纳台账最小闭环（ticket_init lessonHints 注入→收口 lessons.md 条目下 <!-- adopted: K-n@WI-x --> 独立属性行→折入时 recordAdoption 自动落 tickets/_lessons/adoption.md，同票重折幂等、内容未变不写盘、行内写法不计〔防炸契约〕）；体检零写回有全树快照测试；需宿主重启。上一锚 3.19.0 = 0112 A-n 定稿门禁（minor）；再上 3.18.1 = 0109 classify 规则表单一数据源（patch，rebase 后由 3.17.1 重定）；再上 3.18.0 = 0110 多工作区数据错位修复（minor）；再上 3.17.0 = 0106 Playwright E2E 测试基建（minor））')
   for (const [, name] of PATCH_ROWS.slice(1)) {
     const sub = '.' + name.slice('@local/dsh-autowonder'.length) // './projects'
     const entry = pkg.exports[sub]

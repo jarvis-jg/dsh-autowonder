@@ -65,3 +65,9 @@ AW_E2E_MUTATE=1 npm run e2e   # 故意改坏一个断言锚点 → e2e 必须红
 
 - `npm test`（node --test 全量）**不含**任何 e2e 用例；`npm run e2e` 不改动单测行为。
 - e2e 不接 ticket_verify 自动门禁（TICKET 不做清单；QA 棒手工跑，视两票效果再评估自动化）。
+
+## lessons 健康体检 + 采纳台账（WI-2026-0120）
+
+- 工具 `ticket_lessons_health`：只读扫 `tickets/_lessons/index.md` 出分级报告（重复/死链/过期/健康）+ 采纳台账统计面；零写回，文件读 ≤3。用法：传工作区绝对路径，或调度员在工单收口/定期巡检时调用。
+- 采纳台账：`ticket_init` 返回 `lessonHints`（注入）→ 任务包注明 → 收口 `lessons.md` 对应条目下写 `<!-- adopted: K-3@WI-2026-0003 -->` 属性行 → 折入时自动落 `tickets/_lessons/adoption.md`（幂等）。
+- 完整口径（判据/连坐规则/契约/防炸）见 [docs/lessons-health.md](docs/lessons-health.md)。需宿主重启加载（3.20.0）。

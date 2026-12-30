@@ -951,7 +951,13 @@ export async function indexLessons(ws, id) {
       return `- **${it.id} ${it.title}**：${it.body}\n` + tagsAttrLine(tags)
     }), '', end, ''].join('\n')
   await atomicWrite(file, stripped.replace(/\s+$/, '') + '\n\n' + block)
-  return { indexed: items.length, file }
+  // WI-2026-0120 — 采纳台账接线（收口标注的闭环落点）：lessons.md 带 adopted 属性行的条目，
+  // 折入同时登记进 tickets/_lessons/adoption.md（同票重折幂等；失败不阻断折入，采纳计数回 0）。
+  let adopted = 0
+  try {
+    adopted = (await recordAdoption(ws, id, extractAdopted(text).rows)).records
+  } catch { adopted = 0 }
+  return { indexed: items.length, file, adopted }
 }
 
 const RESOLVED_FILE = (ws) => join(ticketsDir(ws), '_lessons', 'resolved.json')
@@ -1127,6 +1133,215 @@ export async function promoteRecurringLessons(ws, currentId) {
     }
   }
   return { promoted }
+}
+
+/* ───────────────────────── WI-2026-0120: 采纳台账 + lessons 健康体检（只读） ───────────────────────── */
+
+const ADOPTION_FILE = (ws) => join(ticketsDir(ws), '_lessons', 'adoption.md')
+// 契约（docs/lessons-health.md §2）：adopted 标记必须是独立属性行（tags 行之下），行内写法不计——
+// 行内写会被 extractLessons 当正文折入，独立属性行才能被机器识别且不污染折叠。
+const ADOPTED_LINE = /^\s*<!--\s*adopted:\s*([^>]+?)\s*-->\s*$/
+const ADOPTED_REF_RE = /^[KP]-\d+@WI-\d{4}-\d{3,}$/
+const ADOPTION_HEADER = [
+  '# 采纳台账 — lessons 注入 → 采纳记录（WI-2026-0120 起）',
+  '',
+  '> 由 indexLessons 收口折入时自动维护（幂等：同票重折整块覆盖，内容未变不写盘）；契约见 autowonder-bundle/docs/lessons-health.md §2。',
+  '> 链路：ticket_init 返回 lessonHints（注入面）→ 调度员写进任务包 → 岗位在收口 lessons.md 对应条目下写属性行 → 折入时本台账自动落行。',
+  '> 行格式：| 收口票 | 本票条目 | 采纳的 hint（id@来源票） | 时间 |',
+].join('\n')
+const BULLET_RE = /^\s*-\s*\*\*((?:K|P)-\d+)\s*([^*]*?)\*\*\s*[：:]/
+
+/**
+ * Parse `<!-- adopted: K-3@WI-2026-0003, P-5@WI-2026-0002 -->` attribute lines out of a ticket's
+ * lessons.md. Each marker attaches to the nearest preceding K/P bullet; malformed refs and
+ * inline (non-attribute-line) markers are ignored, so a badly placed marker can never corrupt
+ * the fold — it just records nothing.
+ */
+export function extractAdopted(text) {
+  const rows = []
+  let cur = null
+  for (const line of String(text || '').split('\n')) {
+    const b = line.match(BULLET_RE)
+    if (b) { cur = b[1].toUpperCase(); continue }
+    const m = line.match(ADOPTED_LINE)
+    if (!m || !cur) continue
+    const adopted = m[1].split(',').map((s) => s.trim()).filter((s) => ADOPTED_REF_RE.test(s))
+    if (adopted.length) rows.push({ lesson: cur, adopted })
+  }
+  return { rows }
+}
+
+/**
+ * Merge one ticket's adoption rows into tickets/_lessons/adoption.md — same block mechanics as
+ * indexLessons (strip the ticket's previous block, append the fresh one). No rows or unchanged
+ * content → no write at all, so re-folds stay read-only for the ledger too.
+ */
+export async function recordAdoption(ws, ticketId, rows) {
+  const clean = (Array.isArray(rows) ? rows : [])
+    .map((r) => ({ lesson: String(r?.lesson || '').toUpperCase(), adopted: Array.isArray(r?.adopted) ? [...new Set(r.adopted.filter((x) => ADOPTED_REF_RE.test(x)))] : [] }))
+    .filter((r) => /^[KP]-\d+$/.test(r.lesson) && r.adopted.length)
+  const records = clean.reduce((n, r) => n + r.adopted.length, 0)
+  if (!records) return { records: 0, changed: 0 }
+  const file = ADOPTION_FILE(ws)
+  await mkdir(join(file, '..'), { recursive: true })
+  const cur = existsSync(file) ? await readFile(file, 'utf8') : ADOPTION_HEADER
+  const begin = `<!-- ${ticketId}:begin -->`, end = `<!-- ${ticketId}:end -->`
+  const stripped = cur.replace(new RegExp(`\\n*${escapeRe(begin)}[\\s\\S]*?${escapeRe(end)}\\n*`, 'g'), '\n').replace(/\s+$/, '')
+  const ts = nowLocal()
+  const block = [begin, '| 收口票 | 本票条目 | 采纳的 hint（id@来源票） | 时间 |', '|---|---|---|---|',
+    ...clean.flatMap((r) => r.adopted.map((ref) => `| ${ticketId} | ${r.lesson} | ${ref} | ${ts} |`)), end].join('\n')
+  const next = `${stripped}\n\n${block}\n`
+  if (next === cur) return { records, changed: 0 }
+  await atomicWrite(file, next)
+  return { records, changed: 1 }
+}
+
+/** Adoption ledger stats for the health surface: block count = tickets, table rows = records. */
+export async function readAdoption(ws) {
+  const file = ADOPTION_FILE(ws)
+  if (!existsSync(file)) return null
+  const text = await readFile(file, 'utf8')
+  const parts = text.split(/<!-- ([^:]+):begin -->/).slice(1)
+  let tickets = 0, records = 0
+  for (let i = 0; i < parts.length; i += 2) {
+    tickets += 1
+    records += (parts[i + 1] || '').split('\n').filter((l) => /^\|\s*WI-/.test(l)).length
+  }
+  return { file, tickets, records }
+}
+
+/** Query budget (bundle convention): one index readFile + one tickets/ readdir for dead-link checks.
+ *  Path staleness is stat-only (existsSync), capped so a pathological index cannot stall a call. */
+const STALE_CHECK_CAP = 500
+const WI_TOKEN = /WI-\d{4}-\d{3,}/g
+const REL_PATH_TOKEN = /(?<![\w./@-])([\w-]+(?:\/[\w.-]+)+\.(?:md|json|ya?ml|js|mjs|cjs|ts|tsx|py|txt|html|svg|sh))(?![\w-])/g
+const ABS_PATH_TOKEN = /(?<![\w.-])(\/(?:[\w.-]+\/)*[\w.-]+)(?![\w-])/g
+const normTitleHealth = (t) => String(t || '').toLowerCase().replace(/（[^）]*）/g, '').replace(/\s+/g, ' ').trim()
+
+/**
+ * WI-2026-0120 — read-only health check of tickets/_lessons/index.md. Grades every entry into
+ * duplicate / dead-link / stale / healthy and never writes (readFile + readdir + stat only).
+ * 口径（docs/lessons-health.md §1）：
+ *   重复 = 跨票同题（normalizedTitle 去（role）标记后相同）或同票同编号多次折入（以后折入条目命名）；
+ *   死链 = 正文/头部引用的完整票号在 tickets/ 无目录（含索引块源票已消失，整块条目连坐不计健康）；
+ *   过期 = 头部 repo= 路径失效（块级，不连坐条目——项目没了教训仍在）或工作区内可核验路径失效
+ *          （相对路径首段须是工作区真实条目、绝对路径须位于工作区内；/tmp 与外来相对路径不核）。
+ */
+export async function lessonsHealth(ws) {
+  const file = LESSONS_FILE(ws)
+  const out = {
+    workspace: resolve(ws), file, totalTickets: 0, totalItems: 0,
+    counts: { duplicate: 0, deadLink: 0, stale: 0, healthy: 0 },
+    duplicates: [], deadLinks: [], stale: [], healthy: 0, checkedAt: nowLocal(),
+  }
+  if (!existsSync(file)) return out
+  const text = await readFile(file, 'utf8')
+  const ticketIds = new Set((await readdir(ticketsDir(ws)).catch(() => [])))
+  const blocks = []
+  const parts = text.split(/<!-- ([^:]+):begin -->/).slice(1)
+  for (let i = 0; i < parts.length; i += 2) {
+    const body = parts[i + 1] || ''
+    blocks.push({ from: parts[i], body, items: extractLessons(body) })
+  }
+  out.totalTickets = blocks.length
+
+  const titleGroups = new Map() // normalizedTitle → items
+  const idGroups = new Map() // `${from} ${id}` → items（同票同编号）
+  const implicated = new Set() // `${id}@${from}` item keys with at least one finding
+  let staleChecks = 0
+  let capped = false
+  const checkPath = (p) => {
+    if (staleChecks >= STALE_CHECK_CAP) { capped = true; return true }
+    staleChecks += 1
+    return existsSync(p)
+  }
+
+  for (const { from, body, items } of blocks) {
+    out.totalItems += items.length
+    const itemsOf = (iid) => items.filter((it) => it.id === iid).map((it) => ({ id: it.id, from }))
+    // 死链（源票）：索引块的来源票目录已消失 → 整块条目连坐（出处不可考）。
+    if (!ticketIds.has(from)) {
+      out.deadLinks.push({ from, ref: from, where: 'header' })
+      out.counts.deadLink += 1
+      for (const it of items) implicated.add(`${it.id}@${from}`)
+    }
+    // 头部 repo= 失效：块级过期，不连坐条目（repo=? 为旧格式缺省，跳过）。
+    const repoRef = (body.match(/^squad=.*\brepo=(\S+)$/m) || [])[1]
+    if (repoRef && repoRef !== '?' && !checkPath(repoRef)) {
+      out.stale.push({ from, path: repoRef, where: 'header-repo' })
+      out.counts.stale += 1
+    }
+    // 逐行扫描：bullet 行切换归属条目；头部行（squad=/##）归 header。
+    let curItem = null
+    const seenRefs = new Set()
+    for (const line of body.split('\n')) {
+      const b = line.match(BULLET_RE)
+      if (b) curItem = b[1].toUpperCase()
+      const isHeaderLine = curItem === null || /^squad=/.test(line)
+      const where = curItem ? 'body' : 'header'
+      for (const ref of line.match(WI_TOKEN) || []) {
+        const key = `${ref}@${curItem || ''}`
+        if (seenRefs.has(key) || ref === from) continue
+        seenRefs.add(key)
+        if (!ticketIds.has(ref)) {
+          const finding = { from, ref, where, ...(curItem ? { item: curItem } : {}) }
+          out.deadLinks.push(finding)
+          out.counts.deadLink += 1
+          if (curItem) implicated.add(`${curItem}@${from}`)
+        }
+      }
+      if (!isHeaderLine) {
+        for (const m of line.matchAll(REL_PATH_TOKEN)) {
+          const p = m[1]
+          const firstSeg = p.split('/')[0]
+          if (checkPath(join(ws, firstSeg)) && !checkPath(join(ws, p))) {
+            out.stale.push({ from, path: p, where: 'body-path', ...(curItem ? { item: curItem } : {}) })
+            out.counts.stale += 1
+            if (curItem) implicated.add(`${curItem}@${from}`)
+          }
+        }
+        for (const m of line.matchAll(ABS_PATH_TOKEN)) {
+          const p = m[1]
+          if (!p.startsWith(ws) || checkPath(p)) continue
+          out.stale.push({ from, path: p, where: 'abs-path', ...(curItem ? { item: curItem } : {}) })
+          out.counts.stale += 1
+          if (curItem) implicated.add(`${curItem}@${from}`)
+        }
+      }
+    }
+    // 重复分组
+    for (const it of items) {
+      const nt = normTitleHealth(it.title)
+      if (nt) {
+        if (!titleGroups.has(nt)) titleGroups.set(nt, [])
+        titleGroups.get(nt).push({ id: it.id, from, title: it.title })
+      }
+      const ik = `${from} ${it.id}`
+      if (!idGroups.has(ik)) idGroups.set(ik, [])
+      idGroups.get(ik).push({ id: it.id, from, title: it.title })
+    }
+  }
+  for (const [nt, group] of titleGroups) {
+    if (group.length < 2) continue
+    out.duplicates.push({ normalizedTitle: nt, froms: [...new Set(group.map((g) => g.from))], items: group.map(({ id, from }) => ({ id, from })) })
+    out.counts.duplicate += 1
+    for (const g of group) implicated.add(`${g.id}@${g.from}`)
+  }
+  for (const group of idGroups.values()) {
+    if (group.length < 2) continue
+    out.duplicates.push({ normalizedTitle: normTitleHealth(group[group.length - 1].title), froms: [...new Set(group.map((g) => g.from))], items: group.map(({ id, from }) => ({ id, from })) })
+    out.counts.duplicate += 1
+    for (const g of group) implicated.add(`${g.id}@${g.from}`)
+  }
+  // 健康条数按 bullet 计：同票同编号重复折入的两条 bullet 共享同一 item 键，均计入病灶。
+  let healthyBullets = 0
+  for (const b of blocks) for (const it of b.items) if (!implicated.has(`${it.id}@${b.from}`)) healthyBullets += 1
+  out.healthy = healthyBullets
+  out.counts.healthy = out.healthy
+  if (capped) out.caps = `stale 路径检查达上限 ${STALE_CHECK_CAP}，其后路径本轮未核（下轮调用续查）`
+  const adoption = await readAdoption(ws)
+  if (adoption) out.adoption = adoption
+  return out
 }
 
 /**

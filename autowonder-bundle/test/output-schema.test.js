@@ -114,7 +114,7 @@ function toolDefs() {
   const ctx = mockCtx()
   apply(ctx, {})
   const defs = Object.fromEntries(ctx.registered.tools.map((d) => [d.name, d]))
-  assert.deepEqual(Object.keys(defs).sort(), ['ticket_board', 'ticket_handoff', 'ticket_init', 'ticket_test', 'ticket_transition', 'ticket_verify', 'ticket_workspace'])
+  assert.deepEqual(Object.keys(defs).sort(), ['ticket_board', 'ticket_handoff', 'ticket_init', 'ticket_lessons_health', 'ticket_test', 'ticket_transition', 'ticket_verify', 'ticket_workspace'])
   return defs
 }
 
@@ -331,6 +331,6 @@ test('0120: ticket_lessons_health 返回（分级报告 + adoption 统计面）�
     ].join('\n'))
     const r = await executeConforms(defs, 'ticket_lessons_health', { workspace: ws })
     assert.equal(r.totalItems, 1, '前置自检：确实扫到了条目（否则本测空转）')
-    assert.equal(r.counts.deadLink, 1, '前置自检：死链口径在真实 execute 返回里生效')
+    assert.equal(r.counts.deadLink, 2, '前置自检：死链口径在真实 execute 返回里生效（源票 0121 目录缺失 + body 引 0999 不存在）')
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
