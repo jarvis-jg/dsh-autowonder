@@ -25,6 +25,11 @@ async function world() {
   await mkdir(join(ws, 'squads'), { recursive: true })
   const squads = await loadSquads(join(ws, 'squads'))
   await initTicket(ws, squads, { id: 'WI-2099-0001', title: 't', squad: 'solo', repo: REPO, body: 'b' })
+  // 真折入注入：夹具必须有一条可解析 lessons（空集会在触盘前提前返回 {indexed:0}，注入失效——
+  // RED v1 的注入缺陷，本文件随提交如实披露），折入才会走到 mkdir/_lessons 落盘路径。
+  const ev = join(ws, 'tickets', 'WI-2099-0001', 'evidence')
+  await mkdir(ev, { recursive: true })
+  await writeFile(join(ev, 'lessons.md'), '- **K-1 测试夹具经验**：折入可观测性注入用。\n  <!-- tags: -->\n', 'utf8')
   // 推到 releasing（0103 守卫下的调度员显式放行路径），下一棒 handoff autoAdvance → done
   await transition(ws, { id: 'WI-2099-0001', status: 'implementing', step: 'implement', assignee: 'dev', summary: '派 dev' })
   await handoff(ws, { id: 'WI-2099-0001', role: 'dev', step: 'implement', verdict: 'DONE', summary: 'x', autoAdvance: true })
@@ -61,7 +66,7 @@ test('0122-⑤ 零噪声守卫：折入成功路径不产生「折入失败」de
     const { result, lines } = await captureDebug(() =>
       handoff(ws, { id: 'WI-2099-0001', role: 'release', step: 'releasing', verdict: 'DONE', summary: 'x', autoAdvance: true }))
     assert.equal(result.autoAdvance?.to?.status, 'done')
-    assert.ok(Number.isInteger(result.lessonsIndexed) && result.lessonsIndexed === 0, '无 lessons.md 的工单折入 0 条但成功（无异常路径）')
+    assert.equal(result.lessonsIndexed, 1, '真折入成功：1 条经验入索引')
     assert.equal(lines.length, 0, '成功路径零 debug 输出（失败才留痕）')
   } finally { await cleanup() }
 })
