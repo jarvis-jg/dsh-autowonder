@@ -107,8 +107,9 @@ test('tools stay on ctx scope; effect list holds exactly the board routes plus b
   const { ctx, calls } = makeStubCtx()
   apply(ctx, {})
   // WI-2026-0088：新增 ticket_test（用例级结果总账）→ 七个工具；WI-2026-0120：新增 ticket_lessons_health
-  // （lessons 只读体检）→ 八个工具，全部仍在 ctx scope。
-  assert.equal(calls.tools.length, 8, 'eight tools.register calls (ctx scope, die with the context)')
+  // （lessons 只读体检）→ 八个工具；WI-2026-0121：新增 ticket_resume（只读恢复摘要）→ 九个工具，
+  // 全部仍在 ctx scope。
+  assert.equal(calls.tools.length, 9, 'nine tools.register calls (ctx scope, die with the context)')
   // WI-2026-0065（ADR-0004 D1）：主行 = 工单核心。mode change bus 随 autowonder-modes 可选行走
   // （关 modes row ⇒ 桥静默，D5）——主行 effect 列表收敛为 ticket change bus + self-reload +
   // board routes 三项，全部 ctx.effect（死随上下文）。

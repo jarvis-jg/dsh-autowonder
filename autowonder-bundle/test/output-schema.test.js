@@ -114,7 +114,7 @@ function toolDefs() {
   const ctx = mockCtx()
   apply(ctx, {})
   const defs = Object.fromEntries(ctx.registered.tools.map((d) => [d.name, d]))
-  assert.deepEqual(Object.keys(defs).sort(), ['ticket_board', 'ticket_handoff', 'ticket_init', 'ticket_lessons_health', 'ticket_test', 'ticket_transition', 'ticket_verify', 'ticket_workspace'])
+  assert.deepEqual(Object.keys(defs).sort(), ['ticket_board', 'ticket_handoff', 'ticket_init', 'ticket_lessons_health', 'ticket_resume', 'ticket_test', 'ticket_transition', 'ticket_verify', 'ticket_workspace'])
   return defs
 }
 
@@ -332,5 +332,25 @@ test('0120: ticket_lessons_health 返回（分级报告 + adoption 统计面）�
     const r = await executeConforms(defs, 'ticket_lessons_health', { workspace: ws })
     assert.equal(r.totalItems, 1, '前置自检：确实扫到了条目（否则本测空转）')
     assert.equal(r.counts.deadLink, 2, '前置自检：死链口径在真实 execute 返回里生效（源票 0121 目录缺失 + body 引 0999 不存在）')
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+/* ── WI-2026-0121: ticket_resume（只读恢复摘要）output schema 契约 ── */
+
+test('0121: ticket_resume 返回（在途五要素 + ended 两分支）符合 schema', async () => {
+  const defs = toolDefs()
+  const ws = await mkdtemp(join(tmpdir(), 'aw-osc-resume-'))
+  try {
+    const dir = join(ws, 'tickets', 'WI-2099-0506')
+    await mkdir(dir, { recursive: true })
+    const f = join(dir, 'TICKET.md')
+    const mk = (status, step, assignee) => `---\nid: WI-2099-0506\nstatus: ${status}\nstep: ${step}\nassignee: ${assignee}\n---\n\n## 验收标准\n\n1. AC1：x；\n`
+    await writeFile(f, mk('testing', 'testing', 'qa'))
+    const r = await executeConforms(defs, 'ticket_resume', { workspace: ws, id: 'WI-2099-0506' })
+    assert.equal(r.ended, false, '前置自检：在途分支 ended=false')
+    await writeFile(f, mk('done', 'close', 'dispatcher'))
+    const d = await executeConforms(defs, 'ticket_resume', { workspace: ws, id: 'WI-2099-0506' })
+    assert.equal(d.ended, true, '前置自检：done 分支 ended=true（ended 式样走同一 schema）')
+    assert.ok(d.endedNote)
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
