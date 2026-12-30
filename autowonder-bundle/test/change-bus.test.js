@@ -161,10 +161,8 @@ test('④ handoff 也上总线（≥1 条 handoff 事件；既有 onTicketChange
   try {
     await handoff(ws, { id, role: 'dev', step: 'implement', verdict: 'DONE' })
     const kinds = events.filter((e) => e.kind === 'handoff')
-    assert.ok(kinds.length >= 1, `handoff 事件到达总线：${JSON.stringify(events)}`)
+    assert.equal(kinds.length, 1, `handoff 事件恰一条（0114 ⑥=0112 P-1：handoff 路径去重重复 notifyTicketChanged，此前 SSE 连推两条同 payload）：${JSON.stringify(events)}`)
     assert.equal(kinds[0].id, id)
-    // 既有行为备注：notifyTicketChanged 在 handoff 路径被连调两次（疑似历史笔误），
-    // 本票不改行为；SSE 会连推两条同一 payload，回归锁以 ≥1 表达。
   } finally { off(); await cleanup() }
 })
 

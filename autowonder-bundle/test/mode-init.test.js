@@ -101,7 +101,10 @@ test('缺省（不传 mode）+ 兜底 it → 创建成功且无 mode 键，序�
     assert.equal(b.action, 'created')
     const ta = await readFile(join(wsA, 'tickets', 'WI-2099-3001', 'TICKET.md'), 'utf8')
     const tb = await readFile(join(wsB, 'tickets', 'WI-2099-3001', 'TICKET.md'), 'utf8')
-    assert.equal(ta, tb, '缺省 it 不写 mode 键：两路径逐字节一致（基线零变化）')
+    // 0114 ⑦ 加固：created/updated 是秒级时间戳，两次 initTicket 跨秒即逐字节不等（历史 flake 根因）。
+    // 时间戳归一后再比对——容忍窗口仅限时间戳两行，其余任何字节差异仍精准打红。
+    const scrubTs = (s) => s.replace(/^(created|updated): .*$/gm, '$1: <TS>')
+    assert.equal(scrubTs(ta), scrubTs(tb), '缺省 it 不写 mode 键：两路径除时间戳外逐字节一致（基线零变化；0114 ⑦ 跨秒加固）')
     assert.ok(!/^mode:/m.test(ta), 'frontmatter 无 mode 键')
   } finally { await rm(wsA, { recursive: true, force: true }); await rm(wsB, { recursive: true, force: true }) }
 })
