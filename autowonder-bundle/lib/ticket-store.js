@@ -846,7 +846,13 @@ export async function handoff(ws, args) {
             // 仅当登记表存在 A-n 条目时输出，无假设工单零变化）。
             if (reg.some((r) => r.prefix === 'A')) out.assumptionsConfirmed = reg.filter((r) => r.prefix === 'A' && r.status === 'closed' && r.decision === 'accept').length
             if (to.status === 'done') {
-              try { out.lessonsIndexed = (await indexLessons(ws, id)).indexed } catch { out.lessonsIndexed = 0 }
+              // WI-2026-0122 ⑤（0120 评审观察）— 折入失败不再静默：console.debug 留痕（式样随
+              // project-store.js 的「[前缀] 消息」标签式样），返回形状零变化（lessonsIndexed=0
+              // 与 transition() done 路径的 lessonsIndexError 上报口径互补，无新增输出字段）。
+              try { out.lessonsIndexed = (await indexLessons(ws, id)).indexed } catch (err) {
+                out.lessonsIndexed = 0
+                console.debug(`[handoff] indexLessons 折入失败（${id}）：${err instanceof Error ? err.message : String(err)}`)
+              }
             }
           }
         }
