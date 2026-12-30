@@ -76,6 +76,9 @@ const TRANSITION_SCHEMA = {
     // 条件字段：hint=仍有阻塞时；lessons*/promoteError=status done 时；ruleGapsOpen=done 且有 open gaps；delegationHint=调用者无派工权时（index.js 补写）
     hint: S.str, delegationHint: S.str, lessonsIndexed: S.num, lessonsIndexError: S.str,
     lessonsPromoted: S.strArr, promoteError: S.str, ruleGapsOpen: S.num,
+    // WI-2026-0112：assumptionsConfirmed=「已确认 N 条假设」条数标记（accepted 数；登记表存在 A-n 条目时
+    // 由 ticket-store.js 补写，无假设工单字段缺省）——带提示载体漏声明即炸输出校验（0094 同族实证）。
+    assumptionsConfirmed: S.num,
     // WI-2026-0095：nextHint=0051 的目标步 stepHints 回传（squads yaml 带提示时；ticket-store.js 补写）——
     // decision 等带提示载体漏声明即炸 transition 输出校验（0094 同族实证）。
     nextHint: S.str,
@@ -96,6 +99,9 @@ const HANDOFF_SCHEMA = {
     // ruleGapsRegistered/ruleGapsOpen=本棒登记了规范缺口时（index.js 补写）
     openActions: S.strArr, autoAdvance: AUTO_ADVANCE, lessonsIndexed: S.num,
     ruleGapsRegistered: S.num, ruleGapsOpen: S.strArr,
+    // WI-2026-0112：assumptionsConfirmed=autoAdvance 推进成功时的「已确认 N 条假设」条数标记（同 transition；
+    // 登记表存在 A-n 条目时补写）——漏声明即炸输出校验（0094 同族实证）。
+    assumptionsConfirmed: S.num,
   },
 }
 

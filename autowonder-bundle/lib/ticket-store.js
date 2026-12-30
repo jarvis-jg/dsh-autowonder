@@ -617,6 +617,19 @@ export async function transition(ws, args) {
       const verdict = legalTransition(t.fm, { status, step, assignee }, await squadOf(ws, t.fm.squad))
       if (verdict !== true) throw new Error(`ERR_ILLEGAL_TRANSITION: 非法迁移：${verdict}。先用 ticket_board 看当前 step/squad 序列，再按 sdlc-pipeline 的合法迁移走`)
     }
+    // WI-2026-0112（《优化方向.md》表 #2）— A-n 定稿门禁：planning→implementing（fm.step=design+plan →
+    // to.step=implement，即 standard/fullchain/greenfield/standard-ui 序列的进实现迁移）前，待确认假设
+    // 必须清零或已获需求方裁决。实证 WI-2026-0001/0002：A-n 拖到工单末尾才闭环。精确判定点（实读
+    // legalTransition 与 squads yaml 后定）：solo/dev-review/quickfix 无 design+plan 步、decision/nurse-mgmt
+    // 的 design+plan 后不接 implement——条件在这六类序列恒为假，自然不触发；打回/解除阻塞（next≤cur 或
+    // fm.status=blocked）也不触发。门禁独立于 skipGuards：假设清零是需求方拍板动作（宪法 #7 人工停点
+    // 语义），逃生舱不得绕过。
+    if (t.fm.step === 'design+plan' && step === 'implement') {
+      const pending = (await readRegistry(dir)).filter((r) => r.prefix === 'A' && r.status === 'open')
+      if (pending.length) {
+        throw new Error(`ERR_ASSUMPTIONS_OPEN: 进 implement 前待确认假设未清零：${pending.map((r) => `A-${r.n}`).join('、')}——请需求方在看板详情抽屉「接受/推翻」闭环后再推进（WI-2026-0112，《优化方向.md》表 #2；推翻可另开后续工单）`)
+      }
+    }
     const ts = nowLocal()
     const fm = { ...t.fm }
     const from = { status: fm.status, step: fm.step, assignee: fm.assignee }
@@ -635,13 +648,18 @@ export async function transition(ws, args) {
     await atomicWrite(join(dir, 'TICKET.md'), serializeFrontmatter(fm, FM_ORDER, t.body))
     const clean = (s) => String(s || '').replace(/\|/g, '\\|').replace(/\n+/g, ' ').slice(0, 300)
     await appendLog(dir, `| ${ts.slice(11, 19)} | ${assignee} | ${step} | ${clean(summary)} |`)
-    const blocking = (await readRegistry(dir)).filter(isBlocking)
+    const reg = await readRegistry(dir)
+    const blocking = reg.filter(isBlocking)
     const out = {
       id, from, to: { status, step, assignee }, at: ts,
       blockingOpen: blocking.map((r) => `${r.prefix}-${r.n}`),
       canProceed: blocking.length === 0,
     }
     if (blocking.length) out.hint = `仍有 ${blocking.length} 个阻塞编号未核销：${blocking.map((r) => `${r.prefix}-${r.n}`).join(', ')}；按公约不得推进到 done`
+    // WI-2026-0112 — 条数标记：迁移成功输出「已确认 N 条假设」（accepted 数——closed 且 decision=accept；
+    // 被推翻的 A-n 已裁决闭环、放行但不计入已确认）。仅当登记表存在 A-n 条目时输出；完全无假设的工单
+    // 返回零变化（AC2 回归边界：字段缺省 = 旧行为）。
+    if (reg.some((r) => r.prefix === 'A')) out.assumptionsConfirmed = reg.filter((r) => r.prefix === 'A' && r.status === 'closed' && r.decision === 'accept').length
     // WI-2026-0051 — stepHints consumption: the squad yaml's positional hint for the target step
     // (UI 侧真实文案) travels with the transition result, so the next baton sees 「这一步该做什么」
     // without opening the yaml. Built-in squads / no hint at that position → key omitted (旧返回不变).
@@ -807,12 +825,27 @@ export async function handoff(ws, args) {
           const verdict = legalTransition(t.fm, to, sq)
           if (verdict !== true) out.autoAdvance = { advanced: false, reason: verdict }
           else {
+            // WI-2026-0112（《优化方向.md》表 #2）— A-n 定稿门禁（与 transition() 同判据）：
+            // architect handoff autoAdvance 从 design+plan 直落 implement 时，未决假设同拦——
+            // autoAdvance 是独立写盘路径（不走 transition()），不拦即绕过 0001/0002 实证的定稿门禁。
+            if (t.fm.step === 'design+plan' && to.step === 'implement') {
+              const pending = reg.filter((r) => r.prefix === 'A' && r.status === 'open')
+              if (pending.length) {
+                const reason = `A-n 定稿门禁（WI-2026-0112，《优化方向.md》表 #2）：进 implement 前待确认假设未清零：${pending.map((r) => `A-${r.n}`).join('、')}——请需求方在看板详情抽屉「接受/推翻」闭环后再推进（推翻可另开后续工单）`
+                out.autoAdvance = { advanced: false, reason }
+                out.hint = reason
+                return out
+              }
+            }
             const fm2 = { ...t.fm, ...to, updated: ts }
             delete fm2.blocked_reason
             delete fm2.blocked_from
             await atomicWrite(join(dir, 'TICKET.md'), serializeFrontmatter(fm2, FM_ORDER, t.body))
             await appendLog(dir, `| ${ts.slice(11, 19)} | ${to.assignee} | ${to.step} | 自动推进（handoff verdict=${args.verdict}） |`)
             out.autoAdvance = { advanced: true, to }
+            // WI-2026-0112 — 条数标记：autoAdvance 推进成功同样输出「已确认 N 条假设」（accepted 数；
+            // 仅当登记表存在 A-n 条目时输出，无假设工单零变化）。
+            if (reg.some((r) => r.prefix === 'A')) out.assumptionsConfirmed = reg.filter((r) => r.prefix === 'A' && r.status === 'closed' && r.decision === 'accept').length
             if (to.status === 'done') {
               try { out.lessonsIndexed = (await indexLessons(ws, id)).indexed } catch { out.lessonsIndexed = 0 }
             }

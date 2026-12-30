@@ -13,6 +13,13 @@
 #     看板六页签冒烟+截图）+ npm run e2e 单命令。纯测试基建：不改任何运行时路由/工具/面板行为，
 #     本文件行集合零变化；e2e 不混入 node --test 全量，不接 ticket_verify 自动门禁。
 #   · 版本 v3.18.0（WI-2026-0110）：多工作区数据错位修复（需求方拍板升级）——项目按模式绑定（projects.json 数据模型升级 modeIds[]+一次性迁移绑 IT 交付模式、面板按模式分组/未分组兜底带警示）、工单配置收敛插件全局单源（bundle/.data/config.json；旧 per-工作区 autowonder.json 首读自动迁移+.bak 备份+只读兜底不删除；配置页 pill=全局配置+保存目标显示+stale 警示）、defaultWorkspace 默认锚点可解析优先否则首条（board-all 附 defaultWorkspace 标记）。需宿主重启加载新后端面。
+#   · 版本 v3.19.0（WI-2026-0112）：A-n 定稿门禁（《优化方向.md》表 #2；实证 0001/0002 假设拖尾）——
+#     ticket_transition 的 planning→implementing（design+plan→implement，standard/fullchain/greenfield/
+#     standard-ui 序列）在有未决假设（open A-n）时拒绝迁移（ERR_ASSUMPTIONS_OPEN，hint 列编号清单+看板
+#     详情抽屉「接受/推翻」闭环指引；独立于 skipGuards），迁移成功输出 assumptionsConfirmed 条数标记
+#     （accepted 数，无假设工单零变化）；handoff autoAdvance 从 design+plan 推 implement 同拦（独立写盘
+#     路径不拦即绕过）。solo/dev-review/quickfix（无 planning 步）与 decision/nurse-mgmt（design+plan 后
+#     不接 implement）零影响。需宿主重启生效。
 #   · 版本 v3.18.1（WI-2026-0109；rebase onto 3.18.0 后由 3.17.1 重定）：classify 规则表单一数据源（CLASSIFY_RULES/CLASSIFY_FALLBACK
 #     导出，携带触发样例 examples）+ 契约渲染 docs/classify-contract.md（npm run classify:contract
 #     重渲染，生成文件禁手改）与测试 fixture 同源 + 同步机检（改表不同步必红；0091 P-1 数据驱动
