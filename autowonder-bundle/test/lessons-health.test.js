@@ -266,3 +266,74 @@ test('0120-② 契约防炸：adopted 写在 bullet 同行内不影响折叠与�
     assert.equal(await readFile(join(ws, 'tickets', '_lessons', 'adoption.md'), 'utf8').then(() => true, () => false), false)
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
+
+/* ── WI-2026-0120 返工轮 1（R-1 major / R-2、R-3 minor）── */
+
+test('0120-R1 体检 cwd 无关：双 cwd 真跑同参数同结果，相对 repo= 锚定 ws', async () => {
+  const ws0 = await tmpWs() // 绝对 repo= 锚用 ws0 自身（真实存在，零额外目录）
+  const ws = await writeIndex(ws0, [
+    ['WI-2099-0001', 't1', HEADER('note-helper'), [ // 相对 repo= 且 ws 下存在 → 锚定 ws 不判 stale（cwd 漂移实现下会误判）
+      '- **K-1 a**：b\n  <!-- tags: -->',
+    ]],
+    ['WI-2099-0002', 't2', HEADER(ws0), [ // 绝对 repo= 且存在 → 任何实现都不判（锁 join 误拼回归）
+      '- **K-2 b**：c\n  <!-- tags: -->',
+    ]],
+    ['WI-2099-0003', 't3', HEADER('gone-rel'), [ // 相对 repo= 且 ws 下不存在 → 锚定 ws 判 stale，双 cwd 一致
+      '- **K-3 c**：d\n  <!-- tags: -->',
+    ]],
+  ], ['WI-2099-0001', 'WI-2099-0002', 'WI-2099-0003'])
+  await mkdir(join(ws, 'note-helper'), { recursive: true })
+  const prev = process.cwd()
+  try {
+    process.chdir(ws)
+    const inWs = await lessonsHealth(ws)
+    process.chdir(tmpdir())
+    const elsewhere = await lessonsHealth(ws)
+    assert.deepEqual(elsewhere.counts, inWs.counts, '双 cwd 同参数必须同结果（R-1：修复前 stale 随宿主 cwd 漂移）')
+    assert.equal(inWs.counts.stale, 1, '锚定 ws：仅 gone-rel 判 stale；note-helper/repo-here 都在 ws 基准下存在')
+    assert.equal(inWs.stale[0].where, 'header-repo')
+    assert.equal(inWs.stale[0].path, 'gone-rel', '报告路径保持原文写法')
+  } finally { process.chdir(prev); await rm(ws, { recursive: true, force: true }) }
+})
+
+test('0120-R2 recordAdoption 保删：重折零行清掉本票旧块；无块零行仍零写盘', async () => {
+  const ws = await tmpWs('aw-adoption-del-')
+  try {
+    const file = join(ws, 'tickets', '_lessons', 'adoption.md')
+    await recordAdoption(ws, 'WI-2099-0001', [{ lesson: 'K-1', adopted: ['K-3@WI-2026-0003'] }])
+    assert.ok((await readFile(file, 'utf8')).includes('<!-- WI-2099-0001:begin -->'))
+    const r = await recordAdoption(ws, 'WI-2099-0001', []) // lessons.md 已删 adopted 行的重折 → 有→无迁移必须清账
+    assert.deepEqual(r, { records: 0, changed: 1 })
+    const t2 = await readFile(file, 'utf8')
+    assert.ok(!t2.includes('WI-2099-0001'), '本票块已删')
+    assert.ok(t2.includes('# 采纳台账'), '头部保留')
+    const before = await readFile(file, 'utf8')
+    const r2 = await recordAdoption(ws, 'WI-2099-0001', []) // 无块零行 → 不写盘
+    assert.deepEqual(r2, { records: 0, changed: 0 })
+    assert.equal(await readFile(file, 'utf8'), before)
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('0120-R3 重复①口径=跨票同题：同票同题不判①；同票同编号同题仅②计一次不双计', async () => {
+  const ws = await writeIndex(await tmpWs(), [
+    ['WI-2099-0001', 't1', HEADER('/nope/x'), [
+      '- **K-1 （dev）同题 X**：a\n  <!-- tags: -->',
+      '- **K-2 （qa）同题 X**：b\n  <!-- tags: -->', // 同票同题不同编号 → 文档口径下不判①
+      '- **K-9 （dev）同题 Y**：y1\n  <!-- tags: -->',
+      '- **K-9 （dev）同题 Y**：y2\n  <!-- tags: -->', // 同票同编号同题 → 仅②一次（不与①双计）
+    ]],
+    ['WI-2099-0002', 't2', HEADER('/nope/y'), [
+      '- **P-1 同题 X**：c\n  <!-- tags: -->', // 跨票同题 → ①成立（froms 2 票，items 3）
+    ]],
+  ], ['WI-2099-0001', 'WI-2099-0002'])
+  try {
+    const r = await lessonsHealth(ws)
+    assert.equal(r.counts.duplicate, 2, '①跨票同题 X ×1 + ②同票同编号同题 Y ×1（修复前 3：X 误判①+Y 双计）')
+    const dup1 = r.duplicates.find((d) => d.normalizedTitle === '同题 x')
+    assert.deepEqual(dup1.froms.sort(), ['WI-2099-0001', 'WI-2099-0002'], '①只收跨票组')
+    assert.equal(dup1.items.length, 3)
+    const dup2 = r.duplicates.find((d) => d.normalizedTitle === '同题 y')
+    assert.deepEqual(dup2.froms, ['WI-2099-0001'], '②同票同编号照常')
+    assert.equal(dup2.items.length, 2)
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
