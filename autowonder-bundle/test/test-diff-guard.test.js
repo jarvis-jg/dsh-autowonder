@@ -431,7 +431,9 @@ test('guardFix: 快照扁平名 ↔ root 子目录同名 → basename 配对评�
 /** CLI 等号写法 + 同名扁平协议端到端（场景 1 的 --snapshot=$PWD 等号形式必须生效）→ exit 1。 */
 test('CLI: --snapshot=等号写法生效 + 扁平同名协议 → exit 1 + expectation_tampered（场景 1/3 复现路径）', async () => {
   const ticketDir = await mkdtemp(join(tmpdir(), 'aw-guard-cli3-'))
-  const snapDir = join(ticketDir, 'evidence', 'test', '.snapshots', 'TC-1.before')
+  // 0092 R-5：快照走非默认路径（tmp 内 test 专用目录，非缺省解析位置）——
+  // 等号解析被突变破坏时缺省解析无快照（ERR_NO_SNAPSHOT→exit 2），本测必红，锁死等号值语义。
+  const snapDir = join(ticketDir, 'tmp-eq-snap', 'TC-1.before')
   await mkdir(snapDir, { recursive: true })
   await writeFile(join(snapDir, 'demo.test.js'), DEMO_BEFORE, 'utf8')
   await writeFile(join(snapDir, 'fail-log.txt'), 'Received: 500\nExpected: 200\n', 'utf8')

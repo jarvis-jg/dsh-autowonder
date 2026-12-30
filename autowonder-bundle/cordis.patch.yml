@@ -38,6 +38,11 @@
 #     渲染（0109 R-1，表行不断裂）⑥handoff 路径重复 notifyTicketChanged 去重恰一次（0112 P-1，
 #     SSE 不再连推两条同 payload）⑦mode-init 跨秒时间戳归一加固（测试面）。语义零变化；
 #     ③⑥ 为运行时面（迁移容错与通知频次），需宿主重启生效。
+#   · 版本 v3.19.2（WI-2026-0113；由 3.19.1 重定——该号已被并跑 WI-2026-0114 分支占用，0109 先例，
+#     评审终裁）：测试面 patch（0092 顺延两件）——CLI 等号测 --snapshot 改非默认路径（0092 R-5：
+#     等号值语义锁定，突变 M-A 不再存活；等号测内默认快照路径引用清零）+ 数字人 code-review
+#     SKILL 常见坑补护栏夹具双形态一行（0092 K-3/0087 P-1 同族第二现）。运行时行为零变化：lib/
+#     零改动，仅 test/ 与 SKILL 文档各一处。
 #   · autowonder-projects / -modes / -backlog / -settings：可选 insert 行，默认开。
 #     各行 name 指向本包子路径导出（ppt-studio 单包多行先例），宿主按行独立加载/卸载。
 - insert:
