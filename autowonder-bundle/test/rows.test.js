@@ -66,7 +66,7 @@ test('patch declares exactly the five D1 rows in order, all default-on (no disab
 
 test('every row name resolves through package.json exports to an existing entry file', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '3.20.0', '版本锚点（WI-2026-0120 minor：lessons 健康体检+采纳台账（优化方向表 #1）——新工具 ticket_lessons_health 只读扫 _lessons/index.md 出分级报告（重复：跨票同题/同票同编号多次折入；死链：引用不存在票号含索引块源票消失整块连坐；过期：header repo= 失效〔块级不连坐〕与工作区内可核验路径失效，/tmp 与外来相对路径不核）+ 采纳台账最小闭环（ticket_init lessonHints 注入→收口 lessons.md 条目下 <!-- adopted: K-n@WI-x --> 独立属性行→折入时 recordAdoption 自动落 tickets/_lessons/adoption.md，同票重折幂等、内容未变不写盘、行内写法不计〔防炸契约〕）；体检零写回有全树快照测试；需宿主重启。上一锚 3.19.1 = 0114 bundle 微项批七件清账（patch，本次合并同入）；再上 3.19.0 = 0112 A-n 定稿门禁（minor）；再上 3.18.1 = 0109 classify 规则表单一数据源（patch，rebase 后由 3.17.1 重定）；再上 3.18.0 = 0110 多工作区数据错位修复（minor）；再上 3.17.0 = 0106 Playwright E2E 测试基建（minor））')
+  assert.equal(pkg.version, '3.21.0', '版本锚点（WI-2026-0121 minor：《优化方向.md》表 #3——新工具 ticket_resume 轻量恢复摘要（只读）：{workspace, id} → ≤1KB 结构化摘要五要素（①status/step/assignee ②末两棒 handoff 结论+证据引用 ③未决编号 open R/D/DEF/A+阻塞子集 ④测试命令与最近一轮数字（test-report 摘读→HANDOFF 回退）⑤剩余 AC/未完成项）+一行「建议下一步」（M-18 派生提示轻量版）；done/cancelled 票 ended 式样防误报（zcode resume-check 先例）；全程零写回不新造状态，≤1KB 硬帽=UTF-8 字节感知渐进截断；需宿主重启。上一锚 3.20.0 = 0120 lessons 健康体检+采纳台账最小闭环（minor，优化方向表 #1）；再上 3.19.1 = 0114 bundle 微项批七件清账（patch）；再上 3.19.0 = 0112 A-n 定稿门禁（minor）；再上 3.18.1 = 0109 classify 规则表单一数据源（patch）；再上 3.18.0 = 0110 多工作区数据错位修复（minor）；再上 3.17.0 = 0106 Playwright E2E 测试基建（minor））')
   // 0114 ①（0106 P-1）：package-lock 顶层与 packages."" 的 name/version 必须与 package.json 同步
   //（lock 顶层版本无约束作用，但失同步会让 npm install 之外的读者拿到过期版本号——本机检防回潮）。
   const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'))
