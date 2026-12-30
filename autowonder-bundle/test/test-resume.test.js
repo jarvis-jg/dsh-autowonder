@@ -155,6 +155,58 @@ test('0121-④ 异常与缺省路径：未知票/非法 id/无 HANDOFF/无 regis
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 
+test('0121-⑥ cmd 只认命令形态（R-2）：证据引用串含 test 不误摘；命中才取，链上未命中走缺省 npm test', async () => {
+  const ws = await tmpWs()
+  try {
+    // 0116 误摘样本形态：反引号证据引用串含 "test" 但非命令
+    const cite = '`tickets/WI-2099-0506/evidence/test-report.md：sdlc-pipeline/SKILL.md=14277；该文件不符合命令形态`'
+    // (a) HANDOFF 只有证据引用式反引号 → 不得误摘，走缺省
+    await mkTicket(ws, 'WI-2099-0506', { handoff: `# 交接账本\n\n## 1. qa · testing · 2026-12-30T19:00\n\n- **结论**：RUNNING\n- **证据**：${cite}\n` })
+    const a = await ticketResume(ws, 'WI-2099-0506')
+    assert.equal(a.test.cmd, 'npm test', '证据引用串含 test ≠ 命令形态，不误摘')
+    // (b) HANDOFF 既有引用又有命令形态 → 只取命令
+    await mkTicket(ws, 'WI-2099-0507', { handoff: `# 交接账本\n\n## 1. dev · implement · 2026-12-30T19:00\n\n- **结论**：DONE\n- **证据**：${cite}\n- **版本**：\`npm test\`（bundle）→ 23/23\n` })
+    const b = await ticketResume(ws, 'WI-2099-0507')
+    assert.equal(b.test.cmd, 'npm test', '命令形态命中才取')
+    // (c) 链序不变：test-report 命令形态优先于 HANDOFF
+    await mkTicket(ws, 'WI-2099-0508', {
+      handoff: `# 交接账本\n\n## 1. dev · implement · 2026-12-30T19:00\n\n- **结论**：DONE\n- **证据**：${cite}\n`,
+      testReport: '# test-report\n\nscoped 复跑 `node --test test/test-resume.test.js` 5/5 绿。\n',
+    })
+    const c = await ticketResume(ws, 'WI-2099-0508')
+    assert.equal(c.test.cmd, 'node --test test/test-resume.test.js', '报告链优先摘命令形态')
+    // (d) 报告无命中但 HANDOFF 有 → 走 HANDOFF；两端都无 → 缺省
+    await mkTicket(ws, 'WI-2099-0510', { handoff: `# 交接账本\n\n## 1. dev · implement · 2026-12-30T19:00\n\n- **结论**：DONE\n- **版本**：\`pnpm test\` 12/12\n` })
+    const d = await ticketResume(ws, 'WI-2099-0510')
+    assert.equal(d.test.cmd, 'pnpm test', 'HANDOFF 链回退仍认命令形态')
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('0121-⑦ 上限票形 fixture（R-1/P-1）：合成 60AC 票直调 ≤1024B，remaining 档位封顶 +N more（五要素不丢）', async () => {
+  const ws = await tmpWs()
+  try {
+    const id = 'WI-2099-0509'
+    const fat60 = ['## 验收标准', '',
+      ...Array.from({ length: 60 }, (_, i) => `${i + 1}. AC${i + 1}：${'很长的验收描述'.repeat(6)}；`)].join('\n')
+    await mkTicket(ws, id, { body: fat60, handoff: HANDOFF_3, registry: REG_5, testReport: REPORT_AC1PASS })
+    const before = await snapshot(ws)
+    const r = await ticketResume(ws, id)
+    const b = bytes(r)
+    assert.ok(b <= 1024, `60AC 上限票形 ≤1024B（工具契约无条件），实测 ${b}B`)
+    assert.ok(r.remaining.length < 60, `remaining 数量封顶（实测 ${r.remaining.length} 项）`)
+    assert.ok(r.remaining.some((s) => /^\+\d+ more$/.test(s)), '超出档位的条目合并 +N more，不静默丢')
+    // 五要素不丢
+    assert.equal(r.handoffs.length, 2, '末两棒仍在')
+    assert.equal(r.status, 'testing')
+    assert.deepEqual(r.blocking, ['R-1'])
+    assert.match(r.next, /^建议下一步：/)
+    // 与 R-2 交互：报告里的命令形态仍被摘到
+    assert.equal(r.test.cmd, 'npm test')
+    // 只读不回归
+    assert.deepEqual(await snapshot(ws), before, '零写回')
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
 test('0121-⑤ 硬帽：超重票（长证据/12 未决/长 AC/超长 next）仍 ≤1KB 且五要素不丢', async () => {
   const ws = await tmpWs()
   try {
