@@ -793,8 +793,7 @@ export async function handoff(ws, args) {
       canProceed: blocking.length === 0,
       hint: blocking.length ? `阻塞编号未核销：${blocking.map((r) => r.id).join(', ')}——按公约应打回或 blocked` : '无阻塞编号，可推进',
     }
-    notifyTicketChanged({ kind: 'handoff', id, status: t.fm.status, step: t.fm.step })
-    notifyTicketChanged({ kind: 'handoff', id, status: t.fm.status, step: t.fm.step })
+    notifyTicketChanged({ kind: 'handoff', id, status: t.fm.status, step: t.fm.step }) // 0114 ⑥=0112 P-1：曾重复两行（SSE 连推两条同 payload），去重为恰一次
     if (openActions.length) out.openActions = openActions.map((r) => r.id)
     // ROADMAP 10.2 — optional atomic advance: one call instead of handoff + transition.
     // Only when the caller asks (`autoAdvance: true`), the verdict is a pass-type, and nothing blocks.

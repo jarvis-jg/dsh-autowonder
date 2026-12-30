@@ -133,7 +133,9 @@ async function migrateModeIdsRaw(ws, arr) {
       ? { modeIds: fresh.length === 1 ? ['it'] : [], ...p }
       : p)
     const f = projectsFile(ws)
-    try { copyFileSync(f, `${f}.bak`) } catch { /* 备份失败即停：绝不无备份改写 */ }
+    // 备份失败即停：异常向上传播，绝不无备份改写（0110 R-1 / 0114 ③——注释=行为；吞错版已被
+    // test/mode-binding.test.js 的 EISDIR 判别点锁死：同路径 .bak 目录占位 → 迁移停机、文件字节不变）。
+    copyFileSync(f, `${f}.bak`)
     await atomicWrite(f, `${JSON.stringify(migrated, null, 2)}\n`)
     return migrated
   })

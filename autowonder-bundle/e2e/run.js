@@ -40,6 +40,9 @@ async function visible(page, selector, desc, mutateSelector) {
 
 /** 断言文本在场（容器内 waitForFunction，文本精确等值）。 */
 async function textAt(page, selector, expected, desc) {
+  // MUT- needle 分支（0106 P-2 留观 → 0114 ②注释收口）：预留给「文本突变」型突变代证——desc 以
+  // MUT- 前缀触发时断言串替换为破坏串；当前突变仅由 visible 的 mutateSelector 驱动，本分支暂为
+  // 死代码，保留以支撑后续文本突变脚本扩展（勿删，删则扩展点消失）。
   const needle = MUTATE && desc.startsWith('MUT-') ? `${expected}（突变破坏串）` : expected
   await page.waitForFunction(
     ([sel, want]) => {
