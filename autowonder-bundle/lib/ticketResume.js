@@ -7,7 +7,8 @@
  * test-report readFile，不新造状态；done/cancelled 票走 ended 式样防误报（zcode resume-check 先例）。
  * AC「已核验」判定只看 test-report 行内 `AC-n` 与 `✅/通过` 同行共现——无 test-report 一律视为待验。
  * 尺寸硬帽：按 UTF-8 字节渐进截断（渲染式与 DSH 工具层一致：JSON.stringify(v, null, 1)），
- * 超重票逐级收缩证据/要点/编号清单，五要素永不丢（handoffs 恒 2、remaining 只缩写不清空）。
+ * 超重票逐级收缩证据/要点/编号清单（remaining 数量随档位封顶，超限合并 +N more），
+ * 五要素永不丢（handoffs 恒 2、remaining 只缩写不清空）。
  */
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
@@ -57,10 +58,17 @@ function acsOf(body) {
   return out
 }
 
-/** ④测试命令与最近一轮数字：test-report 优先摘读，缺失回退 HANDOFF（末次 `N/N×k`）；cmd 缺省 bundle 约定。 */
+/** 命令形态：以 npm/pnpm/yarn/node/npx 开头且含 test 才算测试命令（R-2：0116 证据引用串含 "test" 曾被误摘）。 */
+const CMD_LIKE = /^(npm|pnpm|yarn|node|npx)\b[\s\S]*\btest\b/
+
+/** ④测试命令与最近一轮数字：test-report 优先摘读，缺失回退 HANDOFF（末次 `N/N×k`）；
+ * cmd 只认命令形态——按链（report→HANDOFF）取首个有命中的源，未命中走缺省 bundle 约定 `npm test`。 */
 function testFace(report, handoffText) {
-  const cmdSrc = [report, String(handoffText || '')].find((s) => s && /`[^`]*test[^`]*`/.test(s))
-  const cmd = cmdSrc ? cutB([...cmdSrc.matchAll(/`([^`]*test[^`]*)`/g)].pop()[1].trim(), 48) : 'npm test'
+  let cmd = 'npm test'
+  for (const src of [report, String(handoffText || '')]) {
+    const hits = [...String(src ?? '').matchAll(/`([^`]*test[^`]*)`/g)].map((m) => m[1].trim()).filter((s) => CMD_LIKE.test(s))
+    if (hits.length) { cmd = cutB(hits[hits.length - 1], 48); break }
+  }
   const src = report ?? String(handoffText || '')
   const nums = [...src.matchAll(NUM)]
   return { cmd, last: nums.length ? cutB(nums[nums.length - 1][1].replace(/\s+/g, ''), 24) : null }
@@ -79,7 +87,7 @@ const NEXT_HINT = {
 
 /**
  * 只读恢复摘要。参数 (ws, id)；返回 schema 见 index.js RESUME_SCHEMA。
- * 渲染字节 ≤1024 由渐进收缩硬帽保证（收缩次序：证据引用→AC 要点→next 行→open 清单）。
+ * 渲染字节 ≤1024 由渐进收缩硬帽保证（收缩次序：证据引用→AC 要点→next 行→open/remaining 清单数量）。
  */
 export async function ticketResume(ws, id) {
   const t = await readTicket(ws, id)
@@ -101,16 +109,19 @@ export async function ticketResume(ws, id) {
     open: open.length > cap.open ? [...open.slice(0, cap.open).map((r) => r.id), `+${open.length - cap.open} more`] : open.map((r) => r.id),
     blocking: blockingIds,
     test,
-    remaining: ended ? [] : (acs.length
-      ? acs.filter((a) => !passedIds.has(a.id)).map((a) => `${a.id}：${cutB(a.gist, cap.gist)}`)
-      : open.filter((r) => r.prefix === 'D').slice(0, 4).map((r) => `${r.id} 待验：${cutB(r.desc, cap.gist)}`)),
+    remaining: ended ? [] : (() => {
+      const list = acs.length
+        ? acs.filter((a) => !passedIds.has(a.id)).map((a) => `${a.id}：${cutB(a.gist, cap.gist)}`)
+        : open.filter((r) => r.prefix === 'D').slice(0, 4).map((r) => `${r.id} 待验：${cutB(r.desc, cap.gist)}`)
+      return list.length > cap.rem ? [...list.slice(0, cap.rem), `+${list.length - cap.rem} more`] : list
+    })(),
     next: (() => {
       if (ended) return '建议下一步：无需续跑（工单已收口）；如需续作请 ticket_init 新开工单'
       const tail = blockingIds.length ? `（阻塞 ${blockingIds.slice(0, 3).join('/')} 未核销）` : ''
       return cutB(`建议下一步：${NEXT_HINT[t.fm.step] || '按当前 step 推进'}${tail}`, cap.next)
     })(),
   })
-  const CAPS = [{ ev: 120, gist: 64, next: 220, open: 12 }, { ev: 80, gist: 40, next: 180, open: 8 }, { ev: 48, gist: 24, next: 140, open: 6 }, { ev: 28, gist: 14, next: 100, open: 4 }]
+  const CAPS = [{ ev: 120, gist: 64, next: 220, open: 12, rem: 12 }, { ev: 80, gist: 40, next: 180, open: 8, rem: 8 }, { ev: 48, gist: 24, next: 140, open: 6, rem: 6 }, { ev: 28, gist: 14, next: 100, open: 4, rem: 4 }]
   let out = build(CAPS[0])
   for (const cap of CAPS.slice(1)) {
     if (Buffer.byteLength(JSON.stringify(out, null, 1)) <= 1024) break
