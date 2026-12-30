@@ -9,6 +9,7 @@ export const inject = ['tools', 'webServer']
 import {
   initTicket, transition, handoff, board, loadSquads, resolveWorkspace, lossless, lessonsHealth,
 } from './lib/ticket-store.js'
+import { ticketResume } from './lib/ticketResume.js'
 import { verify } from './lib/verifier.js'
 import { prepareWorkspace, previewStart, previewStop, previewStatus, readProject, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX } from './lib/project-store.js'
 import { loadModes } from './lib/mode-store.js'
@@ -246,6 +247,29 @@ const HEALTH_SCHEMA = {
     deadLinks: { type: 'array', items: HEALTH_DEADLINK },
     stale: { type: 'array', items: HEALTH_STALE },
     adoption: ADOPTION_STATS, caps: S.str,
+  },
+}
+
+/* WI-2026-0121 — ticket_resume（只读恢复摘要）返回：五要素 + ended 式样。
+ * handoffs=末两棒（who=role·step·时间缩写）；open/blocking=registry 未决编号与阻塞子集；
+ * test={cmd,last}（last 无数字为 null）；remaining=剩余 AC/未完成项（ended 票恒 []）；
+ * endedNote 仅 ended 票在场；next=一行「建议下一步」。字段按 lib/ticketResume.js 实际 return 审计（0049 先例）。 */
+const RESUME_HANDOFF = {
+  type: 'object', additionalProperties: false, required: ['who', 'verdict', 'ev'],
+  properties: { who: S.str, verdict: S.str, ev: S.str },
+}
+const RESUME_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['id', 'ended', 'status', 'step', 'assignee', 'handoffs', 'open', 'blocking', 'test', 'remaining', 'next'],
+  properties: {
+    id: S.str, ended: S.bool, status: S.str, step: S.str, assignee: S.str,
+    handoffs: { type: 'array', items: RESUME_HANDOFF },
+    open: S.strArr, blocking: S.strArr,
+    test: {
+      type: 'object', additionalProperties: false, required: ['cmd', 'last'],
+      properties: { cmd: S.str, last: { oneOf: [{ type: 'string' }, { type: 'null' }] } },
+    },
+    remaining: S.strArr, next: S.str, endedNote: S.str,
   },
 }
 
@@ -549,10 +573,24 @@ ctx.tools.register(defineTool({
     parameters: { workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' } },
     output: { schema: HEALTH_SCHEMA, render: (_a, v) => JSON_OUT(v) },
     isConcurrencySafe: () => true,
-    async execute(args, exec) {
+  async execute(args, exec) {
       return lj(lessonsHealth)(ws(ctx, args, exec))
     },
   }), 'autowonder: ticket_lessons_health')
+
+  ctx.tools.register(defineTool({
+    name: 'ticket_resume',
+    description: '轻量恢复摘要（只读）：换会话续跑前先看本工具，不必读 15KB HANDOFF。参数 {workspace, id} → ≤1KB 结构化摘要五要素：①当前 status/step/assignee ②末两棒 handoff 结论+证据引用 ③未决编号（open R/D/DEF/A 与阻塞子集，从 registry.json 读）④测试命令与最近一轮数字（test-report 摘读，缺失回退 HANDOFF）⑤剩余 AC/未完成项；末尾一行「建议下一步」（M-18 派生提示轻量版）。done/cancelled 票输出 ended 标记式样防误报。全程零写回（只读 TICKET frontmatter/HANDOFF/registry/test-report，不新造状态）。',
+    parameters: {
+      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' },
+      id: { type: 'string', required: true, description: '工单 ID' },
+    },
+    output: { schema: RESUME_SCHEMA, render: (_a, v) => JSON_OUT(v) },
+    isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      return lj(ticketResume)(ws(ctx, args, exec), args.id)
+    },
+  }), 'autowonder: ticket_resume')
 
   // HTTP for the Web board: thin adapter over the pure route handlers in lib/routes.js.
   const deps = defaultDeps(ctx)
