@@ -31,6 +31,15 @@ test('契约同步机检: docs/classify-contract.md == renderClassifyContract()�
   )
 })
 
+test('0114 ⑤ 换行转义: 渲染层把样例内真实换行转义为 ⏎，契约表行不断裂（0109 R-1：规则4 样例含 \\n\\n）', () => {
+  const tableRows = renderClassifyContract().split('\n').filter((l) => l.startsWith('| '))
+  assert.ok(tableRows.length >= CLASSIFY_RULES.length + 1, '表行数覆盖规则表+兜底行')
+  const rule4 = tableRows.find((l) => l.startsWith('| 4 |'))
+  assert.ok(rule4, '规则4 表行在场')
+  assert.ok(rule4.includes('⏎'), '规则4 样例内换行被渲染层转义为 ⏎（未转义时该行断裂成多物理行）')
+  assert.ok(rule4.includes('3 !== 4'), '样例尾部片段仍在同一表行内（视觉不断裂，给下一棒可视对比）')
+})
+
 test('fixture 同步机检: 每条规则 ≥1 条触发样例，且样例真实路由到本规则（按序首个命中口径）', () => {
   assert.ok(CLASSIFY_RULES.length >= 1, '规则表不得为空')
   for (const rule of CLASSIFY_RULES) {

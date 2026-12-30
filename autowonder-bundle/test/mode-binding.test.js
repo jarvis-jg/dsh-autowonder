@@ -13,7 +13,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -41,6 +41,23 @@ test('modeIds 迁移: 旧数据（缺字段）唯一项目 → 绑 IT 交付模�
     const after = await readFile(join(ws, PROJECTS_FILE), 'utf8')
     await listProjects(ws)
     assert.equal(await readFile(join(ws, PROJECTS_FILE), 'utf8'), after, '第二次读零写（幂等）')
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('modeIds 迁移: .bak 备份失败（同路径被目录占位 EISDIR）→ 异常传播停机，projects.json 字节不变（0114 ③=0110 R-1：备份失败即停=行为）', async () => {
+  const ws = await mkWs()
+  try {
+    const oldRaw = `${JSON.stringify([baseProject], null, 2)}\n`
+    await writeFile(join(ws, PROJECTS_FILE), oldRaw)
+    // EISDIR 注入：同路径 .bak 被目录占位 → 仅备份这一步必然失败，后续 atomicWrite 不受影响，
+    // 是区分「备份吞错后继续写」与「备份传播即停」的判别点（吞错版会静默迁移成功 → 本测红）。
+    await mkdir(join(ws, `${PROJECTS_FILE}.bak`), { recursive: true })
+    await assert.rejects(
+      listProjects(ws),
+      (e) => e && (e.code === 'EISDIR' || /\.bak/.test(String(e.path || e.message || e))),
+      '备份失败必须向上传播（0110 R-1：注释「备份失败即停：绝不无备份改写」必须等于行为）'
+    )
+    assert.equal(await readFile(join(ws, PROJECTS_FILE), 'utf8'), oldRaw, '停机后 projects.json 字节不变（绝不无备份改写）')
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 

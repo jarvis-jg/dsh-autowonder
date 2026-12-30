@@ -86,9 +86,9 @@ export const CLASSIFY_FALLBACK = {
   examples: ['EBUSY: resource busy', '分段失败：订单没建出来', ''],
 }
 
-/** 表格单元转义：正则源码含 | 会破 markdown 表列。 */
+/** 表格单元转义：正则源码含 | 会破 markdown 表列；样例内真实换行会破 markdown 表行（0109 R-1）。 */
 function cell(text) {
-  return text.replaceAll('|', '\\|')
+  return text.replaceAll('|', '\\|').replace(/\r\n|\r|\n/g, '⏎')
 }
 
 /**

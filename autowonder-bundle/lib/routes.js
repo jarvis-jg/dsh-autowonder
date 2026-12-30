@@ -642,8 +642,9 @@ export async function handle(request, deps, opts = {}) {
     // BUDGET——徽章是 best-effort 数据面，配置损坏绝不把看板打成 400（静默降级契约）。
     let budget = CONCURRENCY_BUDGET
     try {
-      // WI-2026-0110：值源升级=全局单源（lib/global-config.js，含一次性迁移）；任何读不到/损坏/
-      // 语义垃圾 → 回落 CONCURRENCY_BUDGET——徽章 best-effort，配置损坏绝不把看板打成 400。
+      // WI-2026-0110：值源升级=全局单源（lib/global-config.js 只读；此处零参调用=不带迁移候选，
+      // 徽章路径不触发一次性迁移——迁移由配置页首读传旧路径候选时才触发，0110 R-3 措辞收窄）；
+      // 任何读不到/损坏/语义垃圾 → 回落 CONCURRENCY_BUDGET——徽章 best-effort，配置损坏绝不把看板打成 400。
       const cfg = await deps.readConfig()
       if (Number.isInteger(cfg?.config?.concurrency)) budget = cfg.config.concurrency
     } catch { /* config 不可用 → 默认预算，徽章数据面从不阻断看板 */ }

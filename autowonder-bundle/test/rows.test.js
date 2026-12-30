@@ -66,7 +66,13 @@ test('patch declares exactly the five D1 rows in order, all default-on (no disab
 
 test('every row name resolves through package.json exports to an existing entry file', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '3.19.0', '版本锚点（WI-2026-0112 minor：A-n 定稿门禁——ticket_transition 的 planning→implementing（design+plan→implement）在有未决假设（open A-n）时拒绝（ERR_ASSUMPTIONS_OPEN，hint 列编号+看板「接受/推翻」闭环指引），迁移成功输出 assumptionsConfirmed 条数标记（accepted 数）；handoff autoAdvance 从 design+plan 推 implement 同拦（独立写盘路径不拦即绕过）；solo/dev-review/quickfix 与 decision/nurse-mgmt 序列零影响；上一锚 3.18.1 = 0109 classify 规则表单一数据源（patch，rebase 后由 3.17.1 重定）；再上 3.18.0 = 0110 多工作区数据错位修复（minor）；再上 3.17.0 = 0106 Playwright E2E 测试基建（minor））')
+  assert.equal(pkg.version, '3.19.1', '版本锚点（WI-2026-0114 patch：bundle 微项批七件清账——①package-lock 顶层 name/version 随 bump 同步+lock==pkg 机检防回潮（0106 P-1）②run.js textAt MUT- 死分支留注释收口（0106 P-2）③迁移备份失败异常传播=「备份失败即停」注释（0110 R-1）④GET /concurrency 徽章读注释收窄=只读零候选不触发迁移（0110 R-3）⑤classify 契约 cell() 换行转义 ⏎+契约重渲染（0109 R-1）⑥handoff 路径重复 notifyTicketChanged 去重恰一次（0112 P-1）⑦mode-init 跨秒时间戳归一加固（测试面）。语义零变化；上一锚 3.19.0 = 0112 A-n 定稿门禁（minor：ticket_transition 的 planning→implementing（design+plan→implement）在有未决假设（open A-n）时拒绝（ERR_ASSUMPTIONS_OPEN，hint 列编号+看板「接受/推翻」闭环指引），迁移成功输出 assumptionsConfirmed 条数标记（accepted 数）；handoff autoAdvance 从 design+plan 推 implement 同拦（独立写盘路径不拦即绕过）；solo/dev-review/quickfix 与 decision/nurse-mgmt 序列零影响）；再上 3.18.1 = 0109 classify 规则表单一数据源（patch，rebase 后由 3.17.1 重定）；再上 3.18.0 = 0110 多工作区数据错位修复（minor）；再上 3.17.0 = 0106 Playwright E2E 测试基建（minor））')
+  // 0114 ①（0106 P-1）：package-lock 顶层与 packages."" 的 name/version 必须与 package.json 同步
+  //（lock 顶层版本无约束作用，但失同步会让 npm install 之外的读者拿到过期版本号——本机检防回潮）。
+  const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'))
+  assert.equal(lock.name, pkg.name, 'package-lock 顶层 name 与 package.json 同步（0114 ①）')
+  assert.equal(lock.version, pkg.version, 'package-lock 顶层 version 与 package.json 同步（0114 ①）')
+  assert.equal(lock.packages?.['']?.version, pkg.version, 'package-lock packages."" version 与 package.json 同步（0114 ①）')
   for (const [, name] of PATCH_ROWS.slice(1)) {
     const sub = '.' + name.slice('@local/dsh-autowonder'.length) // './projects'
     const entry = pkg.exports[sub]
