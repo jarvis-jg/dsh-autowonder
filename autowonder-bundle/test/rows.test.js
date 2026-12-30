@@ -66,7 +66,7 @@ test('patch declares exactly the five D1 rows in order, all default-on (no disab
 
 test('every row name resolves through package.json exports to an existing entry file', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '3.19.0', '版本锚点（WI-2026-0112 minor：A-n 定稿门禁——ticket_transition 的 planning→implementing（design+plan→implement）在有未决假设（open A-n）时拒绝（ERR_ASSUMPTIONS_OPEN，hint 列编号+看板「接受/推翻」闭环指引），迁移成功输出 assumptionsConfirmed 条数标记（accepted 数）；handoff autoAdvance 从 design+plan 推 implement 同拦（独立写盘路径不拦即绕过）；solo/dev-review/quickfix 与 decision/nurse-mgmt 序列零影响；上一锚 3.18.1 = 0109 classify 规则表单一数据源（patch，rebase 后由 3.17.1 重定）；再上 3.18.0 = 0110 多工作区数据错位修复（minor）；再上 3.17.0 = 0106 Playwright E2E 测试基建（minor））')
+  assert.equal(pkg.version, '3.19.2', '版本锚点（WI-2026-0113 patch：0092 顺延两件——等号测 --snapshot 改非默认路径锁等号值语义（0092 R-5，突变 M-A 不再存活）+ code-review SKILL 常见坑补护栏夹具双形态一行（0092 K-3/0087 P-1 同族第二现）；测试面+文档，运行时行为零变化；版本重定：3.19.1 已被并跑的 WI-2026-0114 分支（微项批七件）占用，按 0109 先例取 3.19.2，评审终裁；上一锚 3.19.0 = 0112 minor：A-n 定稿门禁——ticket_transition 的 planning→implementing（design+plan→implement）在有未决假设（open A-n）时拒绝（ERR_ASSUMPTIONS_OPEN，hint 列编号+看板「接受/推翻」闭环指引），迁移成功输出 assumptionsConfirmed 条数标记（accepted 数）；handoff autoAdvance 从 design+plan 推 implement 同拦（独立写盘路径不拦即绕过）；solo/dev-review/quickfix 与 decision/nurse-mgmt 序列零影响；再上 3.18.1 = 0109 classify 规则表单一数据源（patch，rebase 后由 3.17.1 重定）；再上 3.18.0 = 0110 多工作区数据错位修复（minor）；再上 3.17.0 = 0106 Playwright E2E 测试基建（minor））')
   for (const [, name] of PATCH_ROWS.slice(1)) {
     const sub = '.' + name.slice('@local/dsh-autowonder'.length) // './projects'
     const entry = pkg.exports[sub]
