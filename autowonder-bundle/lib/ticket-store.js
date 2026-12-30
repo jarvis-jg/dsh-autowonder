@@ -12,7 +12,7 @@
 import { readFile, writeFile, rename, copyFile, unlink, mkdir, readdir, stat, rm, cp } from 'node:fs/promises'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { execFile } from 'node:child_process'
-import { join, resolve, basename } from 'node:path'
+import { join, resolve, basename, isAbsolute } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { promisify } from 'node:util'
 
@@ -1181,16 +1181,23 @@ export async function recordAdoption(ws, ticketId, rows) {
     .map((r) => ({ lesson: String(r?.lesson || '').toUpperCase(), adopted: Array.isArray(r?.adopted) ? [...new Set(r.adopted.filter((x) => ADOPTED_REF_RE.test(x)))] : [] }))
     .filter((r) => /^[KP]-\d+$/.test(r.lesson) && r.adopted.length)
   const records = clean.reduce((n, r) => n + r.adopted.length, 0)
-  if (!records) return { records: 0, changed: 0 }
   const file = ADOPTION_FILE(ws)
-  await mkdir(join(file, '..'), { recursive: true })
+  // R-2（0120 评审轮 1）：零行也要走 strip 路径——lessons.md 已删 adopted 行的重折必须清掉本票旧块
+  // （有→无迁移）；文件不在场且零行才是真正的零写盘。
+  if (!existsSync(file)) {
+    if (!records) return { records: 0, changed: 0 }
+    await mkdir(join(file, '..'), { recursive: true })
+  }
   const cur = existsSync(file) ? await readFile(file, 'utf8') : ADOPTION_HEADER
   const begin = `<!-- ${ticketId}:begin -->`, end = `<!-- ${ticketId}:end -->`
   const stripped = cur.replace(new RegExp(`\\n*${escapeRe(begin)}[\\s\\S]*?${escapeRe(end)}\\n*`, 'g'), '\n').replace(/\s+$/, '')
-  const ts = nowLocal()
-  const block = [begin, '| 收口票 | 本票条目 | 采纳的 hint（id@来源票） | 时间 |', '|---|---|---|---|',
-    ...clean.flatMap((r) => r.adopted.map((ref) => `| ${ticketId} | ${r.lesson} | ${ref} | ${ts} |`)), end].join('\n')
-  const next = `${stripped}\n\n${block}\n`
+  let next = `${stripped}\n`
+  if (clean.length) {
+    const ts = nowLocal()
+    const block = [begin, '| 收口票 | 本票条目 | 采纳的 hint（id@来源票） | 时间 |', '|---|---|---|---|',
+      ...clean.flatMap((r) => r.adopted.map((ref) => `| ${ticketId} | ${r.lesson} | ${ref} | ${ts} |`)), end].join('\n')
+    next = `${stripped}\n\n${block}\n`
+  }
   if (next === cur) return { records, changed: 0 }
   await atomicWrite(file, next)
   return { records, changed: 1 }
@@ -1265,9 +1272,12 @@ export async function lessonsHealth(ws) {
       out.counts.deadLink += 1
       for (const it of items) implicated.add(`${it.id}@${from}`)
     }
-    // 头部 repo= 失效：块级过期，不连坐条目（repo=? 为旧格式缺省，跳过）。
+    // 头部 repo= 失效：块级过期，不连坐条目（repo=? 为旧格式缺省，跳过）。R-1（0120 评审轮 1）：
+    // 相对 repo= 一律锚定工作区根解析（isAbsolute 守卫——join 对绝对第二参数是拼接不是原值返回），
+    // 与宿主进程 cwd 无关；报告 path 保持原文写法。
     const repoRef = (body.match(/^squad=.*\brepo=(\S+)$/m) || [])[1]
-    if (repoRef && repoRef !== '?' && !checkPath(repoRef)) {
+    const repoAbs = repoRef && repoRef !== '?' ? (isAbsolute(repoRef) ? repoRef : join(ws, repoRef)) : null
+    if (repoAbs && !checkPath(repoAbs)) {
       out.stale.push({ from, path: repoRef, where: 'header-repo' })
       out.counts.stale += 1
     }
@@ -1322,8 +1332,11 @@ export async function lessonsHealth(ws) {
     }
   }
   for (const [nt, group] of titleGroups) {
-    if (group.length < 2) continue
-    out.duplicates.push({ normalizedTitle: nt, froms: [...new Set(group.map((g) => g.from))], items: group.map(({ id, from }) => ({ id, from })) })
+    const froms = [...new Set(group.map((g) => g.from))]
+    // R-3（0120 评审轮 1）：①口径=「跨票同题」（docs 契约原文）——单票组不算（同票同编号同题由②接住，
+    // 双计消除）；跨票组照旧整组入发现。
+    if (group.length < 2 || froms.length < 2) continue
+    out.duplicates.push({ normalizedTitle: nt, froms, items: group.map(({ id, from }) => ({ id, from })) })
     out.counts.duplicate += 1
     for (const g of group) implicated.add(`${g.id}@${g.from}`)
   }
