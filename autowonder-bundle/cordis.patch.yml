@@ -8,6 +8,7 @@
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.20.1（WI-2026-0122）：lessons 病灶修复批（S·dev-review 双面）——索引面 ①重复组同题组标注（[同题组:xN]，组保持检出如实申报）②死链 5 块整块移索引文末归档段（块标记原样，内容零删除）③PHASE-FINAL repo= 修正 playground/note-helper ④旧格式 3 条归一标准式样（297 bullet 全入解析面）；bundle ⑤handoff autoAdvance done 路径 indexLessons 吞错 catch 加 console.debug（返回形状零变化；lib/ 运行时改动需宿主重启生效）。
 #   · 版本 v3.20.0（WI-2026-0120）：lessons 健康体检 + 采纳台账最小闭环（《优化方向.md》表 #1）——
 #     新工具 ticket_lessons_health（只读）：扫 _lessons/index.md 出分级报告（重复=跨票同题/
 #     同票同编号多次折入；死链=引用不存在票号，索引块源票消失整块连坐；过期=header repo= 失效
