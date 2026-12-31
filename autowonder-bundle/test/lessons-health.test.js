@@ -337,3 +337,51 @@ test('0120-R3 重复①口径=跨票同题：同票同题不判①；同票同�
     assert.equal(dup2.items.length, 2)
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
+
+/* ── WI-2026-0128：归档段感知（0122 评审 P-1）——`## 归档（死链块…）` 段内块单列 archived，不入 deadLink ── */
+
+/** 归档段夹具：活跃块（源票在场）+ PHASE-9 块（源票消失，含 body 死引/失效 repo/路径/跨票同题噪声）。 */
+async function writeArchiveIndex(ws, withHeading) {
+  const stub = '---\nid: WI-2099-0301\n---\n\nstub\n'
+  await writeFile(join(ws, 'tickets', 'WI-2099-0301', 'TICKET.md'), stub)
+  const lines = [
+    '# 经验库 — 按工单汇总', '',
+    '<!-- WI-2099-0301:begin -->', '## WI-2099-0301 — 活跃票', '', 'squad=solo size=S repo=?', '',
+    '- **K-1 活跃健康条目**：无病灶条目\n  <!-- tags: -->', '',
+    '<!-- WI-2099-0301:end -->', '',
+  ]
+  if (withHeading) lines.push('## 归档（死链块，源票已不存在）', '')
+  lines.push(
+    '<!-- PHASE-9:begin -->', '## PHASE-9 — 归档死链', '', 'squad=— size=— repo=/nope/repo-gone', '',
+    '- **K-9 活跃健康条目**：源票已不在，还引 WI-2099-0999 与 tickets/WI-2099-0001/evidence/gone.md\n  <!-- tags: -->', '',
+    '<!-- PHASE-9:end -->', '',
+  )
+  await writeFile(join(ws, 'tickets', '_lessons', 'index.md'), lines.join('\n'))
+  return ws
+}
+
+test('0128-① 归档段感知：段内块单列 archived——deadLink/stale/duplicate/healthy 全不入（0122 P-1）', async () => {
+  const ws = await writeArchiveIndex(await tmpWs(), true)
+  try {
+    const r = await lessonsHealth(ws)
+    assert.equal(r.counts.archived, 1, '归档段块单列 archived 计数（fixture RED：实现前 counts.archived 缺省）')
+    assert.deepEqual(r.archived, ['PHASE-9'], 'archived 清单=归档段块源')
+    assert.equal(r.counts.deadLink, 0, '归档段源票消失不再计 deadLink（修复前 1：header 死链+条目连坐）')
+    assert.equal(r.counts.stale, 0, '归档段失效 repo=/路径不再核 stale')
+    assert.equal(r.counts.duplicate, 0, '归档段条目不参与重复分组（与活跃块同题不再误判跨票同题）')
+    assert.equal(r.counts.healthy, 1, 'healthy 口径=活跃段无病灶条目；归档条目既非健康也非病灶（口径变化如实申报）')
+    assert.equal(r.totalTickets, 2, 'totalTickets 保持全集口径（含归档段）——变化如实申报')
+    assert.equal(r.totalItems, 2, 'totalItems 保持全集口径（含归档段条目）——变化如实申报')
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('0128-② 归档段判据=段标题行在场：无 `## 归档（死链块…）` 标题时同块照常判死链（降级对照）', async () => {
+  const ws = await writeArchiveIndex(await tmpWs(), false)
+  try {
+    const r = await lessonsHealth(ws)
+    assert.equal(r.counts.archived, 0, '无归档段标题 → archived 0（缺省面）')
+    assert.deepEqual(r.archived, [])
+    assert.equal(r.counts.deadLink, 1, '同一 PHASE-9 块在段外照旧判死链（源票消失 header 死链）——判据是段标题行，不是块形态')
+    assert.equal(r.counts.healthy, 0, '段外死链连坐照旧（出处不可考）')
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
