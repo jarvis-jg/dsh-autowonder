@@ -138,11 +138,24 @@ const NURSE = {
   roles: ['dental-nurse-supervisor', 'ppt-expert'],
 }
 
-/** 装载插件：执行 tool/routes effect（service 入口），桥事件已由 apply 内 ctx.on 挂好。 */
-async function boot({ duplicates = false } = {}) {
+/**
+ * 装载插件：执行 tool/routes effect（service 入口），桥事件已由 apply 内 ctx.on 挂好。
+ * WI-2026-0108 扩展（均可选，缺省保持 0053 原行为）：getOverrides 注入 stub 服务
+ * （workspaceRegistry / workingDirectory）；modeScan 传入 0108 恢复扫描重试参数
+ * （生产默认有界，测试传微小值避免拖慢套件）；extraProfiles 在 apply 前落盘
+ * dispatcher profile（晚就绪场景 profile 必须先于扫描重试轮存在）。
+ */
+async function boot({ duplicates = false, getOverrides = null, modeScan = null, extraProfiles = null } = {}) {
   const dataDir = await tmpDataDir()
   const ctx = mockCtx({ duplicates })
-  await apply(ctx, { dataDir })
+  if (extraProfiles) {
+    for (const p of extraProfiles) {
+      await mkdir(join(dataDir, p.id), { recursive: true })
+      await writeFile(join(dataDir, p.id, 'profile.json'), JSON.stringify(p))
+    }
+  }
+  if (getOverrides) ctx.get = (name) => (Object.hasOwn(getOverrides, name) ? getOverrides[name] : undefined)
+  await apply(ctx, modeScan ? { dataDir, modeScan } : { dataDir })
   for (const label of ['digital-humans: tool', 'digital-humans: http routes']) {
     const eff = ctx.effects.find((e) => e.label === label)
     assert.ok(eff, `${label} effect 经 ctx.effect 正门登记`)
@@ -338,4 +351,79 @@ test('重启恢复（AC4）：apply 尾部扫描 registry 枚举工作区 modes.
     assert.deepEqual(modeRegs(ctx2), [], '损坏 modes.json → 跳过不炸（DR-5 兜底方向）')
     assert.equal(await readFile(join(ws, 'modes.json'), 'utf8'), 'CORRUPT{{{', '绝不写回')
   } finally { await rm(ws, { recursive: true, force: true }); await rm(dataDir, { recursive: true, force: true }) }
+})
+
+/** WI-2026-0108 — 晚就绪登记册 stub：前 readyAfterCalls 次 list() 返回空表/抛错，此后返回真实工作区。 */
+function lateReadyRegistry(ws, { readyAfterCalls = 2, early = 'empty' } = {}) {
+  let calls = 0
+  return {
+    list() {
+      calls++
+      if (calls <= readyAfterCalls) {
+        if (early === 'throw') throw new Error('workspace registry is not started yet') // rc.2 init 未完成实证路径（requireState）
+        return []
+      }
+      return [{ defaultEnvironmentId: 'env-1', title: 'ws' }]
+    },
+    environments: { mainDirectory: (id) => (id === 'env-1' ? ws : undefined) },
+  }
+}
+
+const AW_DISPATCHER = {
+  id: 'aw-dispatcher', name: '调度员', enabled: true, order: 1,
+  persona: { role: '交付调度' },
+}
+const IT_MODE = {
+  id: 'it', name: 'IT 交付模式', builtin: false, enabled: true,
+  dispatcher: 'aw-dispatcher', roles: ['aw-dispatcher'],
+}
+
+test('重启恢复晚就绪（0108 AC-1）：registry list 先空/先抛后就绪 → 有限重试最终完成 dh-mode-it / dh-mode-nurse 注册', async () => {
+  // 子场景一：list 先返回 []（票面 AC-1 措辞「先空后有」）；aw-dispatcher profile 经 extraProfiles 先于扫描落盘
+  const ws1 = await mkdtemp(join(tmpdir(), 'dh-recover-late-'))
+  try {
+    await writeFile(join(ws1, 'modes.json'), JSON.stringify([IT_MODE, NURSE]))
+    const b1 = await boot({
+      getOverrides: { workspaceRegistry: lateReadyRegistry(ws1, { readyAfterCalls: 2, early: 'empty' }) },
+      modeScan: { maxAttempts: 6, delaysMs: [10, 10, 10, 10, 10], deadlineMs: 2000 },
+      extraProfiles: [AW_DISPATCHER],
+    })
+    await waitFor(() => liveModeIds(b1.ctx).includes('dh-mode-it') && liveModeIds(b1.ctx).includes('dh-mode-nurse'), 3000, 'list 先空后有 → 有限重试最终注册')
+  } finally { await rm(ws1, { recursive: true, force: true }) }
+  // 子场景二：list 先抛（0.4.0-rc.2 实证路径：init 未完成 requireState 抛 'workspace registry is not started yet'）
+  const ws2 = await mkdtemp(join(tmpdir(), 'dh-recover-throw-'))
+  try {
+    await writeFile(join(ws2, 'modes.json'), JSON.stringify([IT_MODE, NURSE]))
+    const b2 = await boot({
+      getOverrides: { workspaceRegistry: lateReadyRegistry(ws2, { readyAfterCalls: 2, early: 'throw' }) },
+      modeScan: { maxAttempts: 6, delaysMs: [10, 10, 10, 10, 10], deadlineMs: 2000 },
+      extraProfiles: [AW_DISPATCHER],
+    })
+    await waitFor(() => liveModeIds(b2.ctx).includes('dh-mode-it') && liveModeIds(b2.ctx).includes('dh-mode-nurse'), 3000, 'list 先抛后有 → 有限重试最终注册')
+  } finally { await rm(ws2, { recursive: true, force: true }) }
+})
+
+test('重启恢复扑空显式化（0108 AC-2）：登记册始终不可得/始终为空 → 明确 warn 含枚举目录清单；cwd 兜底注册保持', async () => {
+  // cwd 兜底目录：真实含 modes.json（兼证 cwd 兜底行为不回退 + 告警含该目录）
+  const ws = await mkdtemp(join(tmpdir(), 'dh-recover-cwd-'))
+  try {
+    await writeFile(join(ws, 'modes.json'), JSON.stringify([IT_MODE, NURSE]))
+    // 子场景一：list 始终抛（init 永不完成）→ 超限 warn；cwd 兜底仍完成 nurse 注册
+    const brokenReg = { list() { throw new Error('workspace registry is not started yet') } }
+    const b1 = await boot({
+      getOverrides: { workspaceRegistry: brokenReg, workingDirectory: { cwd: ws } },
+      modeScan: { maxAttempts: 3, delaysMs: [5, 5], deadlineMs: 200 },
+      extraProfiles: [AW_DISPATCHER],
+    })
+    await waitFor(() => liveModeIds(b1.ctx).includes('dh-mode-nurse'), 2000, 'cwd 兜底注册保持（nurse，dispatcher=预置护士主管）')
+    await waitFor(() => b1.ctx.warnings.some((w) => w.includes('恢复扫描') && w.includes(ws)), 2000, '超限后明确 warn 且含枚举到的目录清单')
+    // 子场景二：list 始终返回 []（始终为空）→ 同样显式 warn 不静默
+    const emptyReg = { list() { return [] } }
+    const b2 = await boot({
+      getOverrides: { workspaceRegistry: emptyReg, workingDirectory: { cwd: ws } },
+      modeScan: { maxAttempts: 3, delaysMs: [5, 5], deadlineMs: 200 },
+      extraProfiles: [AW_DISPATCHER],
+    })
+    await waitFor(() => b2.ctx.warnings.some((w) => w.includes('恢复扫描') && w.includes(ws)), 2000, '始终为空同样显式 warn')
+  } finally { await rm(ws, { recursive: true, force: true }) }
 })
