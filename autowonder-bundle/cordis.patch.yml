@@ -8,6 +8,12 @@
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.22.0（WI-2026-0128）：api( 调用点守卫 + lessonsHealth 归档段感知（0126/0122 候补两件，S）——
+#     守卫（测试面）：面板 loader 命名约定机检三信号 registry/helper/retry，约定外 fetch* 命名即红
+#     （突变式 RED=合成夹具穿透，不改真实 client.js）；归档段感知（lib/ticket-store.js）：
+#     ## 归档（死链块…）段带内块单列 archived 计数+清单、不入 deadLink（0122 评审 P-1），
+#     totalTickets/totalItems 保持全集口径；output schema 照实扩展（0049 系）+docs 口径同步；
+#     真实索引 deadLink 5→0、archived=5。lib/ 运行时改动需宿主重启生效。
 #   · 版本 v3.21.0（WI-2026-0121）：ticket_resume 轻量恢复摘要（《优化方向.md》表 #3，S）——
 #     新工具（只读）：参数 {workspace, id} → ≤1KB 结构化摘要五要素（①status/step/assignee
 #     ②末两棒 handoff 结论+证据引用 ③未决编号 open R/D/DEF/A+阻塞子集 ④测试命令与最近
