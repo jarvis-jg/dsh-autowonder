@@ -213,7 +213,8 @@ const TEST_OUTPUT_SCHEMA = {
 }
 
 /* WI-2026-0120 — ticket_lessons_health（只读体检）返回并集：分级报告 + adoption 台账统计面（可选）。
- * 精确声明照 0049 先例；item=条目编号（body/header 归属不到条目时缺省）；caps=stale 检查达上限提示。 */
+ * 精确声明照 0049 先例；item=条目编号（body/header 归属不到条目时缺省）；caps=stale 检查达上限提示；
+ * archived=归档段（## 归档（死链块…））块源清单+计数、不入 deadLink（WI-2026-0128，0122 评审 P-1）。 */
 const HEALTH_ITEM_REF = {
   type: 'object', additionalProperties: false, required: ['id', 'from'],
   properties: { id: S.str, from: S.str },
@@ -236,12 +237,13 @@ const ADOPTION_STATS = {
 }
 const HEALTH_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['workspace', 'file', 'totalTickets', 'totalItems', 'counts', 'duplicates', 'deadLinks', 'stale', 'healthy', 'checkedAt'],
+  required: ['workspace', 'file', 'totalTickets', 'totalItems', 'counts', 'duplicates', 'deadLinks', 'stale', 'healthy', 'checkedAt', 'archived'],
   properties: {
     workspace: S.str, file: S.str, totalTickets: S.num, totalItems: S.num, healthy: S.num, checkedAt: S.str,
+    archived: S.strArr,
     counts: {
-      type: 'object', additionalProperties: false, required: ['duplicate', 'deadLink', 'stale', 'healthy'],
-      properties: { duplicate: S.num, deadLink: S.num, stale: S.num, healthy: S.num },
+      type: 'object', additionalProperties: false, required: ['duplicate', 'deadLink', 'stale', 'healthy', 'archived'],
+      properties: { duplicate: S.num, deadLink: S.num, stale: S.num, healthy: S.num, archived: S.num },
     },
     duplicates: { type: 'array', items: HEALTH_DUPLICATE },
     deadLinks: { type: 'array', items: HEALTH_DEADLINK },
@@ -569,7 +571,7 @@ ctx.tools.register(defineTool({
 
   ctx.tools.register(defineTool({
     name: 'ticket_lessons_health',
-    description: 'lessons 健康体检（只读）：扫 tickets/_lessons/index.md 输出分级报告——重复条目（跨票同题 / 同票同编号多次折入）、死链（引用不存在的票，含索引块源票已消失，整块条目连坐）、过期条目（头部 repo= 路径失效〔块级〕与工作区内可核验路径失效；/tmp 与外来相对路径不核）、健康条数；adoption.md 在场时附采纳台账统计面。全程零写回（1 次 readFile + tickets/ readdir + 限额 stat；查询预算：文件读 ≤3），不做修复——修复另票。口径详见 autowonder-bundle/docs/lessons-health.md。',
+    description: 'lessons 健康体检（只读）：扫 tickets/_lessons/index.md 输出分级报告——重复条目（跨票同题 / 同票同编号多次折入）、死链（引用不存在的票，含索引块源票已消失，整块条目连坐）、过期条目（头部 repo= 路径失效〔块级〕与工作区内可核验路径失效；/tmp 与外来相对路径不核）、健康条数；归档段（## 归档（死链块…））块单列 archived 计数与清单、不入死链（0122 评审 P-1）；adoption.md 在场时附采纳台账统计面。全程零写回（1 次 readFile + tickets/ readdir + 限额 stat；查询预算：文件读 ≤3），不做修复——修复另票。口径详见 autowonder-bundle/docs/lessons-health.md。',
     parameters: { workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' } },
     output: { schema: HEALTH_SCHEMA, render: (_a, v) => JSON_OUT(v) },
     isConcurrencySafe: () => true,

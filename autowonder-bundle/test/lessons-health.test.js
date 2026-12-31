@@ -72,7 +72,7 @@ test('0120-① 体检分级：重复/死链/过期/健康 各命中且口径正�
     const r = await lessonsHealth(ws)
     assert.equal(r.totalTickets, 3)
     assert.equal(r.totalItems, 6)
-    assert.deepEqual(r.counts, { duplicate: 2, deadLink: 2, stale: 3, healthy: 1 })
+    assert.deepEqual(r.counts, { duplicate: 2, deadLink: 2, stale: 3, healthy: 1, archived: 0 })
     // 重复：1 跨票同题（normalizedTitle 去（role）标记）+ 1 同票同编号
     const cross = r.duplicates.find((d) => d.normalizedTitle === '进程纪律')
     assert.deepEqual(cross.froms.sort(), ['WI-2099-0001', 'WI-2099-0002'])
@@ -117,7 +117,8 @@ test('0120-① 缺索引优雅降级：零崩溃零发现', async () => {
     const r = await lessonsHealth(ws)
     assert.equal(r.totalTickets, 0)
     assert.equal(r.totalItems, 0)
-    assert.deepEqual(r.counts, { duplicate: 0, deadLink: 0, stale: 0, healthy: 0 })
+    assert.deepEqual(r.counts, { duplicate: 0, deadLink: 0, stale: 0, healthy: 0, archived: 0 })
+    assert.deepEqual(r.archived, [], '归档清单缺省面（0128）')
     assert.deepEqual(r.duplicates, [])
     assert.deepEqual(r.deadLinks, [])
     assert.deepEqual(r.stale, [])
@@ -335,5 +336,81 @@ test('0120-R3 重复①口径=跨票同题：同票同题不判①；同票同�
     const dup2 = r.duplicates.find((d) => d.normalizedTitle === '同题 y')
     assert.deepEqual(dup2.froms, ['WI-2099-0001'], '②同票同编号照常')
     assert.equal(dup2.items.length, 2)
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+/* ── WI-2026-0128：归档段感知（0122 评审 P-1）——`## 归档（死链块…）` 段内块单列 archived，不入 deadLink ── */
+
+/** 归档段夹具：活跃块（源票在场）+ PHASE-9 块（源票消失，含 body 死引/失效 repo/路径/跨票同题噪声）。 */
+async function writeArchiveIndex(ws, withHeading) {
+  const stub = '---\nid: WI-2099-0301\n---\n\nstub\n'
+  await mkdir(join(ws, 'tickets', 'WI-2099-0301'), { recursive: true })
+  await writeFile(join(ws, 'tickets', 'WI-2099-0301', 'TICKET.md'), stub)
+  const lines = [
+    '# 经验库 — 按工单汇总', '',
+    '<!-- WI-2099-0301:begin -->', '## WI-2099-0301 — 活跃票', '', 'squad=solo size=S repo=?', '',
+    '- **K-1 活跃健康条目**：无病灶条目\n  <!-- tags: -->', '',
+    '<!-- WI-2099-0301:end -->', '',
+  ]
+  if (withHeading) lines.push('## 归档（死链块，源票已不存在）', '')
+  lines.push(
+    '<!-- PHASE-9:begin -->', '## PHASE-9 — 归档死链', '', 'squad=— size=— repo=/nope/repo-gone', '',
+    '- **K-9 活跃健康条目**：源票已不在，还引 WI-2099-0999 与 tickets/WI-2099-0001/evidence/gone.md\n  <!-- tags: -->', '',
+    '<!-- PHASE-9:end -->', '',
+  )
+  await writeFile(join(ws, 'tickets', '_lessons', 'index.md'), lines.join('\n'))
+  return ws
+}
+
+test('0128-① 归档段感知：段内块单列 archived——deadLink/stale/duplicate/healthy 全不入（0122 P-1）', async () => {
+  const ws = await writeArchiveIndex(await tmpWs(), true)
+  try {
+    const r = await lessonsHealth(ws)
+    assert.equal(r.counts.archived, 1, '归档段块单列 archived 计数（fixture RED：实现前 counts.archived 缺省）')
+    assert.deepEqual(r.archived, ['PHASE-9'], 'archived 清单=归档段块源')
+    assert.equal(r.counts.deadLink, 0, '归档段源票消失不再计 deadLink（修复前 1：header 死链+条目连坐）')
+    assert.equal(r.counts.stale, 0, '归档段失效 repo=/路径不再核 stale')
+    assert.equal(r.counts.duplicate, 0, '归档段条目不参与重复分组（与活跃块同题不再误判跨票同题）')
+    assert.equal(r.counts.healthy, 1, 'healthy 口径=活跃段无病灶条目；归档条目既非健康也非病灶（口径变化如实申报）')
+    assert.equal(r.totalTickets, 2, 'totalTickets 保持全集口径（含归档段）——变化如实申报')
+    assert.equal(r.totalItems, 2, 'totalItems 保持全集口径（含归档段条目）——变化如实申报')
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('0128-② 归档段判据=段标题行在场：无 `## 归档（死链块…）` 标题时同块照常判死链（降级对照）', async () => {
+  const ws = await writeArchiveIndex(await tmpWs(), false)
+  try {
+    const r = await lessonsHealth(ws)
+    assert.equal(r.counts.archived, 0, '无归档段标题 → archived 0（缺省面）')
+    assert.deepEqual(r.archived, [])
+    assert.equal(r.counts.deadLink, 3, '同一 PHASE-9 块在段外照旧判死链（header 源票消失 + body WI-2099-0999 + body 路径内票号 WI-2099-0001）——判据是段标题行，不是块形态')
+    assert.equal(r.counts.healthy, 0, '段外死链只连坐归属条目，但跨票同题重复组（活跃块与 PHASE-9 同题）连坐组内全部条目——归档感知缺位时活跃条目被归档噪声拖累')
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('0128-③ 归档段带终点=其后第一个常规工单块：真实索引式样（折入块恒追加文末，归档段后恢复常规块）不误判', async () => {
+  // 真实索引式样：归档段（PHASE-9 死链块）之后 indexLessons 继续追加常规工单块 → 该块必须照常体检。
+  const ws = await tmpWs()
+  const stub = '---\nid: WI-2099-0301\n---\n\nstub\n'
+  await mkdir(join(ws, 'tickets', 'WI-2099-0301'), { recursive: true })
+  await writeFile(join(ws, 'tickets', 'WI-2099-0301', 'TICKET.md'), stub)
+  const lines = [
+    '# 经验库 — 按工单汇总', '',
+    '## 归档（死链块，源票已不存在）', '',
+    '<!-- PHASE-9:begin -->', '## PHASE-9 — 归档死链', '', 'squad=— size=— repo=/nope/repo-gone', '',
+    '- **K-9 归档条目**：源票已不在\n  <!-- tags: -->', '',
+    '<!-- PHASE-9:end -->', '',
+    '<!-- WI-2099-0301:begin -->', '## WI-2099-0301 — 归档段后折入', '', 'squad=solo size=S repo=?', '',
+    '- **K-1 折入健康条目**：常规工单块，在归档段带之后\n  <!-- tags: -->', '',
+    '<!-- WI-2099-0301:end -->', '',
+  ]
+  await writeFile(join(ws, 'tickets', '_lessons', 'index.md'), lines.join('\n'))
+  try {
+    const r = await lessonsHealth(ws)
+    assert.deepEqual(r.archived, ['PHASE-9'], '归档段带=标题后至第一个常规工单块（WI-* begin）前——只收死链块')
+    assert.equal(r.counts.archived, 1, '真实索引式样 archived=死链块数（工作区实跑=5，修复前误判 14）')
+    assert.equal(r.counts.deadLink, 0, '段内死链块不再计 deadLink')
+    assert.equal(r.counts.healthy, 1, '归档段带之后的常规折入块照常体检：其健康条目计入 healthy')
+    assert.equal(r.totalTickets, 2, 'totalTickets 全集口径（归档块+常规块）')
   } finally { await rm(ws, { recursive: true, force: true }) }
 })

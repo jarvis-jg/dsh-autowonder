@@ -335,6 +335,26 @@ test('0120: ticket_lessons_health 返回（分级报告 + adoption 统计面）�
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 
+/* ── WI-2026-0128: ticket_lessons_health 归档段 archived 面符合扩展 schema（0049 系照实声明） ── */
+
+test('0128: ticket_lessons_health 归档段感知（archived 计数+清单）符合扩展 schema', async () => {
+  const defs = toolDefs()
+  const ws = await mkdtemp(join(tmpdir(), 'aw-osc-arch-'))
+  try {
+    await mkdir(join(ws, 'tickets', '_lessons'), { recursive: true })
+    await writeFile(join(ws, 'tickets', '_lessons', 'index.md'), [
+      '# 经验库', '',
+      '## 归档（死链块，源票已不存在）', '',
+      '<!-- PHASE-9:begin -->', '## PHASE-9 — t', '', 'squad=— size=— repo=/nope/gone', '',
+      '- **K-1 a**：源票已不在\n  <!-- tags: -->', '', '<!-- PHASE-9:end -->', '',
+    ].join('\n'))
+    const r = await executeConforms(defs, 'ticket_lessons_health', { workspace: ws })
+    assert.equal(r.counts.archived, 1, '前置自检：archived 计数在真实 execute 返回里生效（否则本测空转）')
+    assert.deepEqual(r.archived, ['PHASE-9'], '前置自检：archived 清单带出')
+    assert.equal(r.counts.deadLink, 0, '前置自检：归档段源票消失不再计 deadLink')
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
 /* ── WI-2026-0121: ticket_resume（只读恢复摘要）output schema 契约 ── */
 
 test('0121: ticket_resume 返回（在途五要素 + ended 两分支）符合 schema', async () => {
