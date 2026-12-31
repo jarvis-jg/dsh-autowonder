@@ -15,7 +15,7 @@ import { ticketResume } from './lib/ticketResume.js'
 import { verify } from './lib/verifier.js'
 import { prepareWorkspace, previewStart, previewStop, previewStatus, readProject, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX } from './lib/project-store.js'
 import { loadModes } from './lib/mode-store.js'
-import { registerModePresets, listWorkspaceDirs } from './lib/mode-preset-registrar.js'
+import { registerModePresetsWithRetry } from './lib/mode-preset-registrar.js'
 import { startSelfReload } from './lib/self-reload.js'
 import { defaultDeps, handleSafe, mainRowSubs } from './lib/routes.js'
 import { ticketTest } from './lib/test-ledger.js'
@@ -373,19 +373,24 @@ export function apply(ctx, config) {
   const stopReload = startSelfReload(ctx, { log: ctx.logger })
   ctx.effect(() => () => stopReload(), 'autowonder: self-reload')
 
-  // WI-2026-0135 — 模式预设注册接管（ADR-0007 阶段3a，数字人插件退役前置）：init 时经
-  // workspaceRegistry（v3 mainDirectory + legacy 字段 + cwd 兜底，routes listWorkspaces 同源读）
-  // 扫描工作区，对 modes.json 的 enabled 模式逐个注册 dh-mode-<id> 影子预设
+  // WI-2026-0135 — 模式预设注册接管（ADR-0007 阶段3a，数字人插件退役前置）：init 时对
+  // modes.json 的 enabled 模式逐个注册 dh-mode-<id> 影子预设
   // （persona=.agents/roles/<dispatcher>.md 全文新真源；技能面零注入 rank100 已全局）。
   // 并轨关键：数字人插件先注册同 id → registrar 捕获 Duplicate → warn+跳过先到先得（DR-1 同款），
   // 零破坏并轨；禁写宿主持久层（0131 §1③ 未知项不碰）。
-  // ctx.agentPresets 缺席（单测 stub / 能力未注入）→ 整组跳过不炸 init；fire-and-forget，
-  // 失败收敛 warn，绝不形成 unhandled rejection。
+  // WI-2026-0136（0108 同族）— 注册时序修复：workspaceRegistry 实体缓存经宿主 [Service.init]
+  // 异步填充，0135 的单次 listWorkspaceDirs 在其完成前扑空（list() 恒空/抛错）→ cwd 兜底
+  // （宿主进程目录无 modes.json）→ 两预设静默丢失。改为登记册状态机 + 有限退避重试
+  // （默认 6 轮 / 200..3200ms / deadline 8s；config.modeScan 可覆盖+钳位）：ready 即终局扫完即停，
+  // 超限显式 warn 不再静默；每轮全量重跑（Duplicate 捕获跳过=并轨期幂等）；单发 setTimeout+unref
+  // 不常驻，插件卸载即止（ctx.effect 清理）。fire-and-forget 语义不变：首轮异常收敛 warn，
+  // 绝不形成 unhandled rejection。
   if (ctx.agentPresets && typeof ctx.agentPresets.register === 'function') {
-    registerModePresets({
-      workspaces: listWorkspaceDirs(ctx),
+    registerModePresetsWithRetry({
+      ctx,
       agentPresets: ctx.agentPresets,
       logger: ctx.logger,
+      modeScan: config?.modeScan,
     }).catch((err) => ctx.logger?.warn?.(`autowonder: 模式预设注册扫描失败：${String(err?.message ?? err)}`))
   }
 

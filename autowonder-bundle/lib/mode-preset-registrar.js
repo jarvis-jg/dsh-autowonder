@@ -15,6 +15,13 @@
  * 停用不得把 dh-mode-* 从注册表摘掉（重载撞 Duplicate→跳过=幂等安全），宿主按声明插件归属清理。
  * 生命周期 = 插件 init 时一次性注册（index.js apply 接线）；mode-changed 增量重算并轨期仍由
  * 数字人插件承担，退役后的接管属阶段3b/4（不在本票）。
+ * WI-2026-0136（0108 同族）：0135 的单次 listWorkspaceDirs 在 workspaceRegistry 实体缓存经宿主
+ * [Service.init] 异步填充完成前会扑空（list() 恒空 / 抛 'workspace registry is not started yet'）
+ * → cwd 兜底（宿主进程目录无 modes.json）→ 两预设静默丢失。本票加 readWorkspaceRegistry
+ * 状态机 + registerModePresetsWithRetry 有限退避重试（0108 readWorkspaceRegistryOnce 同源字面量
+ * 复制，跨插件不可 import——0037 P-1）：ready 即终局扫完即停、超限显式 warn、单发 setTimeout
+ * +unref 不常驻、插件卸载即止（ctx.effect 清理）；每轮全量重跑 registerModePresets（Duplicate
+ * 捕获跳过 = 并轨期幂等语义一致）。
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -286,15 +293,17 @@ export async function registerModePresets(deps = {}) {
 }
 
 /**
- * init 接线用的工作区枚举（routes.js listWorkspaces v3 读法同源复制 + cwd 兜底，
- * digital-humans listWorkspaceDirs 先例）：workspaceRegistry v3 mainDirectory 优先、
- * legacy 字段回退、workingDirectory.cwd 与 process.cwd 兜底，去重保序。
+ * WI-2026-0136 — 读一次登记册（0108 readWorkspaceRegistryOnce 同款状态机，同源字面量复制）：
+ * 'ready'=list() 给出非空工作区表；'empty'=表为空（rc.2 下同样可能是 init 未完成的面相）；
+ * 'missing'=服务未挂；'error'=list() 抛（init 未完成实证路径）。任何路径都不抛——
+ * 判定交给状态，兜底交给 cwd（DR-2 同款）。
  */
-export function listWorkspaceDirs(ctx) {
-  const dirs = []
+export function readWorkspaceRegistry(ctx) {
   try {
     const reg = ctx?.get?.('workspaceRegistry')
-    const list = (reg && typeof reg.list === 'function' ? reg.list() : []) || []
+    if (!reg || typeof reg.list !== 'function') return { state: 'missing', dirs: [] }
+    const list = reg.list() || []
+    const dirs = []
     for (const w of list) {
       const envId = w?.defaultEnvironmentId
       const main = envId ? reg?.environments?.mainDirectory?.(envId) : undefined
@@ -303,7 +312,15 @@ export function listWorkspaceDirs(ctx) {
         if (typeof legacy === 'string' && legacy) dirs.push(legacy)
       }
     }
-  } catch { /* registry 不可得 → cwd 兜底（digital-humans DR-2 同款） */ }
+    return { state: list.length ? 'ready' : 'empty', dirs }
+  } catch {
+    return { state: 'error', dirs: [] }
+  }
+}
+
+/** 每轮枚举目录：registry 目录 + workingDirectory cwd 兜底（DR-2，行为不回退）+ 终极 process.cwd()。 */
+export function enumerateWorkspaceDirs(ctx, registryDirs) {
+  const dirs = (Array.isArray(registryDirs) ? registryDirs : []).filter((d) => typeof d === 'string' && d)
   try {
     const wd = ctx?.get?.('workingDirectory')
     const cwd = wd ? (wd.cwd ?? (typeof wd.current === 'function' ? wd.current() : undefined)) : undefined
@@ -311,4 +328,95 @@ export function listWorkspaceDirs(ctx) {
   } catch { /* ignore */ }
   if (!dirs.length) dirs.push(process.cwd())
   return [...new Set(dirs)]
+}
+
+/**
+ * 单次工作区枚举（v3 mainDirectory + legacy + cwd 兜底 + process.cwd 终极，去重保序）——
+ * 0135 对外形状不变，现由 readWorkspaceRegistry + enumerateWorkspaceDirs 组合而成（单一真源）；
+ * init 接线时序请用 registerModePresetsWithRetry（0136：单次枚举会扑空，见其注释）。
+ */
+export function listWorkspaceDirs(ctx) {
+  return enumerateWorkspaceDirs(ctx, readWorkspaceRegistry(ctx).dirs)
+}
+
+/* ───────────── WI-2026-0136 — 晚就绪有限退避重试（0108 同族，同源字面量复制纪律） ───────────── */
+
+/** 重试缺省（0108 对齐）：总轮数=首轮+5 重试；退避累计 ≤6.2s；上限时长硬顶 8s。 */
+export const MODE_SCAN_RETRY_DEFAULTS = Object.freeze({
+  maxAttempts: 6,
+  delaysMs: Object.freeze([200, 400, 800, 1600, 3200]),
+  deadlineMs: 8000,
+})
+
+/** 归一化重试参数（config.modeScan 可覆盖，测试传微小值；带安全钳位防配置失控）。 */
+export function normalizeModeScanRetry(input) {
+  const d = MODE_SCAN_RETRY_DEFAULTS
+  const clamp = (v, lo, hi) => (Number.isFinite(v) && v >= lo ? Math.min(v, hi) : undefined)
+  const maxAttempts = clamp(Number(input?.maxAttempts), 1, 20) ?? d.maxAttempts
+  const delaysMs = Array.isArray(input?.delaysMs) && input.delaysMs.length > 0 && input.delaysMs.every((n) => Number.isFinite(n) && n >= 0)
+    ? input.delaysMs.slice(0, 32).map((n) => clamp(n, 0, 5000))
+    : [...d.delaysMs]
+  const deadlineMs = clamp(Number(input?.deadlineMs), 0, 30000) ?? d.deadlineMs
+  return { maxAttempts, delaysMs, deadlineMs }
+}
+
+/**
+ * 生命周期入口（index.js apply 接线，fire-and-forget 不变）：登记册状态机判定 + 非 ready
+ * 有限退避重试（轮数/退避/deadline 经 deps.modeScan=config.modeScan 可覆盖+钳位）+ ready 即
+ * 终局（本轮即最终真值，即使零模式）+ 超限显式 warn（含登记册状态+已枚举目录清单，AC-2）。
+ * 每轮全量重跑 registerModePresets：Duplicate 捕获跳过天然幂等（并轨期语义一致，AC-1 交互零回退）；
+ * cwd 兜底与 loadModes 缺省 it 兜底每轮保持（AC-2 不回退）。单发 setTimeout+unref 不常驻，
+ * 插件卸载即止（ctx.effect 清理）；返回末轮 registerModePresets 结果（测试断言面）。
+ */
+export async function registerModePresetsWithRetry(deps = {}) {
+  const ctx = deps.ctx ?? null
+  const agentPresets = deps.agentPresets
+  const logger = deps.logger && typeof deps.logger.warn === 'function' ? deps.logger : null
+  const warn = (msg) => { try { logger?.warn?.(`autowonder: ${msg}`) } catch { /* 日志通道故障不外抛 */ } }
+  const retry = normalizeModeScanRetry(deps.modeScan)
+  const startedAt = Date.now()
+  let disposed = false
+  let timer = null
+  let wake = null
+  /** 卸载即止：作废后续轮 + 清未决定时器 + 唤醒睡眠中的循环（经 ctx.effect 登记为插件 effect）。 */
+  const dispose = () => {
+    disposed = true
+    if (timer) { clearTimeout(timer); timer = null }
+    if (wake) { wake(); wake = null }
+  }
+  if (ctx && typeof ctx.effect === 'function') {
+    ctx.effect(() => dispose, 'autowonder: mode preset retry timer')
+  }
+  /** 轮间退避：单发 setTimeout+unref（不保活事件循环），dispose 唤醒避免悬挂。 */
+  const sleep = (ms) => new Promise((resolve) => {
+    timer = setTimeout(() => { timer = null; wake = null; resolve() }, ms)
+    timer.unref?.()
+    wake = resolve
+  })
+  let lastResult = undefined
+  let attempt = 0
+  while (true) {
+    if (disposed) return lastResult
+    attempt++
+    let state = 'missing'
+    let dirs = []
+    try {
+      const once = readWorkspaceRegistry(ctx)
+      state = once.state
+      dirs = enumerateWorkspaceDirs(ctx, once.dirs)
+      lastResult = await registerModePresets({ workspaces: dirs, agentPresets, logger })
+    } catch (err) {
+      // 首轮异常外抛（与 0135 单发 .catch(warn) 接线语义一致，如 ERR_NO_AGENT_PRESETS）；
+      // 后台轮收敛 warn 不中断重试链（有限轮数兜底）。
+      if (attempt === 1) throw err
+      warn(`模式预设注册重试轮失败，继续退避重试：${String(err?.message ?? err)}`)
+    }
+    if (state === 'ready') return lastResult
+    if (attempt >= retry.maxAttempts || Date.now() - startedAt >= retry.deadlineMs) {
+      warn(`模式预设注册扫描：等待工作区登记册就绪超限（已扫 ${attempt}/${retry.maxAttempts} 次、耗时 ${Date.now() - startedAt}ms，登记册状态：${state}），本次按 cwd 兜底收尾不再重试；已枚举目录：[${dirs.join(' , ')}]`)
+      return lastResult
+    }
+    if (disposed) return lastResult
+    await sleep(retry.delaysMs[Math.min(attempt - 1, retry.delaysMs.length - 1)])
+  }
 }
