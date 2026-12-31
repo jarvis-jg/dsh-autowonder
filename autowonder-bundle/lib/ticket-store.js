@@ -1243,17 +1243,27 @@ export async function lessonsHealth(ws) {
   const file = LESSONS_FILE(ws)
   const out = {
     workspace: resolve(ws), file, totalTickets: 0, totalItems: 0,
-    counts: { duplicate: 0, deadLink: 0, stale: 0, healthy: 0 },
-    duplicates: [], deadLinks: [], stale: [], healthy: 0, checkedAt: nowLocal(),
+    counts: { duplicate: 0, deadLink: 0, stale: 0, healthy: 0, archived: 0 },
+    duplicates: [], deadLinks: [], stale: [], archived: [], healthy: 0, checkedAt: nowLocal(),
   }
   if (!existsSync(file)) return out
   const text = await readFile(file, 'utf8')
   const ticketIds = new Set((await readdir(ticketsDir(ws)).catch(() => [])))
   const blocks = []
   const parts = text.split(/<!-- ([^:]+):begin -->/).slice(1)
+  // WI-2026-0128：归档段感知（0122 评审 P-1）——段界=`## 归档（死链块…）` 标题行位置。
+  // 归档段带=标题后至第一个常规工单块（WI-* begin）之间：indexLessons 折入块恒追加文末，
+  // 真实索引里常规工单块会在归档段之后恢复（WI-0113 起），其后照常体检不误判 archived；
+  // 无段标题时判据不生效（archived 恒 0）。split 丢位置，偏移另取。
+  const begins = [...text.matchAll(/<!-- ([^:]+):begin -->/g)]
+  const archiveAt = text.search(/^## 归档（死链块/m)
+  const firstWiAfter = archiveAt >= 0 ? begins.find((b) => /^WI-/.test(b[1]) && b.index > archiveAt) : null
+  const archiveEnd = firstWiAfter ? firstWiAfter.index : Infinity
   for (let i = 0; i < parts.length; i += 2) {
     const body = parts[i + 1] || ''
-    blocks.push({ from: parts[i], body, items: extractLessons(body) })
+    const at = begins[i / 2].index
+    const archived = archiveAt >= 0 && at > archiveAt && at < archiveEnd
+    blocks.push({ from: parts[i], body, items: extractLessons(body), archived })
   }
   out.totalTickets = blocks.length
 
@@ -1268,8 +1278,16 @@ export async function lessonsHealth(ws) {
     return existsSync(p)
   }
 
-  for (const { from, body, items } of blocks) {
+  for (const { from, body, items, archived } of blocks) {
     out.totalItems += items.length
+    // WI-2026-0128：归档段块单列 archived——死链已归档处置（0122），语义是「按设计死亡」不是病灶：
+    // 不参与 deadLink/stale/duplicate/healthy 体检；totalTickets/totalItems 保持全集口径（含归档段）
+    // 如实申报，healthy 口径=活跃段无病灶条目（归档条目既非健康也非病灶）。
+    if (archived) {
+      out.counts.archived += 1
+      out.archived.push(from)
+      continue
+    }
     const itemsOf = (iid) => items.filter((it) => it.id === iid).map((it) => ({ id: it.id, from }))
     // 死链（源票）：索引块的来源票目录已消失 → 整块条目连坐（出处不可考）。
     if (!ticketIds.has(from)) {
@@ -1352,8 +1370,12 @@ export async function lessonsHealth(ws) {
     for (const g of group) implicated.add(`${g.id}@${g.from}`)
   }
   // 健康条数按 bullet 计：同票同编号重复折入的两条 bullet 共享同一 item 键，均计入病灶。
+  // 归档段块不计 healthy（0128：既非健康也非病灶，见 archived 面）。
   let healthyBullets = 0
-  for (const b of blocks) for (const it of b.items) if (!implicated.has(`${it.id}@${b.from}`)) healthyBullets += 1
+  for (const b of blocks) {
+    if (b.archived) continue
+    for (const it of b.items) if (!implicated.has(`${it.id}@${b.from}`)) healthyBullets += 1
+  }
   out.healthy = healthyBullets
   out.counts.healthy = out.healthy
   if (capped) out.caps = `stale 路径检查达上限 ${STALE_CHECK_CAP}，其后路径本轮未核（下轮调用续查）`

@@ -6,7 +6,7 @@
 
 **只读保证**：1 次 `readFile` 索引 + 1 次 `readdir tickets/`（死链查目录集合）+ 限额 `stat`（过期路径，上限 500 次达上限出 `caps` 提示）；查询预算：**文件读 ≤3**；零写回——测试以全树快照（size+mtime+文件集合）字节级断言。
 
-分级口径（`counts` / 三类 findings 数组）：
+分级口径（`counts` / findings 数组 `duplicates`/`deadLinks`/`stale` + 归档清单 `archived`）：
 
 | 级 | 判据 | 连坐规则 |
 |---|---|---|
@@ -14,6 +14,7 @@
 | 死链 `deadLinks` | 正文/头部引用的完整票号（`WI-YYYY-NNN+`，与 `WID_RE` 同口径）在 `tickets/` 无目录；残缺票号（`WI-2099-12`）与非票编号（`D-1`/`P-3`）不判。**索引块源票目录已消失**也判（`where:'header'`） | 源票消失 → 整块条目连坐（出处不可考）；单条引用失效只连坐归属条目 |
 | 过期 `stale` | ① 头部 `repo=<路径>` 失效（`where:'header-repo'`，`repo=?` 旧格式跳过；**相对 repo= 以工作区根为基准解析，与宿主进程 cwd 无关**（R-1 0120 评审轮 1；绝对路径原值核验），双 cwd 测试锁）；② 工作区可核验路径失效：相对路径**首段必须是工作区真实条目**（`tickets/…`、`squads/…` 等，`where:'body-path'`）；绝对路径**必须位于工作区内**（`where:'abs-path'`）。`/tmp/...`、外来相对路径（`src/server.js` 类属别的仓库）一律不核 | `header-repo` 为块级发现，**不连坐**条目（项目没了，教训仍在）；带条目归属的路径失效连坐归属条目 |
 | 健康 `healthy` | 无任何病灶连坐的 bullet 数（按 bullet 计：同票同编号重复折入的每条 bullet 共享同一 item 键，均计入病灶） | — |
+| 归档 `archived` | **归档段带**：`## 归档（死链块…）` 段标题行起、至其后第一个常规工单块（`WI-*` begin 标记）之前的连续块带（无段标题时判据不生效）单列计数（`counts.archived`）与块源清单（`archived` 数组），**不参与**上述四类体检——死链已归档处置=「按设计死亡」不是病灶（0122 评审 P-1，WI-2026-0128 落地）。段带终点取常规块：indexLessons 折入块恒追加文末，真实索引里常规工单块在归档段之后恢复，照常体检（工作区实跑 archived=5，修复前按纯偏移口径误判 14） | 归档条目不计 healthy（既非健康也非病灶）；`totalTickets`/`totalItems` 保持全集口径（含归档段）如实申报 |
 
 `adoption` 字段：`tickets/_lessons/adoption.md` 在场时回传 `{ file, tickets, records }` 统计面；缺席时字段缺省。条目归属：扫描逐行进行，最近一条 K/P bullet 行即归属条目（`item` 字段）；头部行（`##` / `squad=`）归 `header`、无 `item`。
 
