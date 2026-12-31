@@ -179,8 +179,8 @@ test('真实数据冒烟（AC2）：对真实工作区 modes.json+.agents/roles 
   assert.ok(r.registered.some((x) => x.presetId === 'dh-mode-it'))
   // 禁真写侧证：register 只发生在注入 mock 上（捕获数 == registered 数），模块不 import 跨插件/宿主持久层
   assert.equal(defs.length, r.registered.length)
-  const src = await readFile(new URL('../lib/mode-preset-registrar.js'), 'utf8')
-  assert.ok(!/digital-humans/.test(src), '零跨插件 import（0037 P-1 纪律：绝不跨插件 import）')
+  const src = await readFile(new URL('../lib/mode-preset-registrar.js', import.meta.url), 'utf8')
+  assert.ok(!/from\s+['"][^'"]*digital-humans/.test(src), '零跨插件 import（0037 P-1 纪律：绝不跨插件 import；注释提及来源不算）')
 })
 
 test('Duplicate 容错（AC1）：同 id 二次注册捕获→warn+跳过，零抛错先到先得', async () => {
@@ -195,9 +195,12 @@ test('Duplicate 容错（AC1）：同 id 二次注册捕获→warn+跳过，零�
     const second = mockPresets({ failOn: () => true })
     const r2 = await registerModePresets({ workspaces: [ws], agentPresets: second.agentPresets, logger: { warn: (m) => warns.push(m) } })
     assert.deepEqual(r2.registered, [], '撞车轮零新增注册')
-    assert.equal(r2.skipped.length, 1)
-    assert.equal(r2.skipped[0].reason, 'register-failed')
-    assert.match(r2.skipped[0].error, /Duplicate/)
+    // skipped 里与 demo 相关的恰一条 register-failed（另有缺省 it 兜底条目因 tmp 无 aw-dispatcher
+    // 角色文件走 role-file-missing——loadModes「无配置→缺省 it」契约的正常交互）
+    const demoSkips = r2.skipped.filter((s) => s.modeId === 'demo')
+    assert.equal(demoSkips.length, 1)
+    assert.equal(demoSkips[0].reason, 'register-failed')
+    assert.match(demoSkips[0].error, /Duplicate/)
     assert.match(warns.join('\n'), /撞车或挂载错误/, 'Duplicate 走 warn 不走 throw（DR-1 同款）')
     // 先到先得：第二轮不覆盖第一轮已捕获的定义
     assert.deepEqual(first.defs.map((d) => d.id), ['dh-mode-demo'])
@@ -210,7 +213,8 @@ test('disabled 模式跳过（AC7 语义）：enabled:false 不注册不抛', as
     const { defs, agentPresets } = mockPresets()
     const r = await registerModePresets({ workspaces: [ws], agentPresets, logger: silentLogger })
     assert.deepEqual(r.registered.map((x) => x.presetId), ['dh-mode-demo2'], '只注册 enabled 模式')
-    assert.deepEqual(r.skipped, [{ modeId: 'demo', reason: 'disabled' }])
+    assert.deepEqual(r.skipped.filter((s) => s.modeId === 'demo'), [{ modeId: 'demo', reason: 'disabled' }])
+    assert.ok(r.skipped.every((s) => s.modeId !== 'demo2'), 'enabled 模式不进 skipped')
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 
@@ -220,7 +224,7 @@ test('builtin:true 模式跳过（AC6 语义保持）：保留给 DSH 原生', a
     const { defs, agentPresets } = mockPresets()
     const r = await registerModePresets({ workspaces: [ws], agentPresets, logger: silentLogger })
     assert.deepEqual(r.registered, [])
-    assert.deepEqual(r.skipped, [{ modeId: 'demo', reason: 'builtin' }])
+    assert.deepEqual(r.skipped.filter((s) => s.modeId === 'demo'), [{ modeId: 'demo', reason: 'builtin' }])
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 
@@ -235,12 +239,24 @@ test('非法 id / 角色文件缺失 → 各自跳过 + warn，不中断其余�
     const r = await registerModePresets({ workspaces: [ws], agentPresets, logger: { warn: (m) => warns.push(m) } })
     assert.deepEqual(r.registered.map((x) => x.presetId), ['dh-mode-demo-ok'], '合法模式不受前两个坏条目影响')
     assert.deepEqual(
-      r.skipped.map((s) => [s.modeId, s.reason]),
+      r.skipped.filter((s) => ['Bad ID!', 'demo'].includes(s.modeId)).map((s) => [s.modeId, s.reason]),
       [['Bad ID!', 'invalid-id'], ['demo', 'role-file-missing']],
     )
     assert.match(warns.join('\n'), /模式 id 非法/)
     assert.match(warns.join('\n'), /缺失或不可读/)
     assert.equal(defs.length, 1)
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('缺省 it 兜底交互：modes.json 缺失/无 it → loadModes 补种缺省 it 参与注册', async () => {
+  // 无 modes.json 的空工作区：补种缺省 it（dispatcher=aw-dispatcher）→ tmp 无该角色文件 → 跳过不炸
+  const ws = await tmpModeWs(null)
+  try {
+    const { defs, agentPresets } = mockPresets()
+    const r = await registerModePresets({ workspaces: [ws], agentPresets, logger: silentLogger })
+    assert.deepEqual(r.registered, [])
+    assert.deepEqual(r.skipped.filter((s) => s.modeId === 'it'), [{ modeId: 'it', reason: 'role-file-missing', dispatcher: 'aw-dispatcher' }])
+    assert.equal(defs.length, 0)
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 

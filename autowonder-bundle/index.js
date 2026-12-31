@@ -4,7 +4,9 @@ import { existsSync } from 'node:fs' // WI-2026-0048: ws() 回退分支（L72/L7
 export const name = 'autowonder'
 // workingDirectory / workspaceRegistry are read opportunistically via ctx.get() so the plugin
 // activates without them; they only enrich workspace resolution and the board aggregation.
-export const inject = ['tools', 'webServer']
+// WI-2026-0135：'agentPresets' 供模式预设注册接管使用（机会式——缺席时 init 跳过注册不炸，
+// 见 apply 内守卫；数字人插件同款声明式样）。
+export const inject = ['tools', 'webServer', 'agentPresets']
 
 import {
   initTicket, transition, handoff, board, loadSquads, resolveWorkspace, lossless, lessonsHealth,
@@ -13,6 +15,7 @@ import { ticketResume } from './lib/ticketResume.js'
 import { verify } from './lib/verifier.js'
 import { prepareWorkspace, previewStart, previewStop, previewStatus, readProject, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX } from './lib/project-store.js'
 import { loadModes } from './lib/mode-store.js'
+import { registerModePresets, listWorkspaceDirs } from './lib/mode-preset-registrar.js'
 import { startSelfReload } from './lib/self-reload.js'
 import { defaultDeps, handleSafe, mainRowSubs } from './lib/routes.js'
 import { ticketTest } from './lib/test-ledger.js'
@@ -369,6 +372,22 @@ export function apply(ctx, config) {
   // Linked-bundle hot reload: lib/ or index.js changes bump our patch so HMR recomposes.
   const stopReload = startSelfReload(ctx, { log: ctx.logger })
   ctx.effect(() => () => stopReload(), 'autowonder: self-reload')
+
+  // WI-2026-0135 — 模式预设注册接管（ADR-0007 阶段3a，数字人插件退役前置）：init 时经
+  // workspaceRegistry（v3 mainDirectory + legacy 字段 + cwd 兜底，routes listWorkspaces 同源读）
+  // 扫描工作区，对 modes.json 的 enabled 模式逐个注册 dh-mode-<id> 影子预设
+  // （persona=.agents/roles/<dispatcher>.md 全文新真源；技能面零注入 rank100 已全局）。
+  // 并轨关键：数字人插件先注册同 id → registrar 捕获 Duplicate → warn+跳过先到先得（DR-1 同款），
+  // 零破坏并轨；禁写宿主持久层（0131 §1③ 未知项不碰）。
+  // ctx.agentPresets 缺席（单测 stub / 能力未注入）→ 整组跳过不炸 init；fire-and-forget，
+  // 失败收敛 warn，绝不形成 unhandled rejection。
+  if (ctx.agentPresets && typeof ctx.agentPresets.register === 'function') {
+    registerModePresets({
+      workspaces: listWorkspaceDirs(ctx),
+      agentPresets: ctx.agentPresets,
+      logger: ctx.logger,
+    }).catch((err) => ctx.logger?.warn?.(`autowonder: 模式预设注册扫描失败：${String(err?.message ?? err)}`))
+  }
 
 ctx.tools.register(defineTool({
     name: 'ticket_board',
