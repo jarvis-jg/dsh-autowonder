@@ -8,6 +8,15 @@
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.23.0（WI-2026-0135）：模式预设注册接管（ADR-0007 阶段3a，数字人插件退役前置，M·dev-review 单面 bundle）——
+#     新模块 lib/mode-preset-registrar.js：插件 init 经 workspaceRegistry（v3 mainDirectory+legacy+cwd 兜底，
+#     routes listWorkspaces 同源读）扫工作区，对 modes.json enabled 模式逐个注册 dh-mode-<id> 影子预设（order=10）：
+#     persona=.agents/roles/<dispatcher>.md 全文+一行模式上下文（0133 角色文件化新真源，非 profile.json），
+#     技能面零注入（customSkillDirs 显式空数组——rank100 项目 .dsh/.agents 已全局）；
+#     Duplicate 容错=捕获→warn+跳过先到先得（digital-humans DR-1 同款，并轨期数字人插件在先注册 dh-mode-it 零破坏）；
+#     builtin:true 过滤保持（AC6）；禁写宿主持久层（0131 §1③ settings/CAS/注销链不碰，disposer 有意不持有=热重载幂等）；
+#     index.js inject +agentPresets，apply 守卫 fire-and-forget（缺席跳过不炸 init）；缺省 it 兜底随 loadModes。
+#     mode-changed 增量重算并轨期仍由数字人插件承担，退役接管属阶段3b/4。需宿主重启生效。
 #   · 版本 v3.22.0（WI-2026-0128）：api( 调用点守卫 + lessonsHealth 归档段感知（0126/0122 候补两件，S）——
 #     守卫（测试面）：面板 loader 命名约定机检三信号 registry/helper/retry，约定外 fetch* 命名即红
 #     （突变式 RED=合成夹具穿透，不改真实 client.js）；归档段感知（lib/ticket-store.js）：

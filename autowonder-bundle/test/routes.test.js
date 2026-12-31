@@ -35,17 +35,21 @@ async function world() {
 
 test('POST /ticket: auto-numbers when id omitted; rejects missing workspace/title/squad/repo', async () => {
   const { ws, deps, cleanup } = await world()
+  // WI-2026-0135 基线修复（与本票功能面无关，随票披露）：auto-numbering 的年份源 =
+  // lib/ticket-store.js nextTicketId 的 new Date().getFullYear()——日历年滚动 2026→2027 后
+  // 硬编码 WI-2026-* 即假红（base 提交 3ec364f 实跑即红）。断言年份跟随同一实现来源推导。
+  const YEAR = String(new Date().getFullYear())
   try {
     const ok = await handle({ method: 'POST', path: '/ticket', body: { workspace: ws, title: 't', squad: 'quickfix', repo: REPO, size: 'S', body: 'b' } }, deps)
     assert.equal(ok.code, 200)
     assert.equal(ok.body.action, 'created')
-    assert.equal(ok.body.id, 'WI-2026-0001', 'id auto-numbered')
+    assert.equal(ok.body.id, `WI-${YEAR}-0001`, 'id auto-numbered')
     assert.deepEqual(ok.body.squad.steps, ['implement', 'testing', 'releasing'])
-    assert.ok(existsSync(join(ws, 'tickets', 'WI-2026-0001', 'TICKET.md')))
+    assert.ok(existsSync(join(ws, 'tickets', `WI-${YEAR}-0001`, 'TICKET.md')))
 
     // Second auto-id continues the series.
     const ok2 = await handle({ method: 'POST', path: '/ticket', body: { workspace: ws, title: 't2', squad: 'quickfix', repo: REPO } }, deps)
-    assert.equal(ok2.body.id, 'WI-2026-0002')
+    assert.equal(ok2.body.id, `WI-${YEAR}-0002`)
 
     // Each missing required field → 400 naming it.
     for (const drop of ['workspace', 'title', 'squad', 'repo']) {
