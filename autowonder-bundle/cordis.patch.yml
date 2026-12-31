@@ -8,6 +8,14 @@
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.24.0（WI-2026-0136）：模式注册器启动时序扑空修复（0108 同族，quickfix S）——
+#     0135 单次 listWorkspaceDirs 在 workspaceRegistry [Service.init] 异步填充完成前扑空（list() 恒空/抛错）
+#     → cwd 兜底（宿主进程目录无 modes.json）→ 两预设静默丢失；改 readWorkspaceRegistry 状态机
+#     （ready/empty/missing/error，任何路径不抛）+ registerModePresetsWithRetry 有限退避重试
+#     （缺省 6 轮/200..3200ms/deadline 8s，config.modeScan 可覆盖+钳位 ≤20 轮/单延迟≤5s/deadline≤30s）：
+#     ready 即终局扫完即停、超限显式 warn 含登记册状态+已枚举目录清单、每轮全量重跑
+#     （Duplicate 捕获跳过=并轨期幂等）、单发 setTimeout+unref 不常驻、卸载即止（ctx.effect 清理）；
+#     cwd 兜底与缺省 it 兜底语义不回退。需宿主重启生效。
 #   · 版本 v3.23.0（WI-2026-0135）：模式预设注册接管（ADR-0007 阶段3a，数字人插件退役前置，M·dev-review 单面 bundle）——
 #     新模块 lib/mode-preset-registrar.js：插件 init 经 workspaceRegistry（v3 mainDirectory+legacy+cwd 兜底，
 #     routes listWorkspaces 同源读）扫工作区，对 modes.json enabled 模式逐个注册 dh-mode-<id> 影子预设（order=10）：
