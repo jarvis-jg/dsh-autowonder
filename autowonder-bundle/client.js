@@ -1302,10 +1302,14 @@ const ADMIN_STYLES = `
      * ② 错误码定稿：ERR_SKELETON_INVALID（骨架拒写）/ERR_BACKUP_FAIL（备份失败即停）/ERR_YAML_INVALID（yaml 拒写）/
      *    ERR_SQUAD_BAD_ID / ERR_SQUAD_BAD_TARGET——adminWriteErrorText 逐码映射 UI 文案；
      * ③ §3.4 resolved={concurrency}——生效条=前端 override??global 本地推导（与后端语义一致）。
-     * 仍有缺口（D-n，integrate 对账定稿，均不私加语义）：
+     * 仍有缺口（D-n，均不私加语义，转 release/后续票）：
      * ① E4 无 mtime/yaml 读面 → PUT /squad 的 baseMtimeMs 无来源（按裁剪后契约已无冲突检测，字段省略）；
      * ② E4 无 builtin 清单字段——stub 内置集硬编码 4 条（backend 真源 BUILTIN_SQUADS 同名对账）。 */
-    const ADMIN_WRITE_MODE = 'auto'
+    /* WI-2027-0012 integrate 收口：backend 0010 已并入 main（/squad、/workspace-config、/config/resolved
+     * 全量在 ROW_SUBS.admin），E2E+联调探针真路由全链走通 → 切 'live' 只走真实端点（0005
+     * ADMIN_DATA_MODE 切 live 同式样）。合成 stub 层与 adminWriteModeApi 的 auto 回落分支退役为
+     * 测试面/历史回落代码（测试经 __pure 直调 adminWriteSynthetic 不受影响）。 */
+    const ADMIN_WRITE_MODE = 'live'
     const SYNTH_PRISTINE = structuredClone({ agents: SYNTH_AGENTS.agents, squads: SYNTH_SQUADS.squads, workspaces: SYNTH_WORKSPACES.workspaces })
     function adminSynthReset() {
       SYNTH_AGENTS.agents = structuredClone(SYNTH_PRISTINE.agents)
@@ -2691,6 +2695,14 @@ const ADMIN_STYLES = `
       useLoadRetry(err, load)
       useEffect(() => registerPanelLoader(load), [load])
       useEffect(() => { setSrc('all'); load() }, [load])
+      // WI-2027-0012 遗留②（QA 评注级）：抽屉 detail 与最新清单同步——yaml 保存成功 onSaved: load
+      // 读回后按 id 换新（保存后抽屉即时显示新步）；SSE refreshAll 同拍刷新同享；id 从清单消失
+      // 保持当前 detail（外部变更不遮抽屉，不炸）。
+      useEffect(() => {
+        if (!detail) return
+        const fresh = (data && Array.isArray(data.squads) ? data.squads : []).find((s) => s && s.id === detail.id)
+        if (fresh && fresh !== detail) setDetail(fresh)
+      }, [data, detail])
       const squads = data && Array.isArray(data.squads) ? data.squads.filter((s) => s && s.id) : []
       const use = useMemo(() => squadUseOf(boardAll), [boardAll])
       const filtered = squads.filter((s) => src === 'all' || s.source === src)
@@ -2743,7 +2755,7 @@ const ADMIN_STYLES = `
           h('button', { type: 'button', className: 'aw-btn', onClick: () => setSrc('all') }, t('admin.empty.clearFilter')))
           : h('div', { className: 'aw-grid' }, filtered.map(squadCard)),
         h('p', { className: 'aw-warn-note' }, t('admin.squads.note')),
-        detail && h(AdminSquadDrawer, { squad: detail, tr: t, toast, onClose: () => setDetail(null) }))
+        detail && h(AdminSquadDrawer, { squad: detail, tr: t, toast, onClose: () => setDetail(null), onSaved: load }))
       const staleBanner = err && data ? h('div', { className: 'aw-state-banner', role: 'status' }, `${t('page.error')}: ${err}`) : null
       return h('div', { className: 'aw-admin' },
         h('style', null, ADMIN_STYLES),
@@ -2761,11 +2773,11 @@ const ADMIN_STYLES = `
         body)
     }
 
-    /* 流水线抽屉（E4 静态渲染：steps 时间线（stepHints 对齐）/ 角色 / 被引用模式；编辑=二期占位） */
     /* 流水线抽屉（E4 静态渲染：steps 时间线（stepHints 对齐）/ 角色 / 被引用模式）
      * WI-2027-0011 接真②：文件源 → 编辑 yaml 写面（AdminSquadYamlModal：重构草稿警示+预检+确认模态
-     * →PUT /squad §3.2）；内置 → 永久只读保持置灰（ERR_SQUAD_BUILTIN_READONLY 前置拦截）。 */
-    function AdminSquadDrawer({ squad, tr, toast, onClose }) {
+     * →PUT /squad §3.2）；内置 → 永久只读保持置灰（ERR_SQUAD_BUILTIN_READONLY 前置拦截）。
+     * WI-2027-0012 遗留②：onSaved 接线——保存成功后经面板 load 读回（抽屉即时刷新新步）。 */
+    function AdminSquadDrawer({ squad, tr, toast, onClose, onSaved }) {
       const t = tr
       const [editing, setEditing] = useState(false)
       useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [onClose])
@@ -2799,7 +2811,7 @@ const ADMIN_STYLES = `
             squad.source === 'file'
               ? h('button', { type: 'button', className: 'aw-btn aw-squad-edit-open', title: t('admin.squad.fileHint'), onClick: () => setEditing(true) }, t('admin.squad.edit'))
               : h('button', { type: 'button', className: 'aw-btn', disabled: true, title: t('admin.squad.builtinHint') }, t('admin.squad.edit')))),
-        editing && h(AdminSquadYamlModal, { squad, tr: t, toast, onClose: () => setEditing(false) }))
+        editing && h(AdminSquadYamlModal, { squad, tr: t, toast, onClose: () => setEditing(false), onSaved }))
     }
 
     /* 工作空间配置页（E5 + 复用端点混合）：并发三层视图 + 项目清单（消费既有 /projects 数据）。

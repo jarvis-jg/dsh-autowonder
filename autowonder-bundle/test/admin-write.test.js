@@ -407,9 +407,10 @@ test('row-mount 解析 PUT body（契约 PUT 端点带 JSON body）：body 到�
  *
  * 独立文件（node --test 每文件独立进程 → 夹具突变不与 admin-client.test.js 静态断言串扰）。
  * 锁五件事：
- * 1. 写面 seam（0004 ADMIN_DATA_MODE 式样）：ADMIN_WRITE_MODE='auto'；adminWriteModeApi
- *    GET/PUT 三分支——live 成功 / 404（backend 票合入前窗口，契约 §0）回落合成 stub /
- *    校验类 4xx 照实抛不回落；fetch 网络异常照实抛。
+ * 1. 写面 seam（0004 ADMIN_DATA_MODE 式样；0005 先例=联调收口切 live）：ADMIN_WRITE_MODE='live'
+ *    （WI-2027-0012 integrate 收口：backend 0010 已并入 main，写面端点全量在）；adminWriteModeApi
+ *    live 语义——真实端点成功走 live / 404（路由不存在/行域关，契约 §0）照实抛不回落合成 /
+ *    校验类 4xx 照实抛不回落；fetch 网络异常照实抛。合成 stub 仍为测试面（__pure 直调，本文件 2-5）。
  * 2. 合成写 stub 契约对账（backend 0010 定稿语义——互引契约以变更后为准）：PUT agent（{ok,id,path,
  *    backupPath,effectiveAfterRestart}+status 翻转落夹具；冲突流已裁剪=baseMtimeMs 兼容忽略无 409；
  *    骨架 ERR_SKELETON_INVALID[fm 键齐含 id+fm.id=目标+五段齐]/形态 ERR_AGENT_BAD_BODY[content 缺/超 5KB]）；
@@ -454,8 +455,8 @@ test('setup: load client.js __pure surface', async () => {
   }
 })
 
-test('写面 seam：ADMIN_WRITE_MODE=auto（0004 式样）+ adminWriteModeApi 三分支', async () => {
-  assert.equal(pure.ADMIN_WRITE_MODE, 'auto')
+test('写面 seam：ADMIN_WRITE_MODE=live（0012 integrate 收口，0005 DATA_MODE 同式样）+ adminWriteModeApi live 分支', async () => {
+  assert.equal(pure.ADMIN_WRITE_MODE, 'live')
   const wsPath = pure.SYNTH_WORKSPACES.workspaces[0].path
   const prevFetch = globalThis.fetch
   try {
@@ -464,11 +465,12 @@ test('写面 seam：ADMIN_WRITE_MODE=auto（0004 式样）+ adminWriteModeApi �
     const r1 = await pure.adminWriteModeApi('/autowonder/agent?id=aw-pm', { method: 'PUT', body: { content: 'x', baseMtimeMs: 1 } })
     assert.equal(r1.via, 'live')
     assert.equal(r1.body.ok, true)
-    // ② 404（路由不存在——backend 票合入前窗口，契约 §0）→ auto 回落合成 stub
-    globalThis.fetch = async () => ({ status: 404, ok: false, json: async () => ({ error: 'not found' }) })
-    const r2 = await pure.adminWriteModeApi(`/autowonder/workspace-config?workspace=${encodeURIComponent(wsPath)}`, { method: 'PUT', body: { concurrency: 4 } })
-    assert.equal(r2.via, 'synthetic')
-    assert.equal(r2.body.ok, true)
+    // ② 404（路由不存在/行域关——契约 §0）→ live 照实抛，不回落合成 stub（0012 切 live 后无窗口）
+    globalThis.fetch = async () => ({ status: 404, ok: false, json: async () => ({ error: 'not found: /autowonder/agent' }) })
+    await assert.rejects(
+      () => pure.adminWriteModeApi(`/autowonder/workspace-config?workspace=${encodeURIComponent(wsPath)}`, { method: 'PUT', body: { concurrency: 4 } }),
+      /not found/,
+    )
     // ③ 校验类 4xx 照实抛（骨架拒写 ERR_SKELETON_INVALID 不回落——backend 定稿错误码）
     globalThis.fetch = async () => ({ status: 409, ok: false, json: async () => ({ error: 'ERR_AGENT_CONFLICT: 冲突' }) })
     await assert.rejects(
@@ -483,13 +485,12 @@ test('写面 seam：ADMIN_WRITE_MODE=auto（0004 式样）+ adminWriteModeApi �
     // ④ fetch 网络异常照实抛（不吞不回落）
     globalThis.fetch = async () => { throw new TypeError('fetch failed') }
     await assert.rejects(() => pure.adminWriteModeApi('/autowonder/squads', { method: 'GET' }), /fetch failed/)
-    // ⑤ GET 二期读面同 seam：404 → 合成读夹具（§3.4 resolved）
-    globalThis.fetch = async () => ({ status: 404, ok: false, json: async () => ({ error: 'not found' }) })
-    const r3 = await pure.adminWriteModeApi(`/autowonder/config/resolved?workspace=${encodeURIComponent(wsPath)}`, { method: 'GET' })
-    assert.equal(r3.via, 'synthetic')
-    // ② 已把 ws[0] 覆盖写成 4 → resolved 预览按当前夹具态（override??global 语义）
-    const w0 = pure.SYNTH_WORKSPACES.workspaces.find((x) => x.path === wsPath)
-    assert.deepEqual(r3.body.resolved, { concurrency: pure.resolvedConcurrency(pure.SYNTH_WORKSPACES.global.concurrency, w0.override) }) // backend 定稿：resolved={concurrency}
+    // ⑤ GET 二期读面同 seam：404 → live 照实抛不回落（合期 stub 仅 __pure 直调测试面）
+    globalThis.fetch = async () => ({ status: 404, ok: false, json: async () => ({ error: 'not found: /autowonder/config/resolved' }) })
+    await assert.rejects(
+      () => pure.adminWriteModeApi(`/autowonder/config/resolved?workspace=${encodeURIComponent(wsPath)}`, { method: 'GET' }),
+      /not found/,
+    )
   } finally {
     globalThis.fetch = prevFetch
     pure.adminSynthReset()

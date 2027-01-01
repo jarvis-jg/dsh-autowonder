@@ -15,9 +15,13 @@
  *     ②五段编辑表单（fm 字段+逐段 textarea+diff 预览→确认→写→读回正文更新）+流水线 yaml 写面
  *     （重构草稿警示→PUT /squad→刷新读回新步；内置只读置灰）③覆盖行激活（行内编辑→PUT
  *     /workspace-config→生效条实时刷新 override??global；非法值行内错误态）
+ *   + WI-2027-0012 integrate：写面直吃真实后端路由（harness phase2 替身退役 + ADMIN_WRITE_MODE 切
+ *     live）——新增断言：备份文件出现且=改前原样、目标文件真写翻转；yaml 保存后抽屉即时读回
+ *     （onSaved 接线）；写面错误路径逐码 API 探针（校验拒写/内置只读/备份失败/目标冲突/并发越界，
+ *     契约 §3 错误码，全部拒写零副作用）。
  *   + 手机 375 / 平板 1024 断点截图（AC4 三断点）
  */
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile, readFile } from 'node:fs/promises'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
@@ -226,8 +230,12 @@ async function main() {
     await page.waitForFunction(() => !document.querySelector('#panel-autowonder-settings .aw-modal-box'), undefined, { timeout: 15000 })
     ok('AC-6：确认后模态关闭、开关回弹不落盘（占位口径）')
 
-    /* ── WI-2027-0011 写面①②（角色启停确认流 + 五段编辑表单；harness phase2 替身=契约 §3.1 真写 tmp fixture）── */
+    /* ── WI-2027-0011 写面①②（角色启停确认流 + 五段编辑表单；WI-2027-0012 起 PUT 直吃真实后端路由——
+     *  harness phase2 替身退役，fixture 真源树=tmp 隔离真档零接触）── */
     await page.locator('#panel-autowonder-settings .aw-card.role').filter({ hasText: 'aw-pm' }).click()
+    // WI-2027-0012：改前原样取证（备份断言基线——.bak 必须=改前原样）
+    const agentFile = join(ws, '.agents/roles', 'aw-pm.md')
+    const agentOriginal = await readFile(agentFile, 'utf8')
     await page.waitForSelector('#panel-autowonder-settings .aw-badge .aw-togglerow', { state: 'visible', timeout: 15000 })
     ok('写面①：角色抽屉启停区在场（角色生命周期开关；技能开关维持一期占位口径不变）')
     const swBefore = await page.getAttribute('#panel-autowonder-settings .aw-badge .aw-togglerow .aw-sw', 'aria-checked')
@@ -252,6 +260,13 @@ async function main() {
     ok('写面①：确认 → PUT /agent {content, baseMtimeMs} → toast 已保存+备份+重启生效提示')
     await page.waitForFunction(() => document.querySelector('#panel-autowonder-settings .aw-badge .aw-togglerow .aw-sw')?.getAttribute('aria-checked') === 'false', undefined, { timeout: 15000 })
     ok('写面①：写→读回闭环——重载后状态 pill/开关翻转（停用落盘，E2 真链路）')
+    // WI-2027-0012（真路由联调）：备份文件出现且=改前原样；目标文件真写翻转（备份先行+原子写落 tmp fixture）
+    const backupText = await readFile(`${agentFile}.bak`, 'utf8')
+    assert.equal(backupText, agentOriginal, '备份 .bak 必须=改前原样（0137 备份先行式样）')
+    const writtenText = await readFile(agentFile, 'utf8')
+    assert.notEqual(writtenText, agentOriginal, '目标文件必须已真写（与改前不同）')
+    assert.match(writtenText, /^status: disabled$/m, '目标文件 frontmatter status 必须已翻转 disabled')
+    ok('写面①（0012）：备份文件出现且=改前原样 + 角色文件真写翻转（fixture 落盘核对）')
     await page.click('#panel-autowonder-settings .aw-badge-foot .aw-edit-open')
     await page.waitForSelector('#panel-autowonder-settings .aw-modal-box.aw-editform', { state: 'visible', timeout: 15000 })
     await page.waitForFunction(() => document.querySelectorAll('#panel-autowonder-settings .aw-editform textarea.aw-textarea').length >= 5, undefined, { timeout: 15000 })
@@ -322,6 +337,11 @@ async function main() {
       return !!toast && toast.textContent.includes('已保存')
     }, undefined, { timeout: 15000 })
     ok('写面②：确认 → PUT /squad {content}（冲突流已裁剪）→ toast 已保存')
+    // WI-2027-0012 遗留②接线断言：保存成功后抽屉即时读回（onSaved: load → detail 同步刷新）——
+    // 无需手动刷新/重开抽屉，时间线直接出现新步
+    await page.waitForFunction(() => [...document.querySelectorAll('#panel-autowonder-settings .aw-badge .aw-tl .nm')]
+      .some((el) => el.textContent === 'e2e-write'), undefined, { timeout: 15000 })
+    ok('写面②（0012）：保存后抽屉即时读回新步（onSaved 接线——抽屉时间线含 e2e-write）')
     await page.keyboard.press('Escape')
     await page.waitForFunction(() => !document.querySelector('#panel-autowonder-settings .aw-badge'), undefined, { timeout: 15000 })
     await page.locator('#panel-autowonder-settings .aw-admin .aw-toolbar button').filter({ hasText: '刷新' }).click() // 面板级刷新（registerPanelLoader 编排：E4 重读 yaml）
@@ -366,6 +386,42 @@ async function main() {
     }, undefined, { timeout: 15000 })
     ok('写面③：生效条实时刷新=4（GET /config/resolved resolved=override??global 语义，契约 §3.4）')
     await page.screenshot({ path: join(OUT_DIR, 'tab-9-ws.png'), fullPage: true })
+
+    /* ── WI-2027-0012 写面错误路径逐码（API 级探针打真实后端路由；UI 级错误态已由写面③行内预检断言）──
+     * 全部为拒写路径（校验拒写在前=零落盘零副作用；备份失败/目标冲突两条带 fixture 搭建用后即焚）。 */
+    const apiBase = harness.url.replace(/\/$/, '')
+    const putJson = async (path, payload) => {
+      const res = await fetch(`${apiBase}${path}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })
+      return { status: res.status, body: await res.json().catch(() => ({})) }
+    }
+    const expectErr = async (desc, promise, code) => {
+      const { status, body } = await promise
+      assert.equal(status, 400, `${desc}：必须 HTTP 400（契约 §0 错误统一）`)
+      assert.ok(String(body.error || '').startsWith(code), `${desc}：错误码必须=${code}，实得=${body.error}`)
+      ok(desc)
+    }
+    await expectErr('错误态：fm.id 漂移 → ERR_SKELETON_INVALID（身份漂移拒写零落盘）',
+      putJson('/autowonder/agent?id=aw-pm', { content: agentOriginal.replace(/^id: aw-pm$/m, 'id: other-id') }), 'ERR_SKELETON_INVALID')
+    await expectErr('错误态：content 缺失 → ERR_AGENT_BAD_BODY（形态拒写）',
+      putJson('/autowonder/agent?id=aw-pm', {}), 'ERR_AGENT_BAD_BODY')
+    await expectErr('错误态：内置流水线写 → ERR_SQUAD_BUILTIN_READONLY（真源只读前置拦截）',
+      putJson('/autowonder/squad?id=solo', { content: 'name: solo\nsteps:\n  - a\n' }), 'ERR_SQUAD_BUILTIN_READONLY')
+    await expectErr('错误态：roles 非数组 → ERR_YAML_INVALID（写侧严格，loadSquads 同解析器）',
+      putJson('/autowonder/squad?id=standard-ui', { content: 'name: standard-ui\nsteps:\n  - a\nroles: not-a-list\n' }), 'ERR_YAML_INVALID')
+    const agentQa = await readFile(join(ws, '.agents/roles', 'aw-qa.md'), 'utf8')
+    const { mkdir: mkBakDir } = await import('node:fs/promises')
+    await mkBakDir(`${join(ws, '.agents/roles', 'aw-qa.md')}.bak`, { recursive: true }) // 备份目标被目录占位 → copyFileSync 失败
+    await expectErr('错误态：备份目标不可写 → ERR_BACKUP_FAIL（备份失败即停，绝不无备份改写）',
+      putJson('/autowonder/agent?id=aw-qa', { content: agentQa }), 'ERR_BACKUP_FAIL')
+    await rm(`${join(ws, '.agents/roles', 'aw-qa.md')}.bak`, { recursive: true, force: true })
+    await writeFile(join(ws, 'squads', 'probe-target.json'), JSON.stringify({ name: 'probe-target', steps: ['a'], roles: [] }))
+    await expectErr('错误态：同名 .json 在场 → ERR_SQUAD_BAD_TARGET（防 yaml 覆盖 json）',
+      putJson('/autowonder/squad?id=probe-target', { content: 'name: probe-target\nsteps:\n  - a\n' }), 'ERR_SQUAD_BAD_TARGET')
+    await rm(join(ws, 'squads', 'probe-target.json'), { force: true })
+    await expectErr('错误态：concurrency 缺失 → ERR_BAD_PARAMS（PUT body 必缺参）',
+      putJson(`/autowonder/workspace-config?workspace=${encodeURIComponent(ws)}`, {}), 'ERR_BAD_PARAMS')
+    await expectErr('错误态：concurrency=0 → ERR_CONFIG_BAD_CONCURRENCY（1..99 写侧严格）',
+      putJson(`/autowonder/workspace-config?workspace=${encodeURIComponent(ws)}`, { concurrency: 0 }), 'ERR_CONFIG_BAD_CONCURRENCY')
 
     /* ── 三断点（AC4）：手机 375 / 平板 1024 / 桌面 1440（桌面全程已覆盖）── */
     await clickTab(page, 'Agent 管理', '切回 Agent 管理页签（断点截图）')
