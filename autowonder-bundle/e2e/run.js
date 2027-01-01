@@ -10,7 +10,11 @@
  *   1 工单（看板主体 + KPI + 六泳道）        2 经验（经验库 + 汇总行 + K/P 计数）
  *   3 待办池（S 表条目）                     4 项目（配置页分区①，fixture 项目卡）
  *   5 模式（配置页分区①，fixture 模式卡）    6 配置（页头 + autowonder.json 回显 + 分区②③）
- *   7/8/9 Agent 管理 / 流水线 / 工作空间配置（admin 三页签；合成数据层 404 回落，AC-6 占位回弹）
+ *   7/8/9 Agent 管理 / 流水线 / 工作空间配置（admin 三页签；读面真实 E1-E5，AC-6 占位回弹保留）
+ *   + WI-2027-0011 写面流断言（三处接真）：①角色启停确认流（全局影响模态→PUT /agent→写→读回 pill 翻转）
+ *     ②五段编辑表单（fm 字段+逐段 textarea+diff 预览→确认→写→读回正文更新）+流水线 yaml 写面
+ *     （重构草稿警示→PUT /squad→刷新读回新步；内置只读置灰）③覆盖行激活（行内编辑→PUT
+ *     /workspace-config→生效条实时刷新 override??global；非法值行内错误态）
  *   + 手机 375 / 平板 1024 断点截图（AC4 三断点）
  */
 import { mkdir, rm, writeFile } from 'node:fs/promises'
@@ -221,6 +225,60 @@ async function main() {
     await page.click('#panel-autowonder-settings .aw-modal-box .aw-btn.danger')
     await page.waitForFunction(() => !document.querySelector('#panel-autowonder-settings .aw-modal-box'), undefined, { timeout: 15000 })
     ok('AC-6：确认后模态关闭、开关回弹不落盘（占位口径）')
+
+    /* ── WI-2027-0011 写面①②（角色启停确认流 + 五段编辑表单；harness phase2 替身=契约 §3.1 真写 tmp fixture）── */
+    await page.locator('#panel-autowonder-settings .aw-card.role').filter({ hasText: 'aw-pm' }).click()
+    await page.waitForSelector('#panel-autowonder-settings .aw-badge .aw-togglerow', { state: 'visible', timeout: 15000 })
+    ok('写面①：角色抽屉启停区在场（角色生命周期开关；技能开关维持一期占位口径不变）')
+    const swBefore = await page.getAttribute('#panel-autowonder-settings .aw-badge .aw-togglerow .aw-sw', 'aria-checked')
+    await page.click('#panel-autowonder-settings .aw-badge .aw-togglerow .aw-sw')
+    await page.waitForFunction(() => {
+      const box = document.querySelector('#panel-autowonder-settings .aw-modal-box')
+      return !!box && box.textContent.includes('停用角色') && box.textContent.includes('全局影响确认')
+    }, undefined, { timeout: 15000 })
+    ok('写面①：全局影响确认模态出现（停用角色影响文案——prototype-hifi 交互基座）')
+    await page.click('#panel-autowonder-settings .aw-modal-box .aw-btn:not(.danger)')
+    await page.waitForFunction(() => !document.querySelector('#panel-autowonder-settings .aw-modal-box'), undefined, { timeout: 15000 })
+    ok('写面①：取消 → 模态关闭、开关无变更')
+    await page.click('#panel-autowonder-settings .aw-badge .aw-togglerow .aw-sw')
+    await page.waitForSelector('#panel-autowonder-settings .aw-modal-box', { state: 'visible', timeout: 15000 })
+    await page.click('#panel-autowonder-settings .aw-modal-box .aw-btn.danger')
+    // 确认流后置条件=模态关闭（成功/冲突两路都关）——先等关闭再等 toast，消解 React 重渲染点击竞争
+    await page.waitForFunction(() => !document.querySelector('#panel-autowonder-settings .aw-modal-box'), undefined, { timeout: 20000 })
+    await page.waitForFunction(() => {
+      const toast = document.querySelector('#panel-autowonder-settings .aw-toast')
+      return !!toast && toast.textContent.includes('已保存') && toast.textContent.includes('重启 DSH')
+    }, undefined, { timeout: 20000 })
+    ok('写面①：确认 → PUT /agent {content, baseMtimeMs} → toast 已保存+备份+重启生效提示')
+    await page.waitForFunction(() => document.querySelector('#panel-autowonder-settings .aw-badge .aw-togglerow .aw-sw')?.getAttribute('aria-checked') === 'false', undefined, { timeout: 15000 })
+    ok('写面①：写→读回闭环——重载后状态 pill/开关翻转（停用落盘，E2 真链路）')
+    await page.click('#panel-autowonder-settings .aw-badge-foot .aw-edit-open')
+    await page.waitForSelector('#panel-autowonder-settings .aw-modal-box.aw-editform', { state: 'visible', timeout: 15000 })
+    await page.waitForFunction(() => document.querySelectorAll('#panel-autowonder-settings .aw-editform textarea.aw-textarea').length >= 5, undefined, { timeout: 15000 })
+    ok('写面②：编辑表单在场（frontmatter 字段 + 五段逐段 textarea）')
+    await page.click('#panel-autowonder-settings .aw-editform .aw-btn.sm')
+    await page.waitForSelector('#panel-autowonder-settings .aw-editform .aw-diff', { state: 'visible', timeout: 15000 })
+    ok('写面②：diff 预览在场（未变更折叠显示）')
+    await page.fill('#aw-sec-role', 'WI-2027-0011 e2e 编辑后的 role 正文（写面流验证）')
+    await page.waitForFunction(() => document.querySelector('#panel-autowonder-settings .aw-editform .aw-btn.primary')?.disabled === false, undefined, { timeout: 15000 })
+    ok('写面②：改动后骨架预检通过 → 确认保存键激活')
+    await page.click('#panel-autowonder-settings .aw-editform .aw-btn.primary')
+    await page.waitForFunction(() => {
+      const boxes = [...document.querySelectorAll('#panel-autowonder-settings .aw-modal-box')]
+      return boxes.some((box) => box.querySelector('.aw-diff .add'))
+    }, undefined, { timeout: 15000 })
+    ok('写面②：确认模态 diff 含新增行（+/- 三色）')
+    await page.click('#panel-autowonder-settings .aw-modal-box .aw-btn.danger')
+    await page.waitForFunction(() => {
+      const toast = document.querySelector('#panel-autowonder-settings .aw-toast')
+      return !!toast && toast.textContent.includes('已保存')
+    }, undefined, { timeout: 15000 })
+    ok('写面②：确认保存 → PUT /agent（备份原子写）→ toast 已保存')
+    await page.waitForFunction(() => [...document.querySelectorAll('#panel-autowonder-settings .aw-md p')]
+      .some((el) => el.textContent.includes('WI-2027-0011 e2e 编辑后的 role 正文')), undefined, { timeout: 15000 })
+    ok('写面②：写→读回闭环——抽屉五段正文更新为编辑后内容')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('#panel-autowonder-settings .aw-badge'), undefined, { timeout: 15000 })
     await page.screenshot({ path: join(OUT_DIR, 'tab-7-agents.png'), fullPage: true })
 
     await clickTab(page, '流水线配置', '切到流水线配置页签')
@@ -236,6 +294,40 @@ async function main() {
       .some((el) => el.textContent === 'standard'), undefined, { timeout: 15000 })
     ok('在用高亮：board-all 在途票 squad+step 推导（fixture 3 票 squad=standard）')
     await visible(page, '#panel-autowonder-settings .aw-step.hot', 'implement 步高亮（ADR-0004 双岗择岗）')
+
+    /* ── WI-2027-0011 写面②（流水线 yaml：文件源可编辑→PUT /squad 真写→刷新读回；内置永久只读）── */
+    await page.locator('#panel-autowonder-settings .aw-card.squad').filter({ hasText: 'solo' }).click()
+    await page.waitForSelector('#panel-autowonder-settings .aw-badge', { state: 'visible', timeout: 15000 })
+    const builtinEdit = page.locator('#panel-autowonder-settings .aw-badge-foot button').filter({ hasText: '编辑' })
+    assert.equal(await builtinEdit.isEnabled(), false, '内置流水线编辑钮必须置灰（永久只读，ERR_SQUAD_BUILTIN_READONLY 前置拦截）')
+    ok('写面②：内置流水线编辑钮置灰（内置真源只读口径保持）')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('#panel-autowonder-settings .aw-badge'), undefined, { timeout: 15000 })
+    await page.locator('#panel-autowonder-settings .aw-card.squad').filter({ hasText: 'standard-ui' }).click()
+    await page.waitForSelector('#panel-autowonder-settings .aw-badge', { state: 'visible', timeout: 15000 })
+    await page.click('#panel-autowonder-settings .aw-badge-foot .aw-squad-edit-open')
+    await page.waitForSelector('#panel-autowonder-settings .aw-yamlform', { state: 'visible', timeout: 15000 })
+    const yamlVal = await page.inputValue('#panel-autowonder-settings .aw-yamlform textarea')
+    assert.match(yamlVal, /^# 前端重构草稿/m)
+    assert.match(yamlVal, /^steps:/m)
+    ok('写面②：yaml 编辑区在场（E4 重构草稿 + 无读端点 D-n 警示）')
+    // 新步插入紧跟 steps: 锚点（草稿尾部可能是 roles/stepHints 块——E4 卡片只渲染 steps）
+    await page.fill('#panel-autowonder-settings .aw-yamlform textarea', yamlVal.replace(/^(steps:\n)/m, '$1  - e2e-write\n'))
+    await page.click('#panel-autowonder-settings .aw-yamlform .aw-btn.primary')
+    await page.waitForSelector('#panel-autowonder-settings .aw-modal-box', { state: 'visible', timeout: 15000 })
+    ok('写面②：yaml 保存确认模态（整文件覆盖 + 备份 + 重启警示）')
+    await page.click('#panel-autowonder-settings .aw-modal-box .aw-btn.danger')
+    await page.waitForFunction(() => {
+      const toast = document.querySelector('#panel-autowonder-settings .aw-toast')
+      return !!toast && toast.textContent.includes('已保存')
+    }, undefined, { timeout: 15000 })
+    ok('写面②：确认 → PUT /squad {content}（冲突流已裁剪）→ toast 已保存')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('#panel-autowonder-settings .aw-badge'), undefined, { timeout: 15000 })
+    await page.locator('#panel-autowonder-settings .aw-admin .aw-toolbar button').filter({ hasText: '刷新' }).click() // 面板级刷新（registerPanelLoader 编排：E4 重读 yaml）
+    await page.waitForFunction(() => [...document.querySelectorAll('#panel-autowonder-settings .aw-card.squad')]
+      .some((c) => c.textContent.includes('standard-ui') && c.textContent.includes('e2e-write')), undefined, { timeout: 15000 })
+    ok('写面②：写→读回闭环——刷新后 standard-ui 卡新增 e2e-write 步（yaml 真写落 tmp fixture）')
     await page.screenshot({ path: join(OUT_DIR, 'tab-8-squads.png'), fullPage: true })
 
     await clickTab(page, '工作空间配置', '切到工作空间配置页签')
@@ -245,6 +337,34 @@ async function main() {
     await page.waitForFunction(() => [...document.querySelectorAll('#panel-autowonder-settings .aw-card.proj-card .aw-id')]
       .some((el) => el.textContent === 'e2e-fixture'), undefined, { timeout: 15000 })
     ok('项目清单消费既有 /projects（fixture e2e-fixture 卡）')
+
+    /* ── WI-2027-0011 写面③（覆盖行激活：行内编辑→PUT /workspace-config→生效条实时刷新+错误态）── */
+    await page.waitForSelector('#panel-autowonder-settings .aw-wsrow button.aw-override-open', { state: 'visible', timeout: 15000 })
+    ok('写面③：覆盖行按钮激活（不再置灰——契约 §3.3 写面开放）')
+    await page.click('#panel-autowonder-settings .aw-wsrow button.aw-override-open')
+    await page.waitForSelector('#panel-autowonder-settings .aw-wsrow .aw-inline .aw-input', { state: 'visible', timeout: 15000 })
+    ok('写面③：行内编辑器出现（工作空间覆盖值输入框）')
+    await page.fill('#panel-autowonder-settings .aw-wsrow .aw-inline .aw-input', '100')
+    await page.waitForFunction(() => {
+      const save = [...document.querySelectorAll('#panel-autowonder-settings .aw-wsrow .aw-inline button')].find((b) => b.textContent.includes('保存'))
+      return !!save && save.disabled === true && document.querySelector('#panel-autowonder-settings .aw-rowerr') != null
+    }, undefined, { timeout: 15000 })
+    ok('写面③：错误态——非法值 100 → 保存禁用 + 行内报错（1..99 客户端预检）')
+    await page.fill('#panel-autowonder-settings .aw-wsrow .aw-inline .aw-input', '4')
+    await page.click('#panel-autowonder-settings .aw-wsrow .aw-inline button.aw-btn.primary')
+    await page.waitForFunction(() => {
+      const toast = document.querySelector('#panel-autowonder-settings .aw-toast')
+      return !!toast && toast.textContent.includes('已保存') && toast.textContent.includes('即时生效')
+    }, undefined, { timeout: 15000 })
+    ok('写面③：保存 → PUT /workspace-config {concurrency:4} → toast 已保存+即时生效（配置类零重启）')
+    await page.waitForFunction(() => [...document.querySelectorAll('#panel-autowonder-settings .aw-wsrow .aw-tag.warn')]
+      .some((el) => el.textContent === '覆盖'), undefined, { timeout: 15000 })
+    ok('写面③：覆盖徽章实时点亮（E5 重载）')
+    await page.waitForFunction(() => {
+      const b = document.querySelector('#panel-autowonder-settings .aw-resolved b')
+      return !!b && b.textContent.trim() === '4'
+    }, undefined, { timeout: 15000 })
+    ok('写面③：生效条实时刷新=4（GET /config/resolved resolved=override??global 语义，契约 §3.4）')
     await page.screenshot({ path: join(OUT_DIR, 'tab-9-ws.png'), fullPage: true })
 
     /* ── 三断点（AC4）：手机 375 / 平板 1024 / 桌面 1440（桌面全程已覆盖）── */

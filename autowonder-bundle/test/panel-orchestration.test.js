@@ -55,6 +55,7 @@ const REGISTRY_LOADERS = [
   ['BoardPage', 'loadGaps'],
   ['BoardPage', 'loadConc'],
   ['BoardPage', 'loadRows'],
+  ['WorkspacesAdminPanel', 'loadResolved'], // WI-2027-0011：§3.4 resolved 回显入册（seam auto 回落合成，失败静默降级本地公式）
 ]
 
 test('AC1-枚举①: err 面板 loader 全部走共享 helper loadWithRecovery（三语义单点真源）', () => {
@@ -90,14 +91,14 @@ test('AC1-枚举③: 全部面板级 loader（11/12）注册进 panel-loaders �
     '注册/注销成对（组件卸载不再误刷）')
 })
 
-test('AC1-枚举④: loader 总数锁定 18——新增 loader 漏接（未编排+未入本枚举）会红', () => {
+test('AC1-枚举④: loader 总数锁定 19——新增 loader 漏接（未编排+未入本枚举）会红', () => {
   const names = [...src.matchAll(/const (load\w*) = useCallback/g)].map((m) => m[1])
-  assert.equal(names.length, 18,
-    `面板级 loader 总数锁定 18（盘点全集：8×load【6 既有 + SquadsAdminPanel + AdminAgentDrawer 抽屉按参数 keying】+ loadConfig + 2×loadRows + loadGaps + loadConc + loadBoard + admin 四面板 loadAgents/loadSkills/loadWs/loadProjects【WI-2027-0004，全部 registerPanelLoader 接入统一编排】），实得 ${names.length}——新增 loader 必须接入统一编排并更新本枚举，漏接会红`)
+  assert.equal(names.length, 19,
+    `面板级 loader 总数锁定 19（盘点全集：8×load【6 既有 + SquadsAdminPanel + AdminAgentDrawer 抽屉按参数 keying】+ loadConfig + 2×loadRows + loadGaps + loadConc + loadBoard + admin 四面板 loadAgents/loadSkills/loadWs/loadProjects【WI-2027-0004，全部 registerPanelLoader 接入统一编排】+ loadResolved【WI-2027-0011 §3.4 resolved 回显，registerPanelLoader 接入统一编排；失败静默降级=AC1/AC6 静默契约】），实得 ${names.length}——新增 loader 必须接入统一编排并更新本枚举，漏接会红`)
   const count = {}
   for (const n of names) count[n] = (count[n] || 0) + 1
-  assert.deepEqual(count, { load: 8, loadConfig: 1, loadRows: 2, loadGaps: 1, loadConc: 1, loadBoard: 1, loadAgents: 1, loadSkills: 1, loadWs: 1, loadProjects: 1 },
-    'loader 名录与盘点一致（loadRows 两处=同职责双组件态；loadBoard=0104 SettingsPage 同源源；admin 四 loader=WI-2027-0004 三页，均注册进 panelLoaders；两个抽屉 load=按参数 keying 豁免全局轮询，与 Detail 同语义）')
+  assert.deepEqual(count, { load: 8, loadConfig: 1, loadRows: 2, loadGaps: 1, loadConc: 1, loadBoard: 1, loadAgents: 1, loadSkills: 1, loadWs: 1, loadProjects: 1, loadResolved: 1 },
+    'loader 名录与盘点一致（loadRows 两处=同职责双组件态；loadBoard=0104 SettingsPage 同源源；admin 四 loader=WI-2027-0004 三页，均注册进 panelLoaders；loadResolved=WI-2027-0011 §3.4；两个抽屉 load=按参数 keying 豁免全局轮询，与 Detail 同语义）')
 })
 
 test('AC1-枚举⑤: refreshAll=注册表全集——挂载拍/SSE onmessage/onopen/5s 轮询兜底全走 runPanelLoaders', () => {
