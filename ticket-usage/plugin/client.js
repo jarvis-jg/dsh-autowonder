@@ -94,6 +94,8 @@ window.__ModuleLoader__.load({
       'glance.title': '工单用量',
       'glance.open': '打开工单用量',
       'glance.today': '工单 · 今日',
+      'pathology.banner.title': '病理会话告警 · {n} 个（调用多、产出趋零——值守空转嫌疑）',
+      'pathology.banner.sub': '仅告警不熔断 · 阈值：调用 ≥ {calls} 且每调用产出 < {out} token · 悬停看会话明细',
     }
     const DICT_EN = {
       'page.title': 'Ticket usage',
@@ -172,6 +174,8 @@ window.__ModuleLoader__.load({
       'glance.title': 'Ticket usage',
       'glance.open': 'Open ticket usage',
       'glance.today': 'tickets · today',
+      'pathology.banner.title': 'Pathological sessions · {n} (many calls, near-zero output — duty-loop suspicion)',
+      'pathology.banner.sub': 'Warning only, no enforcement · threshold: calls >= {calls} and output/call < {out} tokens · hover for session details',
     }
 
     /* 契约（design-base-contract.md §1–§5）：row1 恒 nowrap（页题 18px/600 + 副标题 13px），
@@ -323,6 +327,15 @@ window.__ModuleLoader__.load({
 .tu-state-error .t { font-size: 13px; color: var(--dsw-alias-label-primary); }
 .tu-state-error .s { font-size: 12px; color: var(--dsw-alias-label-tertiary); margin-top: 6px; }
 .tu-state-error .tu-btn { margin-top: 14px; }
+/* WI-2026-0138 — 病理会话横幅（0045 aw-warn 令牌式样：warn 色 + 8% color-mix，对照 0047 tu-banner 先例）。 */
+.tu-banner--pathology {
+  margin-top: 14px; border-radius: 12px; padding: 10px 14px; font-size: 13px; line-height: 1.5;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 32%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+.tu-banner--pathology .t { font-weight: 600; color: var(--dsw-alias-state-warn-primary); }
+.tu-banner--pathology .s { font-size: 12px; color: var(--dsw-alias-label-tertiary); margin-top: 2px; }
 @media (max-width: 1279px) { .tu-kpis { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 767px) {
   .tu-page { padding: calc(16px + var(--dsh-frame-top-clearance, 0px)) 16px 32px; }
@@ -428,6 +441,39 @@ window.__ModuleLoader__.load({
     function workspaceCell(t) {
       const v = t?.workspace
       return v == null ? '' : String(v)
+    }
+
+    /* ───────── WI-2026-0138 — 病理会话横幅（node --test 覆盖 + lib/pathology.js drift 锁）─────────
+     * 单一事实源在 lib/pathology.js 的 pathologyConfig/pathologyBannerView；DSH web 模块加载器
+     * 无相对 require，client 无法 import lib——此处为内联副本，test/pathology.test.js 的 drift
+     * 用例在夹具上锁行为一致。横幅=仅告警（warning 档默认），强制熔断属宿主层不在插件面。 */
+    const PATHOLOGY_DEFAULTS_COPY = { minCalls: 30, maxOutputPerCall: 50, mode: 'warning' }
+    function pathologyConfigCopy(raw) {
+      const src = raw && typeof raw === 'object' ? raw : {}
+      const minCalls = Number(src.minCalls)
+      const out = Number(src.maxOutputPerCall)
+      return {
+        minCalls: Number.isInteger(minCalls) && minCalls >= 1 ? minCalls : PATHOLOGY_DEFAULTS_COPY.minCalls,
+        maxOutputPerCall: Number.isFinite(out) && out >= 1 ? out : PATHOLOGY_DEFAULTS_COPY.maxOutputPerCall,
+        mode: (src.mode === 'off' || src.mode === 'warning') ? src.mode : PATHOLOGY_DEFAULTS_COPY.mode,
+      }
+    }
+    function pathologyBannerView(pathology) {
+      if (!pathology || typeof pathology !== 'object') return null
+      if (pathology.mode === 'off') return null
+      const sessions = Array.isArray(pathology.sessions) ? pathology.sessions : []
+      if (sessions.length === 0) return null
+      return {
+        count: sessions.length,
+        mode: pathology.mode || 'warning',
+        config: pathologyConfigCopy(pathology.config),
+        sessions,
+      }
+    }
+    function pathologyTip(view) {
+      return (Array.isArray(view?.sessions) ? view.sessions : [])
+        .map((s) => `${String(s?.id || '').slice(0, 8)} · ${s?.label || s?.preset || s?.workspace || ''} · calls=${s?.calls} · out=${s?.outputTokens} (~${s?.outputPerCall}/call)`)
+        .join('\n')
     }
 
     /* ───────── WI-2026-0021 V-f — ticket-list sort primitives (client copy) ─────────
@@ -582,6 +628,8 @@ window.__ModuleLoader__.load({
       const s = facts.summary
       const csv = csvState({ data, busy: csvBusy, error })
       const wsDim = workspaceDim(data)
+      // WI-2026-0138：病理会话横幅视图（warning 档命中才有数据；off/无命中 → null 不渲染）。
+      const pathologyView = useMemo(() => pathologyBannerView(data?.pathology), [data])
 
       const exportCsv = useCallback(() => {
         if (csvState({ data, busy: csvBusy, error }) !== 'idle') return
@@ -742,6 +790,11 @@ window.__ModuleLoader__.load({
             h('div', { className: 's' }, tr('state.errorHint')),
             h('button', { type: 'button', className: 'tu-btn', onClick: () => load(true) }, tr('page.retry'))) : null,
           (ui === 'ok' || ui === 'degraded') ? [
+            pathologyView ? h('div', { className: 'tu-banner--pathology', role: 'status', key: 'pathology', title: pathologyTip(pathologyView) },
+              h('div', { className: 't' }, tr('pathology.banner.title').replace('{n}', String(pathologyView.count))),
+              h('div', { className: 's' }, tr('pathology.banner.sub')
+                .replace('{calls}', String(pathologyView.config.minCalls))
+                .replace('{out}', String(pathologyView.config.maxOutputPerCall)))) : null,
             kpis,
             trendSec,
             detailSec,
@@ -819,6 +872,7 @@ window.__ModuleLoader__.load({
         SORT_KEYS, DEFAULT_SORT_KEY, normalizeSortKey, usageTotal, compareTicketUsage, sortTicketRows,
         uiState, csvState, trendBars, roleLadder, roleLadderClass, visibleTickets, statusKind, kpiFacts,
         workspaceDim, workspaceCell,
+        pathologyBannerView,
         ROLE_ORDER, TREND_WINDOW, DICT_ZH, DICT_EN,
       },
     }

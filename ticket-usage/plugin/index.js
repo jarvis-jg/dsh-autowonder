@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { aggregateAll, resolveWorkspaceList } from './lib/workspaces.js'
 import { ticketsCsv } from './lib/csv.js'
+import { pathologyConfig, detectPathologicalSessions } from './lib/pathology.js'
 
 export const name = 'ticket-usage'
 export const inject = ['webServer']
@@ -18,7 +19,11 @@ function sendJson(res, status, payload) {
 }
 
 export async function apply(ctx, config) {
-  const home = homedir()
+  // home 默认真家目录；可经 config.home 覆盖（与 stateDir 同款接缝：WI-2026-0138 接线测试
+  // 需要把会话目录整体隔离进临时根，绝不写真实 ~/.dsh——AGENTS.md 红线）。
+  const home = typeof config?.home === 'string' && config.home.trim()
+    ? config.home.trim()
+    : homedir()
   const workspacePath = typeof config?.workspacePath === 'string' && config.workspacePath.trim()
     ? config.workspacePath.trim()
     : process.cwd()
@@ -64,10 +69,23 @@ export async function apply(ctx, config) {
     }
   }
 
+  // WI-2026-0138 — 病理会话检测（只读派生，不碰 fold-cache 读写面）：数据源=本快照聚合
+  // 产出的扁平会话清单（工单棒次 runs + 调度员/非工单/其他根会话），对 fold-cache 里的
+  // 会话记录做「调用多产出趋零」病理判定。阈值档位走插件自有 config.pathology（缺省
+  // calls≥30 / 每调用产出<50 / warning 告警档，不强制——强制熔断属宿主层，见 host-proposal）。
+  const pathologyCfg = pathologyConfig(config?.pathology)
+
   async function rebuild(reason = 'manual') {
     const started = Date.now()
     const result = aggregateAll({ home, workspaces, cache })
     const first = result.workspaces[0]
+    const allSessions = [
+      ...result.tickets.flatMap((t) => Array.isArray(t.runs) ? t.runs : []),
+      ...result.runs.dispatcher,
+      ...result.runs.nonTicket,
+      ...result.runs.otherRoots,
+    ]
+    const pathology = detectPathologicalSessions(allSessions, pathologyCfg)
     snapshot = {
       generatedAt: new Date().toISOString(),
       buildMs: Date.now() - started,
@@ -80,6 +98,14 @@ export async function apply(ctx, config) {
       sessionsDir: first?.sessionsDir ?? null,
       ticketsDir: first?.ticketsDir ?? null,
       ...result,
+      // WI-2026-0138：/summary 顶层 pathology 块（0047 budgetExceeded 式样的派生字段位）。
+      pathology: {
+        mode: pathologyCfg.mode,
+        config: { minCalls: pathologyCfg.minCalls, maxOutputPerCall: pathologyCfg.maxOutputPerCall },
+        count: pathology.sessions.length,
+        checked: pathology.checked,
+        sessions: pathology.sessions,
+      },
     }
     snapshotAt = Date.now()
     lastError = null

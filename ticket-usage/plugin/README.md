@@ -24,6 +24,19 @@
 |---|---|---|
 | `workspacePath` | 当前目录 | 单工作区 fallback（WI-2026-0101 起为降级语义）：仅当宿主 `workspaceRegistry` 缺席/为空/不可用时作为唯一工作区 |
 | `stateDir` | `~/.dsh/ticket-usage` | 折叠缓存（按日志 mtime 复用，未变化的日志不重新解析） |
+| `home` | 用户主目录 | 会话目录根的接缝（WI-2026-0138 新增，与 `stateDir` 同款）：接线测试用临时根隔离，日常不需要配置 |
+| `pathology.minCalls` | `30` | 病理判定调用数下限（WI-2026-0138） |
+| `pathology.maxOutputPerCall` | `50` | 病理判定每调用产出上限（token） |
+| `pathology.mode` | `warning` | `warning`（默认，看板横幅告警）/ `off`（告警面静音，检测数据仍上报）；未知档位一律回 `warning` |
+
+## 病理会话检测与告警（WI-2026-0138）
+
+值守占位循环病（连续琐碎 no-op 调用空转，backlog 三次发作共约数千次无效调用）的插件级防线——**检测+告警，不熔断**：
+
+- **病理信号**：会话满足 `calls ≥ minCalls` 且 `outputTokens / calls < maxOutputPerCall`（默认 ≥30 次调用且每调用产出不足 50 token）即入病理清单——调用多、产出趋零是空转的典型指纹；两条边界都严格（恰触线判绿）。判定只读消费 fold-cache 里的会话记录，不写回任何会话数据。
+- **告警面**：`/summary` 顶层新增 `pathology` 块（`mode`/`config`/`count`/`checked`/`sessions`，会话特征含 id、标签、calls、产出数字）；用量页页首出现横幅（warn 令牌式样，悬停看逐会话明细）。`mode: 'off'` 只静音横幅，检测数据仍如实上报供核对。
+- **不强制**：本插件不做任何熔断/停工动作。宿主级强制熔断（拦截工具调用 + goal_round 续轮产出增量检查）需宿主支持，正式提案见 `tickets/WI-2026-0138/evidence/host-proposal.md`。
+- **与 0060 的边界**：0060 按需求方拍板移除的是「日预算成本告警与自动停工」；本功能是需求方 2027-01-01 通过的病理检测告警，信号与档位语义均不同，不复活旧功能。
 
 ## 使用
 

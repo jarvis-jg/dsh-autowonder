@@ -85,5 +85,5 @@ test('结构断言：index.js 全局化接线——注册表同源/聚合/CSV �
   assert.ok(/ticketsCsv\(/.test(idx), 'export.csv 用 lib/csv.js 的 ticketsCsv（workspace 列）')
 
   const pkg = JSON.parse(readFileSync(join(HERE, '..', 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '0.4.0', 'AC4: ticket-usage 插件清单 minor bump 0.3.0 → 0.4.0')
+  assert.equal(pkg.version, '0.5.0', '版本锁随票顺延（0101 0.3.0→0.4.0；0138 0.4.0→0.5.0 病理检测新能力 minor）')
 })
