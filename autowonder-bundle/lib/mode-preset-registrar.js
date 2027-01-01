@@ -65,8 +65,9 @@ export async function readRolePersona(ws, dispatcherId) {
   }
 }
 
-/** 角色 md frontmatter 平键提取（name/title 供 description；YAML 子集：平键 + 可选引号）。 */
-function frontmatterField(text, key) {
+/** 角色 md frontmatter 平键提取（name/title 供 description；YAML 子集：平键 + 可选引号）。
+ * WI-2027-0007 起导出：role-preset-registrar 同插件复用（同 bundle 允许 import，跨插件仍禁止）。 */
+export function frontmatterField(text, key) {
   const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)
   if (!m) return ''
   const line = m[1].split(/\r?\n/).find((l) => l.startsWith(`${key}:`))
@@ -405,6 +406,18 @@ export async function registerModePresetsWithRetry(deps = {}) {
       state = once.state
       dirs = enumerateWorkspaceDirs(ctx, once.dirs)
       lastResult = await registerModePresets({ workspaces: dirs, agentPresets, logger })
+      // WI-2027-0007：角色 dispatch 预设与模式预设同轮注册（复用同一重试状态机与目录枚举；
+      // 容错语义对称——首轮异常外抛、后台轮 warn 收敛；注册端 Duplicate 捕获跳过=幂等，见
+      // lib/role-preset-registrar.js）。roleRegistrar 缺席 → 零行为变化（0136 回归面）。
+      if (typeof deps.roleRegistrar === 'function') {
+        try {
+          const roles = await deps.roleRegistrar({ workspaces: dirs, agentPresets, logger })
+          lastResult = { ...(lastResult ?? { registered: [], skipped: [] }), roles }
+        } catch (err) {
+          if (attempt === 1) throw err
+          warn(`角色预设注册轮失败，继续退避重试：${String(err?.message ?? err)}`)
+        }
+      }
     } catch (err) {
       // 首轮异常外抛（与 0135 单发 .catch(warn) 接线语义一致，如 ERR_NO_AGENT_PRESETS）；
       // 后台轮收敛 warn 不中断重试链（有限轮数兜底）。

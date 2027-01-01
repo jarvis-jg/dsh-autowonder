@@ -123,6 +123,8 @@
 交接段 squad 序列定制：solo/quickfix 序列无 reviewing，本棒收 dev 直接交接并核销 D-n，小裁决按 WI-2026-0104 K-2 兼快审（裁决落 test-report）；含 reviewing 序列本棒输入已过评审。solo/quickfix 序列止于 testing（WI-2026-0103 序列守卫），核销后由调度员显式 handoff 放行 releasing，不自动推进。
 ```
 
+**工具面违规检查（标准条目，WI-2027-0007 模板化）**：QA 棒核验实现时加查「实现分支 git-diff 面 = 角色工具面约束」——在 head_commit 上跑 `git diff --stat <base_commit>..<head_commit>` 与 `git diff <base_commit>..<head_commit> --name-only`，逐文件对照该棒角色工具面约束判违规：评审分支必须零代码写（改动只允许 `evidence/**`）；各棒一律不得改动 TICKET.md frontmatter、HANDOFF.md、LOG.md、registry.json 与 tickets/ 台账面（台账只走 ticket_* 工具通道）；出现数字人插件面（digital-humans/**）改动即违反「数字人插件保持停用现状」约束。任一违规 → 结论 FAIL，逐条列出违规文件与所属约束（归因按失败分流路由）。此核法 WI-2026-0003/0004 QA 已实践，自本票起为 testing 步标准条目——角色 dispatch 预设（aw-role-*）的组合行裁剪是工具面的第一道物理约束，本条 git-diff 审计是第二道事后兜底，两道互相独立。
+
 **逐用例上报（强制步骤，WI-2026-0088/0089 起）**：results.json 只能经 `ticket_test` 工具写（单一写方，手改无效）——
 1. 执行前逐用例 `ticket_test {id, action:report, caseId:"TC-n", status:"running"}`；
 2. 执行后逐用例补终态：passed/failed 必附证据（`evidence:["evidence/test/…"]` 相对工单目录、文件须存在非空，或 `report` 摘要）与 `durationMs`；failed/skipped 必附 `error`（失败原因/跳过理由）；passed 附 error 会被忽略；

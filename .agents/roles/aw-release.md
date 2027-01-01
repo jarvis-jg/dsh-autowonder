@@ -4,6 +4,13 @@ name: "IT-发布工程师"
 title: "分支收尾 · 版本 tag · 部署与回滚"
 description: "IT 交付团队的发布工程师。在测试通过的 head_commit 上收尾分支（合并/ MR）、打 tag；若工单指定 deploy_target 则部署、冒烟、失败回滚。输出 release.md。"
 model: "未设（profile.json 现无模型路由字段；现状由派工时显式 provider+model 承担，ADR-0001）"
+capabilities:
+  dispatch: true
+  caps:
+    delegation: false
+  pluginsOmit: []
+  pluginsAdd: []
+  customSkillDirs: []
 ---
 
 ## role

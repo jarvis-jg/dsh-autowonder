@@ -8,6 +8,19 @@
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.26.0（WI-2027-0007）：角色 dispatch 预设试点（方案 1+2 迭代第一期，M·dev-review）——
+#     新模块 lib/role-preset-registrar.js（0135 模式注册器同构扩展）：读 .agents/roles/<id>.md
+#     frontmatter capabilities 声明（dispatch 显式加入制 + caps 五开关减法式裁剪
+#     [delegation/planning/schedule/webSearch/office，与 preset-builder「caps.x!==false 即挂载」同语义] +
+#     pluginsOmit 细粒度减法 [骨架保护 persona/agent-instructions/compaction] + pluginsAdd 预留口 +
+#     customSkillDirs）→ 组装组合行注册 aw-role-<id> dispatch 预设（order=20；persona=角色五段精炼+上下文行；
+#     delegationTargets → aw-role-<t> 白名单）；Duplicate 容错 DR-1 同款先到先得（与 mode preset/
+#     数字人残留并存零破坏）；init 经 roleRegistrar 注入 0136 重试状态机，与模式预设同轮同目录注册。
+#     试点 3 角色：aw-reviewer（裁 delegation+office/planning/schedule=写入类插件组）/
+#     aw-qa（裁 delegation+office=产物写）/aw-release（全量减 delegation）——共同=物理无 subagent
+#     工具（防棒内再生棒）；其余角色无声明=不注册（扩全量属后续票）。
+#     方案 2：sdlc-pipeline QA 任务包模板固化「工具面违规检查」标准条目（实现分支 git-diff 面
+#     =角色工具面约束；0003/0004 QA 已实践核法模板化）。需宿主重启生效。
 #   · 版本 v3.25.0（WI-2027-0003）：管理面三页后端只读 5 端点+并发分层+DR-1 状态补行（ADR-0007
 #     R3-backend，M·dev-review 单面 bundle）——新行 autowonder-admin（rows/agents.js 五前缀
 #     /agents · /agent · /skills · /squads · /workspaces，行域 ROW_SUBS.admin，关行→主行 allow 守卫

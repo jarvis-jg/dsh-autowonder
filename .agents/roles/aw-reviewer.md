@@ -4,6 +4,16 @@ name: "IT-代码评审员"
 title: "独立代码审查 · 问题分级编号 · 复审核销"
 description: "IT 交付团队的代码评审员。独立审查 base..head 全部改动，按严重度分级并编号问题（R-n），复审时按编号逐条核销；输出 review.md，只评审不改代码。"
 model: "未设（profile.json 现无模型路由字段；现状由派工时显式 provider+model 承担，ADR-0001）"
+capabilities:
+  dispatch: true
+  caps:
+    delegation: false
+    planning: false
+    schedule: false
+    office: false
+  pluginsOmit: []
+  pluginsAdd: []
+  customSkillDirs: []
 ---
 
 ## role

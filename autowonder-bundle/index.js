@@ -16,6 +16,7 @@ import { verify } from './lib/verifier.js'
 import { prepareWorkspace, previewStart, previewStop, previewStatus, readProject, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX } from './lib/project-store.js'
 import { loadModes } from './lib/mode-store.js'
 import { registerModePresetsWithRetry } from './lib/mode-preset-registrar.js'
+import { registerRolePresets } from './lib/role-preset-registrar.js'
 import { startSelfReload } from './lib/self-reload.js'
 import { defaultDeps, handleSafe, mainRowSubs } from './lib/routes.js'
 import { ticketTest } from './lib/test-ledger.js'
@@ -385,12 +386,16 @@ export function apply(ctx, config) {
   // 超限显式 warn 不再静默；每轮全量重跑（Duplicate 捕获跳过=并轨期幂等）；单发 setTimeout+unref
   // 不常驻，插件卸载即止（ctx.effect 清理）。fire-and-forget 语义不变：首轮异常收敛 warn，
   // 绝不形成 unhandled rejection。
+  // WI-2027-0007 — 角色 dispatch 预设（方案 1）：roleRegistrar 注入同一状态机，与模式预设
+  // 同轮注册 aw-role-<id>（.agents/roles frontmatter capabilities.dispatch===true 才注册，
+  // 试点=aw-reviewer/aw-qa/aw-release；组合行按声明裁剪，Duplicate 容错同款幂等）。
   if (ctx.agentPresets && typeof ctx.agentPresets.register === 'function') {
     registerModePresetsWithRetry({
       ctx,
       agentPresets: ctx.agentPresets,
       logger: ctx.logger,
       modeScan: config?.modeScan,
+      roleRegistrar: registerRolePresets,
     }).catch((err) => ctx.logger?.warn?.(`autowonder: 模式预设注册扫描失败：${String(err?.message ?? err)}`))
   }
 
