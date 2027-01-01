@@ -179,8 +179,9 @@ const ROW_SPECS = [
   [backlogRow, 'autowonder-backlog', ['/autowonder/backlog']],
   // WI-2026-0067（T-7）：settings 行追加 /config 前缀（工单配置页读写，行域不变仍 ROW_SUBS.settings）。
   [settingsRow, 'autowonder-settings', ['/autowonder/concurrency', '/autowonder/config']],
-  // WI-2027-0003：admin 行五前缀（管理面只读端点，行域 ROW_SUBS.admin）。
-  [agentsRow, 'autowonder-admin', ['/autowonder/agents', '/autowonder/agent', '/autowonder/skills', '/autowonder/squads', '/autowonder/workspaces']],
+  // WI-2027-0003：admin 行五前缀（管理面只读端点）+ WI-2027-0010 三写面前缀（/squad ·
+  // /workspace-config · /config/resolved 多段前缀，行域 ROW_SUBS.admin）。
+  [agentsRow, 'autowonder-admin', ['/autowonder/agents', '/autowonder/agent', '/autowonder/skills', '/autowonder/squads', '/autowonder/workspaces', '/autowonder/squad', '/autowonder/workspace-config', '/autowonder/config/resolved']],
 ]
 
 test('each optional row registers its prefixes via ctx.effect with the live prefix kind', () => {
