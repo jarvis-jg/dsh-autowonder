@@ -350,7 +350,9 @@ test('非法 id / 无 frontmatter 文件跳过 + 角色目录缺失软降级 + �
 
 test('真实数据冒烟：试点 3 角色声明文件在场 → 恰注册 3 个 aw-role-* 预设且裁剪面逐角色成立', async () => {
   // 工作副本根（tickets/WI-<id>/code）或主仓根：含 .agents/roles 即可（不要求 modes.json）
-  const wsRoot = fileURLToPath(new URL('../../../', import.meta.url))
+  // DEF-1（QA 返工）修复：原 '../../../' 从 test/ 多退一级落到 tickets/WI-2027-0007（无 .agents/roles）
+  // → 冒烟恒软跳过计 pass 假绿。'../../' = 工作副本根 tickets/WI-2027-0007/code（含 .agents/roles）。
+  const wsRoot = fileURLToPath(new URL('../../', import.meta.url))
   if (!existsSync(join(wsRoot, '.agents', 'roles'))) {
     console.warn('[skip] 未定位到含 .agents/roles 的工作区根——真实数据组跳过')
     return
