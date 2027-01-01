@@ -8,6 +8,9 @@
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.28.0（WI-2027-0013）：offBus 立即执行摘总线修复（0136 QA 发现③，quickfix）——index.js:371
+#     effect 回调 () => offBus() 改 () => offBus：运行时 Fiber.effect 注册即执行回调、返回函数=卸载 disposer；
+#     缺陷=注册期即摘总线（SSE 实时推送死+卸载无清理）；ticket-usage/digital-humans 实况零订阅，树内消费方=SSE 端点；需宿主重启生效。
 #   · 版本 v3.27.0（WI-2027-0010）：管理面二期写面 3 组+并发覆盖写链+角色文件写面 guardrails
 #     （0002 二期 R3-backend，M·dev-review 单面 bundle，与 frontend 票并行）——PUT /agent?id=
 #     （lib/agents-write.js：骨架校验拒写 ERR_SKELETON_INVALID（frontmatter 键齐 id/name/title/
