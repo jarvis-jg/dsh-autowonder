@@ -173,3 +173,58 @@ test('④ 结构断言：SSE 不再从 store 私有订阅（index.js 不 import 
   assert.match(index, /ctx\.on\(/, 'SSE 端点经 ctx.on 订阅（随插件卸载自动移除）')
   assert.match(index, /'autowonder\/ticket-changed'/, '事件名 namespace/action 形态')
 })
+
+// WI-2027-0013 探针：index.js 总线 effect 注册形态。忠实复刻运行时 Fiber.effect 契约
+// （DSH 运行时 cordis 源码实证：effect() 内同步 this._execute(runner) → runner.execute.call(this)
+// 即注册时立刻执行回调；回调返回的函数经 runner.collect 登记为卸载 disposer）。
+// 既有 mockCtx 的 effect 是「只登记不执行」的测试替身，复刻不了「() => offBus() 在注册期
+// 就把总线摘掉」的缺陷时序，故本用例自建忠实 mock。
+test('④ 探针（WI-2027-0013）：总线 effect 须注册函数引用 disposer，且注册期不摘总线', async () => {
+  process.env.AUTOWONDER_NO_SELF_RELOAD = '1'
+  const effects = [] // { label, disposeRef } —— disposeRef=回调返回值（运行时契约：函数=卸载 disposer）
+  const emitted = [] // [name, ...args] —— ctx.emit 全量记录
+  const ctx = {
+    logger: { info() {}, warn() {}, error() {} },
+    get: () => undefined,
+    // 忠实契约：注册即同步执行回调；返回函数 = 卸载 disposer（返回 undefined/null 视为无清理）
+    effect: (cb, label) => {
+      const disposeRef = cb()
+      effects.push({ label, disposeRef })
+      return () => { if (typeof disposeRef === 'function') disposeRef() }
+    },
+    on: (name, fn) => () => {},
+    emit: (name, ...args) => { emitted.push([name, ...args]) },
+    tools: { register() {} },
+    webServer: { register() {} },
+    // 有意不设 agentPresets：跳过模式/角色预设注册子系统（与本探针无关）
+  }
+  const { ws, id, cleanup } = await world()
+  try {
+    apply(ctx, {})
+
+    // 探针①：总线 effect 的注册产物必须是函数引用 disposer（缺陷态 = offBus() 的返回值 undefined）
+    const bus = effects.find((e) => e.label === 'autowonder: ticket change bus')
+    assert.ok(bus, 'apply 登记了总线 effect（label 定位）')
+    assert.notEqual(bus.disposeRef, undefined, '捕获的注册产物非 undefined（第二断言）')
+    assert.equal(typeof bus.disposeRef, 'function', '注册的是函数引用 disposer（缺陷态=undefined）')
+
+    // 探针②：注册期不摘总线 —— apply 返回后 store 写盘仍须到达 ctx.emit（总线保持）
+    await transition(ws, { id, status: 'planning', step: 'design+plan', assignee: 'architect', summary: 's' })
+    assert.ok(
+      emitted.some(([name]) => name === EVENT),
+      'apply 之后 store 写盘仍上总线（缺陷态：注册期 offBus() 已把总线摘掉，事件不再到达）',
+    )
+
+    // 探针③：卸载复位 —— 模拟插件卸载（调用 effect 包装器）后总线被摘，事件不再外发
+    const before = emitted.length
+    bus.disposeRef()
+    const r = await transition(ws, { id, status: 'done', step: 'close', assignee: 'qa', summary: 's' })
+    assert.equal(r.ok !== false, true, '卸载后写盘本身仍成功（摘总线不得破坏写入）')
+    assert.equal(emitted.length, before, '卸载 disposer 复位总线：卸载后写盘不再外发事件')
+  } finally {
+    // 回收模块级 changeBus，避免污染同文件后续用例（与既有用例 off() 收尾同式样）
+    const off = setChangeBus(() => {})
+    off()
+    await cleanup()
+  }
+})
