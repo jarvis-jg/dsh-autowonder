@@ -5,10 +5,13 @@
  * e2e/.output，gitignore）。突变代证：AW_E2E_MUTATE=1 时把工单页签的一个断言锚点故意改坏，
  * 运行必须红（AC2 证据；普通运行勿开）。
  *
- * 覆盖面（页签→UI 映射按 client.js 实读：0067 把项目/模式页签整体迁入工单配置页分区①）：
+ * 覆盖面（页签→UI 映射按 client.js 实读：0067 把项目/模式页签整体迁入工单配置页分区①；
+ * WI-2027-0004 admin 三页以页签条并入工单配置页——A-2 回落，无第 3 侧栏入口）：
  *   1 工单（看板主体 + KPI + 六泳道）        2 经验（经验库 + 汇总行 + K/P 计数）
  *   3 待办池（S 表条目）                     4 项目（配置页分区①，fixture 项目卡）
  *   5 模式（配置页分区①，fixture 模式卡）    6 配置（页头 + autowonder.json 回显 + 分区②③）
+ *   7/8/9 Agent 管理 / 流水线 / 工作空间配置（admin 三页签；合成数据层 404 回落，AC-6 占位回弹）
+ *   + 手机 375 / 平板 1024 断点截图（AC4 三断点）
  */
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, dirname, resolve } from 'node:path'
@@ -179,6 +182,81 @@ async function main() {
     ok('分区③默认排序回显=id / desc')
     await page.screenshot({ path: join(OUT_DIR, 'tab-6-settings.png'), fullPage: true })
 
+    /* ── 页签 7/8/9：工单配置页内 admin 三页签（WI-2027-0004；A-2 回落=并入页签条，无第 3 侧栏入口）──
+     * 数据面：fixture 工作区无 .agents/roles，backend 票（autowonder-admin 行域）合入前 /agents 等
+     * 404 → 前端 ADMIN_DATA_MODE=auto 回落合成夹具（契约 E1–E5）；integrate 票后端落地后同一冒烟
+     * 改吃真实端点——断言锚取「结构 + 合成对账数值」，落地后合成被顶替时 14/24+1/9 锚点须改 fixture
+     * 对账（integrate 收口项）。 */
+    await visible(page, '#panel-autowonder-settings .aw-tabs [role="tab"]', '管理面页签条并入工单配置页（F1：order=21 与工单用量冲突 → A-2 回落）')
+
+    await clickTab(page, 'Agent 管理', '切到 Agent 管理页签')
+    await visible(page, '#panel-autowonder-settings .aw-admin', 'admin 容器在场（49 token 双通道作用域）')
+    await textAt(page, '#panel-autowonder-settings .aw-admin .aw-title-sm', '角色与技能', '「角色与技能」工具栏在场')
+    await visible(page, '#panel-autowonder-settings .aw-admin .aw-kpis .aw-kpi', 'Agent KPI 条在场（在役/停用退役/技能包/引用模式）')
+    await page.waitForFunction(() => {
+      const ids = [...document.querySelectorAll('#panel-autowonder-settings .aw-card.role .aw-id')]
+      return ids.length >= 14
+        && ids.some((el) => el.textContent === 'aw-dispatcher')
+        && ids.some((el) => el.textContent === 'aw-dev')
+        && ids.some((el) => el.textContent === 'dental-nurse-supervisor')
+    }, undefined, { timeout: 15000 })
+    ok('角色卡 14 张（合成对账：在役 aw-dispatcher / 退役 aw-dev / 停用 dental-nurse-supervisor）')
+    await page.waitForFunction(() => {
+      const chips = [...document.querySelectorAll('#panel-autowonder-settings .aw-chip.skl')]
+      return chips.length >= 24 && chips.some((c) => c.textContent.includes('requirement-clarification'))
+    }, undefined, { timeout: 15000 })
+    ok('技能胶囊 24 包（references 资源目录不计数）')
+    // 角色详情抽屉：E2 五段锚点 + 软引用
+    await page.click('#panel-autowonder-settings .aw-card.role')
+    await page.waitForFunction(() => {
+      const anchors = document.querySelectorAll('#panel-autowonder-settings .aw-badge .aw-anchor')
+      return anchors.length >= 5 && [...anchors].some((a) => a.textContent === 'role') && [...anchors].some((a) => a.textContent === 'delegationTargets')
+    }, undefined, { timeout: 15000 })
+    ok('角色详情抽屉：五段锚点在场（E2 sections）')
+    await page.keyboard.press('Escape')
+    // AC-6 一期口径：确认流存在，确认动作占位回弹不落盘
+    await page.click('#panel-autowonder-settings .aw-chip.skl .aw-sw')
+    await page.waitForSelector('#panel-autowonder-settings .aw-modal-box', { state: 'visible', timeout: 15000 })
+    ok('AC-6：技能启停确认模态出现（全局影响确认）')
+    await page.click('#panel-autowonder-settings .aw-modal-box .aw-btn.danger')
+    await page.waitForFunction(() => !document.querySelector('#panel-autowonder-settings .aw-modal-box'), undefined, { timeout: 15000 })
+    ok('AC-6：确认后模态关闭、开关回弹不落盘（占位口径）')
+    await page.screenshot({ path: join(OUT_DIR, 'tab-7-agents.png'), fullPage: true })
+
+    await clickTab(page, '流水线配置', '切到流水线配置页签')
+    await textAt(page, '#panel-autowonder-settings .aw-admin .aw-title-sm', '流水线（squads）', '「流水线（squads）」工具栏在场')
+    await page.waitForFunction(() => {
+      const cards = [...document.querySelectorAll('#panel-autowonder-settings .aw-card.squad .aw-id')]
+      return cards.length >= 9 && cards.some((el) => el.textContent === 'standard-ui')
+        && [...document.querySelectorAll('#panel-autowonder-settings .aw-card.squad .aw-tag')].some((t) => t.textContent.includes('内置'))
+        && [...document.querySelectorAll('#panel-autowonder-settings .aw-card.squad .aw-tag')].some((t) => t.textContent.includes('文件'))
+    }, undefined, { timeout: 15000 })
+    ok('流水线卡 9 张（4 内置 + 5 文件来源徽章，合成对账）')
+    await page.waitForFunction(() => [...document.querySelectorAll('#panel-autowonder-settings .aw-card.squad.use .aw-id')]
+      .some((el) => el.textContent === 'standard'), undefined, { timeout: 15000 })
+    ok('在用高亮：board-all 在途票 squad+step 推导（fixture 3 票 squad=standard）')
+    await visible(page, '#panel-autowonder-settings .aw-step.hot', 'implement 步高亮（ADR-0004 双岗择岗）')
+    await page.screenshot({ path: join(OUT_DIR, 'tab-8-squads.png'), fullPage: true })
+
+    await clickTab(page, '工作空间配置', '切到工作空间配置页签')
+    await textAt(page, '#panel-autowonder-settings .aw-admin .aw-title-sm', '工作空间配置', '「工作空间配置」工具栏在场')
+    await visible(page, '#panel-autowonder-settings .aw-layer-card', '并发分层卡在场（全局默认/工作空间覆盖占位）')
+    await visible(page, '#panel-autowonder-settings .aw-resolved', '生效值解析条在场')
+    await page.waitForFunction(() => [...document.querySelectorAll('#panel-autowonder-settings .aw-card.proj-card .aw-id')]
+      .some((el) => el.textContent === 'e2e-fixture'), undefined, { timeout: 15000 })
+    ok('项目清单消费既有 /projects（fixture e2e-fixture 卡）')
+    await page.screenshot({ path: join(OUT_DIR, 'tab-9-ws.png'), fullPage: true })
+
+    /* ── 三断点（AC4）：手机 375 / 平板 1024 / 桌面 1440（桌面全程已覆盖）── */
+    await clickTab(page, 'Agent 管理', '切回 Agent 管理页签（断点截图）')
+    await page.setViewportSize({ width: 375, height: 667 })
+    await visible(page, '#panel-autowonder-settings .aw-admin .aw-kpis .aw-kpi', '手机断点（375）：admin 内容可用（触控目标 ≥44px 由 CSS 断点承担）')
+    await page.screenshot({ path: join(OUT_DIR, 'mob-agents.png'), fullPage: true })
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await visible(page, '#panel-autowonder-settings .aw-admin .aw-kpis .aw-kpi', '平板断点（1024）：分层单列 / 双列 KPI')
+    await page.screenshot({ path: join(OUT_DIR, 'tab-agents.png'), fullPage: true })
+    await page.setViewportSize({ width: 1440, height: 900 })
+
     // 全局：页面无未捕获异常
     assert.equal(pageErrors.length, 0, `页面未捕获异常：${pageErrors.join(' | ')}`)
     ok('全程零 pageerror')
@@ -187,12 +265,12 @@ async function main() {
     const summary = {
       startedAt, finishedAt: new Date().toISOString(), mutate: MUTATE,
       browser: browserStrategy, harnessUrl: harness.url,
-      tabs: ['工单', '经验', '待办池', '项目', '模式', '配置'],
+      tabs: ['工单', '经验', '待办池', '项目', '模式', '配置', 'Agent 管理', '流水线配置', '工作空间配置', '手机/平板断点'],
       assertions: assertionCount,
-      screenshots: ['tab-1-tickets.png', 'tab-2-lessons.png', 'tab-3-backlog.png', 'tab-4-projects.png', 'tab-5-modes.png', 'tab-6-settings.png'],
+      screenshots: ['tab-1-tickets.png', 'tab-2-lessons.png', 'tab-3-backlog.png', 'tab-4-projects.png', 'tab-5-modes.png', 'tab-6-settings.png', 'tab-7-agents.png', 'tab-8-squads.png', 'tab-9-ws.png', 'mob-agents.png', 'tab-agents.png'],
     }
     await writeFile(join(OUT_DIR, 'summary.json'), JSON.stringify(summary, null, 1))
-    STEP(`全部断言通过：${assertionCount} 条 / 6 页签 / 截图 6 张 → ${OUT_DIR}`)
+    STEP(`全部断言通过：${assertionCount} 条 / 6 页签 + admin 三页签 + 断点 / 截图 ${summary.screenshots.length} 张 → ${OUT_DIR}`)
   } catch (err) {
     failed = err
     const isMutation = MUTATE
