@@ -25,6 +25,10 @@ import {
   buildModePresetDefinition,
   registerModePresets,
 } from '../lib/mode-preset-registrar.js'
+// WI-2026-0136 新面经命名空间引入再解构：RED 期导出尚不存在时，只有本票新增用例
+// 以「not a function」红（功能不存在），既有断言零污染。
+import * as registrarMod from '../lib/mode-preset-registrar.js'
+const { registerModePresetsWithRetry, normalizeModeScanRetry, readWorkspaceRegistry } = registrarMod
 
 /* ───────────── helpers ───────────── */
 
@@ -269,4 +273,159 @@ test('缺 agentPresets 注入 → ERR_NO_AGENT_PRESETS 显式错（模块自身�
     () => registerModePresets({ workspaces: ['/tmp'], agentPresets: {} }),
     /ERR_NO_AGENT_PRESETS/,
   )
+})
+
+/* ───────────── WI-2026-0136 — 启动时序扑空修复（0108 同族：晚就绪有限退避重试） ─────────────
+ * 根因（0108 已实证）：workspaceRegistry 实体缓存在宿主 [Service.init] 异步填充，插件 apply
+ * 早于其完成 → list() 恒空/抛 'workspace registry is not started yet' → 0135 单次
+ * listWorkspaceDirs 扑空 → cwd 兜底（宿主进程目录无 modes.json）→ 两预设静默丢失。
+ */
+
+/** 0136 夹具：it（dispatcher=aw-dispatcher）+ nurse（dispatcher=clinic-dispatcher），角色文件按工作区根解析。 */
+const ROLE_AW = '---\nid: aw-dispatcher\nname: "调度员"\ntitle: "IT · 调度"\n---\n\nAW 调度正文。\n'
+const ROLE_CLINIC = '---\nid: clinic-dispatcher\nname: "门诊调度员"\ntitle: "口腔 · 调度"\n---\n\n门诊调度正文。\n'
+const IT_MODE_0136 = { id: 'it', name: 'IT 交付模式', enabled: true, builtin: false, dispatcher: 'aw-dispatcher', roles: ['aw-dispatcher'] }
+const NURSE_MODE_0136 = { id: 'nurse', name: '口腔门诊模式', enabled: true, builtin: false, dispatcher: 'clinic-dispatcher', roles: ['clinic-dispatcher'] }
+const ROLES_0136 = { 'aw-dispatcher': ROLE_AW, 'clinic-dispatcher': ROLE_CLINIC }
+
+/** 晚就绪登记册 stub（0108 式样）：前 readyAfterCalls 次 list() 返回空表/抛错，此后返回真实工作区。 */
+function lateReadyRegistry(ws, { readyAfterCalls = 2, early = 'empty' } = {}) {
+  let calls = 0
+  return {
+    list() {
+      calls++
+      if (calls <= readyAfterCalls) {
+        if (early === 'throw') throw new Error('workspace registry is not started yet') // rc.2 init 未完成实证路径
+        return []
+      }
+      return [{ defaultEnvironmentId: 'env-1', title: 'ws' }]
+    },
+    environments: { mainDirectory: (id) => (id === 'env-1' ? ws : undefined) },
+  }
+}
+
+/** 最小 ctx stub：get 键值覆盖 + effect 清理登记（供「卸载即止」断言）。 */
+function stubCtx({ registry, workingDirectory } = {}) {
+  const cleanups = []
+  return {
+    cleanups,
+    get: (key) => (key === 'workspaceRegistry' ? registry : key === 'workingDirectory' ? workingDirectory : undefined),
+    effect: (fn, label) => { cleanups.push({ fn, label }) },
+  }
+}
+
+/** 有限轮询等待（0108 waitFor 同款；超时抛出带标签错误）。 */
+async function waitFor(fn, timeoutMs, label) {
+  const start = Date.now()
+  while (true) {
+    if (await fn()) return
+    if (Date.now() - start > timeoutMs) throw new Error(`waitFor 超时：${label}`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+
+test('登记册状态机（readWorkspaceRegistry）：ready/empty/missing/error 四态判定，任何路径不抛', () => {
+  assert.equal(readWorkspaceRegistry(stubCtx({ registry: lateReadyRegistry('/ws', { readyAfterCalls: 0 }) })).state, 'ready')
+  assert.equal(readWorkspaceRegistry(stubCtx({ registry: { list: () => [] } })).state, 'empty')
+  assert.equal(readWorkspaceRegistry(stubCtx({})).state, 'missing')
+  assert.equal(readWorkspaceRegistry(stubCtx({ registry: { list() { throw new Error('workspace registry is not started yet') } } })).state, 'error')
+  // 目录枚举：v3 mainDirectory 优先 + legacy 字段回退（0135 listWorkspaceDirs 同源读）
+  const r = readWorkspaceRegistry(stubCtx({
+    registry: {
+      list: () => [{ defaultEnvironmentId: 'e1', path: '/legacy' }],
+      environments: { mainDirectory: (id) => (id === 'e1' ? '/main' : undefined) },
+    },
+  }))
+  assert.equal(r.state, 'ready')
+  assert.deepEqual(r.dirs, ['/main', '/legacy'])
+})
+
+test('重试参数钳位（config.modeScan 可覆盖）：越界值钳到安全上限，非法值回缺省（缺省与 0108 对齐）', () => {
+  assert.deepEqual(
+    normalizeModeScanRetry(undefined),
+    { maxAttempts: 6, delaysMs: [200, 400, 800, 1600, 3200], deadlineMs: 8000 },
+    '缺省 6 轮 / 200..3200ms / deadline 8s 与 0108 一致',
+  )
+  assert.deepEqual(
+    normalizeModeScanRetry({ maxAttempts: 100, delaysMs: [9000, 6000, 1], deadlineMs: 60000 }),
+    { maxAttempts: 20, delaysMs: [5000, 5000, 1], deadlineMs: 30000 },
+    '越界钳位：轮数≤20 / 单延迟≤5s / deadline≤30s',
+  )
+  assert.deepEqual(
+    normalizeModeScanRetry({ maxAttempts: 0, delaysMs: 'no', deadlineMs: -5 }),
+    { maxAttempts: 6, delaysMs: [200, 400, 800, 1600, 3200], deadlineMs: 8000 },
+    '非法值回缺省',
+  )
+})
+
+test('启动时序晚就绪（0136 AC-1）：registry list 先空/先抛后有 → 有限重试最终完成 dh-mode-it / dh-mode-nurse 注册', async () => {
+  // 子场景一：list 先返回 []（票面 AC-1 措辞「先空后有」）
+  const ws1 = await tmpModeWs([IT_MODE_0136, NURSE_MODE_0136], ROLES_0136)
+  try {
+    const warns = []
+    const { agentPresets, registerCalls } = mockPresets()
+    const ctx1 = stubCtx({ registry: lateReadyRegistry(ws1, { readyAfterCalls: 2, early: 'empty' }) })
+    await registerModePresetsWithRetry({ ctx: ctx1, agentPresets, logger: { warn: (m) => warns.push(m) }, modeScan: { maxAttempts: 6, delaysMs: [10, 10, 10, 10, 10], deadlineMs: 2000 } })
+    assert.ok(registerCalls.includes('dh-mode-it') && registerCalls.includes('dh-mode-nurse'), 'list 先空后有 → 有限重试最终注册 it/nurse（角色文件按工作区根解析）')
+    assert.ok(!warns.join('\n').includes('超限'), 'ready 即终局：就绪成功路径不发超限 warn')
+  } finally { await rm(ws1, { recursive: true, force: true }) }
+  // 子场景二：list 先抛（0.4.0-rc.2 实证路径：init 未完成 requireState 抛 'workspace registry is not started yet'）
+  const ws2 = await tmpModeWs([IT_MODE_0136, NURSE_MODE_0136], ROLES_0136)
+  try {
+    const { agentPresets, registerCalls } = mockPresets()
+    const ctx2 = stubCtx({ registry: lateReadyRegistry(ws2, { readyAfterCalls: 2, early: 'throw' }) })
+    await registerModePresetsWithRetry({ ctx: ctx2, agentPresets, logger: silentLogger, modeScan: { maxAttempts: 6, delaysMs: [10, 10, 10, 10, 10], deadlineMs: 2000 } })
+    assert.ok(registerCalls.includes('dh-mode-it') && registerCalls.includes('dh-mode-nurse'), 'list 先抛后有 → 有限重试最终注册 it/nurse')
+  } finally { await rm(ws2, { recursive: true, force: true }) }
+})
+
+test('启动时序扑空显式化（0136 AC-2）：登记册恒不可得/恒空 → 超限显式 warn 含状态+目录清单；cwd 兜底与缺省 it 兜底不回退', async () => {
+  const ws = await tmpModeWs([IT_MODE_0136, NURSE_MODE_0136], ROLES_0136)
+  try {
+    // 子场景一：list 始终抛（init 永不完成）→ 有限轮数后超限 warn；cwd 兜底仍完成注册
+    const warns1 = []
+    const p1 = mockPresets()
+    const ctx1 = stubCtx({ registry: { list() { throw new Error('workspace registry is not started yet') } }, workingDirectory: { cwd: ws } })
+    await registerModePresetsWithRetry({ ctx: ctx1, agentPresets: p1.agentPresets, logger: { warn: (m) => warns1.push(m) }, modeScan: { maxAttempts: 3, delaysMs: [5, 5], deadlineMs: 2000 } })
+    const w1 = warns1.join('\n')
+    assert.match(w1, /超限/, '超限显式 warn（不再静默）')
+    assert.match(w1, /已扫 3\/3/, 'warn 含有限轮数（扫完即停）')
+    assert.match(w1, /error/, 'warn 含登记册状态')
+    assert.ok(w1.includes(ws), 'warn 含已枚举目录清单（cwd 兜底目录在内）')
+    assert.ok(p1.registerCalls.includes('dh-mode-it') && p1.registerCalls.includes('dh-mode-nurse'), 'cwd 兜底注册保持（不回退）')
+    // 子场景二：list 始终返回 []（始终为空）→ 同样显式 warn 不静默
+    const warns2 = []
+    const p2 = mockPresets()
+    const ctx2 = stubCtx({ registry: { list: () => [] }, workingDirectory: { cwd: ws } })
+    await registerModePresetsWithRetry({ ctx: ctx2, agentPresets: p2.agentPresets, logger: { warn: (m) => warns2.push(m) }, modeScan: { maxAttempts: 3, delaysMs: [5, 5], deadlineMs: 2000 } })
+    const w2 = warns2.join('\n')
+    assert.match(w2, /超限/)
+    assert.match(w2, /empty/, 'warn 含登记册状态（empty 同样显式）')
+    assert.ok(w2.includes(ws))
+    // 子场景三：恒坏登记册 + 无 workingDirectory → 枚举落 process.cwd()（无 modes.json）→ 缺省 it 兜底语义保持
+    const warns3 = []
+    const p3 = mockPresets()
+    const ctx3 = stubCtx({ registry: { list() { throw new Error('workspace registry is not started yet') } } })
+    const r3 = await registerModePresetsWithRetry({ ctx: ctx3, agentPresets: p3.agentPresets, logger: { warn: (m) => warns3.push(m) }, modeScan: { maxAttempts: 3, delaysMs: [5, 5], deadlineMs: 2000 } })
+    assert.ok(warns3.join('\n').includes(process.cwd()), '终极 process.cwd() 兜底目录进 warn 清单')
+    assert.deepEqual(p3.registerCalls, [], 'process.cwd() 无 modes.json → 零注册')
+    assert.ok(r3 && r3.skipped.some((s) => s.modeId === 'it' && s.reason === 'role-file-missing' && s.dispatcher === 'aw-dispatcher'), 'loadModes 缺省 it 兜底语义不回退（补种 it → 角色文件缺失跳过）')
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('卸载即止（0136 禁常驻）：effect 清理后不再产生重试轮（单发 setTimeout+unref）', async () => {
+  const ws = await tmpModeWs([IT_MODE_0136, NURSE_MODE_0136], ROLES_0136)
+  try {
+    const { agentPresets, registerCalls } = mockPresets()
+    const ctx = stubCtx({ registry: { list: () => [] }, workingDirectory: { cwd: ws } })
+    const done = registerModePresetsWithRetry({ ctx, agentPresets, logger: silentLogger, modeScan: { maxAttempts: 3, delaysMs: [80, 80], deadlineMs: 10000 } })
+    await waitFor(() => registerCalls.length > 0, 2000, '首轮已跑（cwd 兜底注册）')
+    const timerCleanup = ctx.cleanups.find((c) => /retry timer/.test(c.label))
+    assert.ok(timerCleanup, '清理经 ctx.effect 登记（卸载即止的挂点）')
+    timerCleanup.fn()
+    await done // 清理唤醒 sleep → 循环退出（disposed 即终局）
+    const after = registerCalls.length
+    await new Promise((r) => setTimeout(r, 250)) // 覆盖一个重试间隔
+    assert.equal(registerCalls.length, after, '卸载后无新重试轮（定时器已清，无常驻）')
+  } finally { await rm(ws, { recursive: true, force: true }) }
 })
