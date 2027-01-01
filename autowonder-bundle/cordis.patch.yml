@@ -8,6 +8,26 @@
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.26.0（WI-2027-0010）：管理面二期写面 3 组+并发覆盖写链+角色文件写面 guardrails
+#     （0002 二期 R3-backend，M·dev-review 单面 bundle，与 frontend 票并行）——PUT /agent?id=
+#     （lib/agents-write.js：骨架校验拒写 ERR_SKELETON_INVALID（frontmatter 键齐 id/name/title/
+#     description/model+fm.id=目标 id+五段 H2 齐 role/responsibilities/style/guardrails/
+#     extraInstructions）→备份先行 .bak=改前原样复制（0137 式样，失败即停 ERR_BACKUP_FAIL）→
+#     原子写 tmp+rename→生效提示 effectiveAfterRestart:true；超 5KB/缺 content=ERR_AGENT_BAD_BODY）
+#     +PUT /squad?id=（lib/squads-write.js：yaml 校验 ERR_YAML_INVALID（parseMiniYaml 单解析器，
+#     与 loadSquads 读侧同语义写侧严格）→内置 4 条真源只读 ERR_SQUAD_BUILTIN_READONLY→既有文件
+#     备份原子写/新建 backupPath:null；.json 目标冲突 ERR_SQUAD_BAD_TARGET）+PUT /workspace-config
+#     （lib/workspace-config.js 写半 saveWorkspaceOverride：withLock+部分覆盖 merge 只写提供键、
+#     全局 config.json 恒不动；损坏 ERR_CONFIG_CORRUPT 拒覆盖；1..99 严格 ERR_CONFIG_BAD_CONCURRENCY；
+#     effectiveAfterRestart:false 配置类即时生效）+GET /config/resolved（全局⊕覆盖
+#     resolvedConcurrency，与 0003 E5 读链对称）；row-mount 两适配（PUT 与 POST/PATCH 同解析 JSON
+#     body——契约写面 PUT 带 body；remap 剥 /autowonder 全路径映射——多段前缀 /config/resolved
+#     正确落 admin 域，单段前缀逐字节一致零回归）；ROW_SUBS.admin 5→8 子路径+rows/agents.js 八前缀
+#     挂载（关行 404 无假开关保持）；错误码分列语义对齐（缺参/超长/骨架/不存在/只读/yaml/备份失败
+#     独立 ERR_*）；真实 .agents/roles 测试只读（写面 tmp 夹具隔离，0138 K-4 接缝式样；骨架校验器
+#     不得严于真档只读对账）；契约逐条对账表见 tickets/WI-2027-0010/evidence/code-delivery.md；
+#     测试 23 新增（备份先行/拒写零副作用/备份失败即停/写链三态/行域无假开关/mount PUT body 判别），
+#     bundle 全量 650/650 两轮绿（基线 627+23）。需宿主重启生效。
 #   · 版本 v3.25.0（WI-2027-0003）：管理面三页后端只读 5 端点+并发分层+DR-1 状态补行（ADR-0007
 #     R3-backend，M·dev-review 单面 bundle）——新行 autowonder-admin（rows/agents.js 五前缀
 #     /agents · /agent · /skills · /squads · /workspaces，行域 ROW_SUBS.admin，关行→主行 allow 守卫
