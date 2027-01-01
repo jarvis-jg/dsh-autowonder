@@ -157,6 +157,71 @@ window.__ModuleLoader__.load({
       'settings.ext.title': '扩展位', 'settings.ext.sub': '预留分区（未排期）。',
       'settings.ext.body': '预留：通知、外部集成等。本分区仅信息架构占位，不实现功能。',
       'page.retry': '重试',
+      // WI-2027-0004 — 管理面三页（挂载回落 PRD A-2：并入工单配置页签条；合成数据层见 ADMIN_DATA_MODE）
+      'tab.settings': '工单配置', 'admin.tabsLabel': 'AutoWonder 管理页签',
+      'admin.tab.agents': 'Agent 管理', 'admin.tab.squads': '流水线配置', 'admin.tab.ws': '工作空间配置',
+      'admin.waiting': '看板数据尚未就绪：管理面按工作区读取，需要看板先加载出工单才能确定工作区；就绪后会自动加载',
+      'admin.banner.effect': '生效节奏如实呈现：角色 / 流水线变更需重启 DSH 后对新会话生效（注册器确定性注册）；技能注入 = 动态扫描，变更零重启即时生效。',
+      'admin.agents.title': '角色与技能', 'admin.agents.search': '搜索角色 id / 名称 / 职责关键词…', 'admin.agents.groupAll': '全部团队',
+      'admin.group.it': 'IT 交付团队', 'admin.group.dental': '口腔科团队', 'admin.group.common': '公共与退役',
+      'admin.groupSub.it': 'it 模式 · {n} 岗', 'admin.groupSub.dental': 'nurse 模式 · {n} 岗', 'admin.groupSub.common': '流水线引用 / 退役 / 停用',
+      'admin.groupCount': '{a} / {b}', 'admin.count': '{a} / {b}',
+      'admin.kpi.active': '在役角色', 'admin.kpi.activeSub': '.agents/roles/ 共 {n} 个角色文件',
+      'admin.kpi.off': '停用 / 退役', 'admin.kpi.offSub': '{n}',
+      'admin.kpi.skills': '技能包', 'admin.kpi.skillsSub': '.dsh/skills/ · +{n} 资源目录',
+      'admin.kpi.modes': '引用模式', 'admin.kpi.modesSub': '{n}（角色卡有对应模式标签）',
+      'admin.status.active': '在役', 'admin.status.retired': '退役', 'admin.status.disabled': '停用',
+      'admin.tag.squadRefs': '流水线引用', 'admin.tag.overLimit': '⚠ 超 5KB 上限',
+      'admin.skills.title': '技能包（全局生命周期管理）', 'admin.skills.sub': '.dsh/skills/ · {n} 包 + {m} 资源目录', 'admin.skills.add': '＋ 新增技能',
+      'admin.skills.threelayer': '三层模型（需求方已确认）：宿主注入层——rank100 扫描根 <skill>/SKILL.md 自动注入全体会话（全局，不分角色）｜角色指路 = 软引用（在角色详情维护）｜派工指路 = 按票生效。技能页管全局生命周期，不做「给角色勾选技能」的绑定交互。',
+      'admin.cat.sdlc': 'SDLC 工艺', 'admin.cat.clinic': '口腔科运营', 'admin.cat.resource': '资源目录',
+      'admin.catSub.sdlc': '{n} 包', 'admin.catSub.clinic': '{n} 包', 'admin.catSub.resource': '{n} · 非技能包',
+      'admin.chip.refsTitle': '软引用 {n} 个角色 · 点击看详情', 'admin.chip.switchLabel': '启停 {n}', 'admin.chip.resourceTitle': '共享引用资源目录，无 SKILL.md，不参与启停',
+      'admin.skill.switchPending': '文件级停用机制待后端（Q-2）——开关为交互占位，未落盘', 'admin.skill.addGuide': '新增 = <skill>/SKILL.md 目录即注入；一期不做直加表单，建议走工单门禁（分级表）',
+      'admin.skill.viewToast': 'SKILL.md 一期只读展示 description——原文查看属高危写面，走工单门禁', 'admin.skill.editToast': '编辑 SKILL.md 影响全体会话 + 指路角色——面板不做直编辑表单，建议走工单（分级表）',
+      'admin.skills.note': '胶囊数字 = 被角色文件软引用统计 · 开关 = 全局启停占位（须二次确认，确认不落盘回弹）· 编辑 / 新增入口见分级引导。',
+      'admin.empty.agents.big': '未找到角色文件', 'admin.empty.agents.sub': '目录 .agents/roles/ 不存在或为空——请确认当前工作区已完成角色文件化迁移', 'admin.empty.rescan': '重新扫描',
+      'admin.empty.skills': '技能目录为空或不可读',
+      'admin.agent.drawerLabel': '角色详情', 'admin.agent.fm.path': '路径', 'admin.agent.fm.size': '大小', 'admin.agent.fm.sizeVal': '{n}（上限 5KB）', 'admin.agent.fm.mtime': '更新',
+      'admin.agent.sections': '五段正文（锚点）', 'admin.agent.skillRefs': '技能指路（软引用 · 非绑定）', 'admin.agent.delegation': 'delegationTargets', 'admin.agent.modes': '被引用模式',
+      'admin.none': '（无）', 'admin.agent.skillRefsNote': '软引用 = 该角色开工前必读清单；编辑指路 = 改角色文件（归分级表，二期）。',
+      'admin.agent.viewSource': '查看原文（只读）', 'admin.agent.viewSourceToast': '原文已在抽屉内只读渲染（E2 body 全文）', 'admin.agent.editLater': '编辑（二期）',
+      'admin.editLaterHint': '二期写面 = 备份原子写 + diff 预览 + 重启生效提示（契约 §3.1）', 'admin.agent.loading': '正在加载角色详情…',
+      'admin.squads.title': '流水线（squads）', 'admin.squads.srcAll': '全部来源（{n}）', 'admin.squads.srcBuiltin': '内置（{n}）', 'admin.squads.srcFile': '文件定义（{n}）',
+      'admin.kpi.builtin': '内置流水线', 'admin.kpi.builtinSub': '真源 lib/ticket-store.js · 永久只读', 'admin.kpi.file': '文件定义', 'admin.kpi.fileSub': 'squads/*.yaml · 二期可编辑',
+      'admin.kpi.longest': '最长序列', 'admin.kpi.longestSub': '{n} 步 · 最长流水线', 'admin.kpi.refModes': '被模式引用', 'admin.kpi.refModesSub': '{n}',
+      'admin.squad.src.builtin': '内置 · 只读', 'admin.squad.src.file': '文件 · {n}',
+      'admin.squad.inUse': '● 本工单在用', 'admin.squad.curStep': '当前步 {n}', 'admin.squad.nodes': '节点 {n}', 'admin.squad.refBy': '被引用 {n}',
+      'admin.squads.note': 'implement 步高亮 = 双岗择岗（ADR-0004 按文件面 R1/R2/R3 路由）· 在用高亮 = board-all 在途票 squad+step 推导 · 内置真源只读。',
+      'admin.empty.squads.big': '没有匹配的流水线', 'admin.empty.squads.sub': '当前筛选条件下无流水线；文件定义来自 squads/*.yaml，内置序列随插件内置', 'admin.empty.clearFilter': '清除筛选',
+      'admin.squad.drawerLabel': '流水线详情', 'admin.squad.steps': '步骤序列（{n} 步 · 与真源一致）', 'admin.squad.roles': '角色（{n}）', 'admin.squad.modes': '被引用模式', 'admin.squad.stepHints': 'stepHints',
+      'admin.squad.src.builtinFull': '内置 · 只读（真源 lib/ticket-store.js）', 'admin.squad.src.fileFull': '文件 squads/{n}',
+      'admin.squad.restartBanner': '编辑此流水线需重启 DSH 后生效；文件定义二期开放编辑（yaml 校验 + 失败回滚，契约 §3.2）。',
+      'admin.squad.viewYaml': '查看 yaml（只读）', 'admin.squad.viewYamlToast': '一期无 yaml 正文端点——二期 PUT /squad 附 diff 预览（契约 §3.2）', 'admin.squad.editLater': '编辑（二期 · 文件定义）',
+      'admin.squad.builtinHint': '内置流水线永久只读', 'admin.squad.fileHint': '二期开放编辑：备份原子写 + yaml 校验失败回滚（契约 §3.2）',
+      'admin.ws.title': '工作空间配置', 'admin.ws.newProject': '＋ 新建项目', 'admin.ws.newProjectToast': '一期平移收口在 integrate 票：新建项目请用工单配置页分区①',
+      'admin.kpi.globalConc': '全局并发默认', 'admin.kpi.globalConcSub': '全局配置 · 即时生效（校验 1–99）', 'admin.kpi.wsCount': '工作区', 'admin.kpi.wsCountSub': '来自工作区注册表',
+      'admin.kpi.overrides': '已设覆盖', 'admin.kpi.overridesSub': '{n}', 'admin.kpi.projects': '注册项目', 'admin.kpi.projectsSub': 'projects 清单（既有端点）',
+      'admin.ws.layers': '并发上限分层', 'admin.ws.layersSub': '全局默认 → 工作空间覆盖 → 生效值',
+      'admin.ws.globalCard': '全局默认', 'admin.ws.globalTag': '对所有工作区生效', 'admin.ws.globalVal': '{n} 个并行工单 · 1–99', 'admin.ws.editGlobal': '编辑全局值', 'admin.ws.globalHint': '排序偏好平移保留（工单配置页分区③）',
+      'admin.ws.overrideCard': '工作空间覆盖', 'admin.ws.overrideTag': '一期只读 · 待后端', 'admin.ws.inherit': '继承全局', 'admin.ws.inheritVal': '{n}（继承值）',
+      'admin.ws.overrideBadge': '覆盖', 'admin.ws.setOverride': '设为覆盖', 'admin.ws.editOverride': '编辑',
+      'admin.ws.overrideHint': '二期开放：待后端 workspace-config 读写（契约 §3.3）', 'admin.ws.currentTag': '本工作区',
+      'admin.ws.resolved': '本工作区生效并发', 'admin.ws.resolvedInherit': '= 继承全局默认', 'admin.ws.resolvedOverride': '= 工作空间覆盖',
+      'admin.ws.projects': '项目清单', 'admin.ws.projectsSub': '消费既有 /projects 数据 · CRUD 在工单配置页分区①',
+      'admin.ws.proj.repo': '仓库', 'admin.ws.proj.branch': '生产分支', 'admin.ws.proj.test': '测试命令', 'admin.ws.proj.port': '预览端口', 'admin.ws.proj.portAuto': '0（自动）',
+      'admin.ws.proj.bind': '绑定 {n}', 'admin.ws.proj.guideToast': '一期平移收口在 integrate 票：项目编辑请用工单配置页分区①',
+      'admin.empty.projects.big': '尚无注册项目', 'admin.empty.projects.sub': '注册项目后可在工单里使用预览四件套——请到工单配置页分区①新建',
+      'admin.ws.note': '并发分层：覆盖写入待后端 workspace-config（一期只读展示分层与生效值，契约 §3.3）· 项目 CRUD 平移收口在 integrate 票（AC-11 平移口径见 code-delivery D-n）。',
+      'admin.modal.title': '全局影响确认 · 停用技能',
+      'admin.modal.body': '停用 {n} 将使本工作区全体会话不再注入该技能（rank100 全局，不分角色）；{m} 个角色的技能指路将指向未注入技能（软引用悬空）。恢复 = 即时重新注入（动态扫描，零重启）。',
+      'admin.modal.pending': '文件级停用机制【需后端核实 Q-2】（候选：移出扫描根目录 / 宿主停用标记）——本开关为交互占位。',
+      'admin.modal.confirm': '确认停用',
+      'admin.skill.drawerLabel': '技能详情（全局生命周期）', 'admin.skill.avatarChar': '技',
+      'admin.skill.inject': '注入机制（宿主层）', 'admin.skill.injectBody': 'rank100 扫描根自动注入全体会话（全局，不分角色）；动态扫描，变更零重启生效——≠角色文件需重启。',
+      'admin.skill.toggle': '启停（全局生命周期）', 'admin.skill.state': '当前状态', 'admin.skill.stateOn': '注入中 · 全体会话',
+      'admin.ws.globalValUnit': '个并行工单 · 1–99',
+      'admin.squad.noHints': '本流水线无 stepHints（真源未配）——时间线提示显示「—」。',
     }
     const DICT_EN = {
       'nav.title': 'Tickets', 'page.title': 'IT delivery ticket board',
@@ -254,6 +319,71 @@ window.__ModuleLoader__.load({
       'settings.ext.title': 'Extensions', 'settings.ext.sub': 'Reserved section (unscheduled).',
       'settings.ext.body': 'Reserved for notifications, external integrations, etc. IA placeholder only — no functionality by scope discipline.',
       'page.retry': 'Retry',
+      // WI-2027-0004 — admin pages (A-2 fallback: merged into the ticket-settings tab strip).
+      'tab.settings': 'Ticket settings', 'admin.tabsLabel': 'AutoWonder admin tabs',
+      'admin.tab.agents': 'Agents', 'admin.tab.squads': 'Pipelines', 'admin.tab.ws': 'Workspaces',
+      'admin.waiting': 'Board data is not ready yet: the admin pages read per workspace, which is determined once tickets load — it will load automatically.',
+      'admin.banner.effect': 'Effective rhythm, stated honestly: role / pipeline changes need a DSH restart to affect new sessions; skill injection = dynamic scan, changes apply with zero restart.',
+      'admin.agents.title': 'Roles & skills', 'admin.agents.search': 'Search role id / name / duty…', 'admin.agents.groupAll': 'All teams',
+      'admin.group.it': 'IT delivery', 'admin.group.dental': 'Dental clinic', 'admin.group.common': 'Common & retired',
+      'admin.groupSub.it': 'it mode · {n} roles', 'admin.groupSub.dental': 'nurse mode · {n} roles', 'admin.groupSub.common': 'pipeline refs / retired / disabled',
+      'admin.groupCount': '{a} / {b}', 'admin.count': '{a} / {b}',
+      'admin.kpi.active': 'Active roles', 'admin.kpi.activeSub': '.agents/roles/ · {n} role files',
+      'admin.kpi.off': 'Off / retired', 'admin.kpi.offSub': '{n}',
+      'admin.kpi.skills': 'Skill packs', 'admin.kpi.skillsSub': '.dsh/skills/ · +{n} resource dirs',
+      'admin.kpi.modes': 'Referencing modes', 'admin.kpi.modesSub': '{n} (see role-card mode tags)',
+      'admin.status.active': 'active', 'admin.status.retired': 'retired', 'admin.status.disabled': 'disabled',
+      'admin.tag.squadRefs': 'pipeline ref', 'admin.tag.overLimit': '⚠ over 5KB limit',
+      'admin.skills.title': 'Skill packs (global lifecycle)', 'admin.skills.sub': '.dsh/skills/ · {n} packs + {m} resource dirs', 'admin.skills.add': '＋ New skill',
+      'admin.skills.threelayer': 'Three layers (confirmed): host injection — rank100 scan root <skill>/SKILL.md injects into ALL sessions (global, not per role)｜role pointers = soft references (kept in role details)｜dispatch pointers = per ticket. This page manages global lifecycle; no per-role binding checkboxes.',
+      'admin.cat.sdlc': 'SDLC craft', 'admin.cat.clinic': 'Dental operations', 'admin.cat.resource': 'Resource dirs',
+      'admin.catSub.sdlc': '{n} packs', 'admin.catSub.clinic': '{n} packs', 'admin.catSub.resource': '{n} · not a skill pack',
+      'admin.chip.refsTitle': 'soft-referenced by {n} roles · click for details', 'admin.chip.switchLabel': 'Toggle {n}', 'admin.chip.resourceTitle': 'Shared reference dir, no SKILL.md, not toggleable',
+      'admin.skill.switchPending': 'File-level disable mechanism awaits the backend (Q-2) — the switch is a UI placeholder, nothing persisted', 'admin.skill.addGuide': 'New skill = drop <skill>/SKILL.md into the scan root; no inline form in phase 1 — go through a ticket (grading table)',
+      'admin.skill.viewToast': 'SKILL.md is read-only in phase 1 (description shown) — full-file access is a high-risk path, use a ticket', 'admin.skill.editToast': 'Editing SKILL.md affects all sessions + referencing roles — no inline editor here, use a ticket (grading table)',
+      'admin.skills.note': 'Chip number = soft-reference count across role files · switch = global toggle placeholder (double-confirm; confirm bounces back, nothing persisted) · edit/new entries show graded guidance.',
+      'admin.empty.agents.big': 'No role files found', 'admin.empty.agents.sub': 'Directory .agents/roles/ missing or empty — confirm this workspace finished the role-file migration', 'admin.empty.rescan': 'Rescan',
+      'admin.empty.skills': 'Skill dir empty or unreadable',
+      'admin.agent.drawerLabel': 'Role details', 'admin.agent.fm.path': 'Path', 'admin.agent.fm.size': 'Size', 'admin.agent.fm.sizeVal': '{n} (limit 5KB)', 'admin.agent.fm.mtime': 'Updated',
+      'admin.agent.sections': 'Body sections (anchors)', 'admin.agent.skillRefs': 'Skill pointers (soft refs · not bindings)', 'admin.agent.delegation': 'delegationTargets', 'admin.agent.modes': 'Referencing modes',
+      'admin.none': '（none）', 'admin.agent.skillRefsNote': 'Soft refs = must-read list before this role works; editing pointers = editing the role file (grading table, phase 2).',
+      'admin.agent.viewSource': 'View source (read-only)', 'admin.agent.viewSourceToast': 'Source is already rendered read-only in this drawer (E2 body)', 'admin.agent.editLater': 'Edit (phase 2)',
+      'admin.editLaterHint': 'Phase-2 write path = atomic backup write + diff preview + restart notice (contract §3.1)', 'admin.agent.loading': 'Loading role details…',
+      'admin.squads.title': 'Pipelines (squads)', 'admin.squads.srcAll': 'All sources（{n}）', 'admin.squads.srcBuiltin': 'Built-in（{n}）', 'admin.squads.srcFile': 'File-defined（{n}）',
+      'admin.kpi.builtin': 'Built-in pipelines', 'admin.kpi.builtinSub': 'source lib/ticket-store.js · read-only forever', 'admin.kpi.file': 'File-defined', 'admin.kpi.fileSub': 'squads/*.yaml · editable in phase 2',
+      'admin.kpi.longest': 'Longest sequence', 'admin.kpi.longestSub': '{n} steps · longest pipeline', 'admin.kpi.refModes': 'Referenced by modes', 'admin.kpi.refModesSub': '{n}',
+      'admin.squad.src.builtin': 'built-in · read-only', 'admin.squad.src.file': 'file · {n}',
+      'admin.squad.inUse': '● in use by this ticket', 'admin.squad.curStep': 'current step {n}', 'admin.squad.nodes': 'nodes {n}', 'admin.squad.refBy': 'referenced {n}',
+      'admin.squads.note': 'implement step highlighted = dual-track dev pick (ADR-0004 file-surface routing) · in-use highlight = derived from board-all in-flight tickets (squad+step) · built-in source is read-only.',
+      'admin.empty.squads.big': 'No matching pipelines', 'admin.empty.squads.sub': 'No pipelines under the current filter; file definitions come from squads/*.yaml, built-in sequences ship with the plugin', 'admin.empty.clearFilter': 'Clear filter',
+      'admin.squad.drawerLabel': 'Pipeline details', 'admin.squad.steps': 'Step sequence（{n} steps · matches source）', 'admin.squad.roles': 'Roles（{n}）', 'admin.squad.modes': 'Referencing modes', 'admin.squad.stepHints': 'stepHints',
+      'admin.squad.src.builtinFull': 'built-in · read-only (source lib/ticket-store.js)', 'admin.squad.src.fileFull': 'file squads/{n}',
+      'admin.squad.restartBanner': 'Editing this pipeline needs a DSH restart to apply; file-defined pipelines become editable in phase 2 (yaml validation + rollback, contract §3.2).',
+      'admin.squad.viewYaml': 'View yaml (read-only)', 'admin.squad.viewYamlToast': 'No yaml-body endpoint in phase 1 — phase-2 PUT /squad ships a diff preview (contract §3.2)', 'admin.squad.editLater': 'Edit (phase 2 · file-defined)',
+      'admin.squad.builtinHint': 'Built-in pipelines are read-only forever', 'admin.squad.fileHint': 'Phase-2 editing: atomic backup write + yaml validation with rollback (contract §3.2)',
+      'admin.ws.title': 'Workspace config', 'admin.ws.newProject': '＋ New project', 'admin.ws.newProjectToast': 'Phase-1 migration lands in the integrate ticket: create projects in ticket-settings section ①',
+      'admin.kpi.globalConc': 'Global concurrency', 'admin.kpi.globalConcSub': 'global config · applies immediately (validated 1–99)', 'admin.kpi.wsCount': 'Workspaces', 'admin.kpi.wsCountSub': 'from the workspace registry',
+      'admin.kpi.overrides': 'Overrides set', 'admin.kpi.overridesSub': '{n}', 'admin.kpi.projects': 'Projects', 'admin.kpi.projectsSub': 'projects list (existing endpoint)',
+      'admin.ws.layers': 'Concurrency layers', 'admin.ws.layersSub': 'global default → workspace override → effective',
+      'admin.ws.globalCard': 'Global default', 'admin.ws.globalTag': 'applies to all workspaces', 'admin.ws.globalVal': '{n} parallel tickets · 1–99', 'admin.ws.editGlobal': 'Edit global value', 'admin.ws.globalHint': 'Sort preference stays in ticket-settings section ③',
+      'admin.ws.overrideCard': 'Workspace overrides', 'admin.ws.overrideTag': 'read-only in phase 1 · awaits backend', 'admin.ws.inherit': 'inherit global', 'admin.ws.inheritVal': '{n}（inherited）',
+      'admin.ws.overrideBadge': 'override', 'admin.ws.setOverride': 'Set override', 'admin.ws.editOverride': 'Edit',
+      'admin.ws.overrideHint': 'Phase 2: awaits backend workspace-config read/write (contract §3.3)', 'admin.ws.currentTag': 'this workspace',
+      'admin.ws.resolved': 'Effective concurrency for this workspace', 'admin.ws.resolvedInherit': '= inherited global default', 'admin.ws.resolvedOverride': '= workspace override',
+      'admin.ws.projects': 'Projects', 'admin.ws.projectsSub': 'consumes the existing /projects data · CRUD lives in ticket-settings section ①',
+      'admin.ws.proj.repo': 'Repo', 'admin.ws.proj.branch': 'Branch', 'admin.ws.proj.test': 'Test cmd', 'admin.ws.proj.port': 'Preview port', 'admin.ws.proj.portAuto': '0（auto）',
+      'admin.ws.proj.bind': 'bound {n}', 'admin.ws.proj.guideToast': 'Phase-1 migration lands in the integrate ticket: edit projects in ticket-settings section ①',
+      'admin.empty.projects.big': 'No registered projects', 'admin.empty.projects.sub': 'Register a project to use the preview quartet in tickets — create one in ticket-settings section ①',
+      'admin.ws.note': 'Concurrency layers: override writes await the backend workspace-config (phase 1 renders layers + effective value only, contract §3.3) · project CRUD migration lands in the integrate ticket (AC-11, see code-delivery D-n).',
+      'admin.modal.title': 'Global impact confirm · disable skill',
+      'admin.modal.body': 'Disabling {n} stops injecting it into EVERY session in this workspace (rank100 global, not per role); {m} roles\u2019 skill pointers will dangle. Re-enable = instant re-injection (dynamic scan, zero restart).',
+      'admin.modal.pending': 'File-level disable mechanism awaits backend confirmation (Q-2) (candidates: move out of scan root / host disable mark) — this switch is a UI placeholder.',
+      'admin.modal.confirm': 'Confirm disable',
+      'admin.skill.drawerLabel': 'Skill details (global lifecycle)', 'admin.skill.avatarChar': 'S',
+      'admin.skill.inject': 'Injection mechanism (host layer)', 'admin.skill.injectBody': 'rank100 scan root injects into ALL sessions (global, not per role); dynamic scan — changes apply with zero restart, unlike role files which need a restart.',
+      'admin.skill.toggle': 'Toggle (global lifecycle)', 'admin.skill.state': 'Current state', 'admin.skill.stateOn': 'injecting · all sessions',
+      'admin.ws.globalValUnit': 'parallel tickets · 1–99',
+      'admin.squad.noHints': 'This pipeline has no stepHints (not configured at source) — timeline hints show "—".',
     }
 
     const STYLES = `
@@ -462,6 +592,149 @@ window.__ModuleLoader__.load({
 /* 分区① 面板整体迁入（组件零改动）：中和面板自带的 .aw-page 页面级外观（高度/滚动/内边距/
    底色）——只在本页分区体内生效，面板 head/body/弹窗结构与交互原样保留。 */
 .aw-setbody .aw-page{height:auto;min-height:0;overflow:visible;padding:0;background:transparent}
+`
+
+/* ═══════════ WI-2027-0004 — admin 三页样式（prototype-hifi 49 token 双通道） ═══════════
+   token 双通道：var(--dsw-alias-*, 回退值)——嵌入宿主与既有看板同源换肤，独立预览用暗色回退；
+   49 token = 8 中性 + 5 语义 + 13 color-mix 派生 + 2 字体 + 6 字阶 + 6 间距 + 4 圆角 + 3 阴影 + 2 动效。
+   全部新类名 .aw-* 前缀；对既有类（aw-card/aw-tag/aw-pill/aw-empty/aw-btn…）的覆盖一律收在
+   .aw-admin 作用域内——既有六页签/配置页零回归（AC3）。 */
+const ADMIN_STYLES = `
+.aw-admin{--bg-base:var(--dsw-alias-bg-base,#131418);--bg-l1:var(--dsw-alias-bg-layer-1,#1a1c21);--bg-l2:var(--dsw-alias-bg-layer-2,#22252b);--border-l1:var(--dsw-alias-border-l1,#2b2e35);--border-l2:var(--dsw-alias-border-l2,#3a3e47);--lb-p:var(--dsw-alias-label-primary,#e9ebee);--lb-s:var(--dsw-alias-label-secondary,#9aa2ad);--lb-t:var(--dsw-alias-label-tertiary,#6b7280);--accent:var(--dsw-alias-state-business-primary,#4c8dff);--ok:var(--dsw-alias-state-success-primary,#3fb96f);--warn:var(--dsw-alias-state-warn-primary,#d99a2b);--err:var(--dsw-alias-state-error-primary,#f0564f);--idle:var(--dsw-alias-state-idle-primary,#6b7280);--accent-8:color-mix(in srgb,var(--accent) 8%,transparent);--accent-12:color-mix(in srgb,var(--accent) 12%,transparent);--accent-18:color-mix(in srgb,var(--accent) 18%,transparent);--accent-32:color-mix(in srgb,var(--accent) 32%,transparent);--accent-45:color-mix(in srgb,var(--accent) 45%,transparent);--ok-10:color-mix(in srgb,var(--ok) 10%,transparent);--ok-35:color-mix(in srgb,var(--ok) 35%,transparent);--warn-10:color-mix(in srgb,var(--warn) 10%,transparent);--warn-35:color-mix(in srgb,var(--warn) 35%,transparent);--err-8:color-mix(in srgb,var(--err) 8%,transparent);--err-12:color-mix(in srgb,var(--err) 12%,transparent);--err-35:color-mix(in srgb,var(--err) 35%,transparent);--err-45:color-mix(in srgb,var(--err) 45%,transparent);--font-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",system-ui,sans-serif;--font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--fs-1:11px;--fs-2:12px;--fs-3:13px;--fs-4:14px;--fs-5:18px;--fs-6:24px;--sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;--r-sm:6px;--r-md:8px;--r-lg:12px;--r-full:999px;--sh-1:0 4px 16px rgba(0,0,0,.28);--sh:0 12px 32px rgba(0,0,0,.42);--sh-2:0 24px 64px rgba(0,0,0,.55);--dur:.18s;--dur-slow:.26s;position:relative;background:var(--bg-base);color:var(--lb-p)}
+/* 回退面自洽：宿主 token 缺席时（e2e harness 等），alias 引用的既有类底色退化为透明——admin 面
+   用本作用域回退值补齐底/字/描边，双通道语义不变（宿主 token 在场时与宿主值等价，零漂移）。 */
+.aw-admin .aw-kpi{background:linear-gradient(180deg,var(--bg-l1),color-mix(in srgb,var(--bg-l2) 42%,var(--bg-l1)));border-color:var(--border-l2)}
+.aw-admin .aw-kpi-sub.over{color:var(--err)}
+.aw-admin .aw-sec{background:var(--bg-l1);border-color:var(--border-l2)}
+.aw-admin .aw-sec .aw-group{background:var(--bg-l2);border-color:var(--border-l1)}
+.aw-admin .aw-btn{background:var(--bg-l1);border-color:var(--border-l2);color:var(--lb-p)}
+.aw-admin .aw-btn.primary{background:color-mix(in srgb,var(--accent) 10%,var(--bg-l1));color:var(--accent);border-color:var(--accent-32)}
+.aw-admin .aw-btn.primary:hover{background:color-mix(in srgb,var(--accent) 18%,var(--bg-l1))}
+.aw-admin .aw-btn.danger{color:var(--err);border-color:var(--err-35);background:var(--err-12)}
+.aw-admin .aw-input,.aw-admin .aw-select{background:var(--bg-l1);border-color:var(--border-l2);color:var(--lb-p)}
+.aw-admin .aw-stbadge{color:var(--lb-s);border-color:var(--border-l2)}
+.aw-admin .aw-badge{background:var(--bg-l1);border-left:1px solid var(--border-l2)}
+.aw-admin .aw-badge-head{background:linear-gradient(180deg,var(--bg-l2),var(--bg-l1));border-bottom:1px solid var(--border-l1)}
+.aw-admin .aw-badge-foot{background:var(--bg-l1)}
+.aw-admin .aw-backdrop{background:color-mix(in srgb,var(--idle) 26%,rgba(0,0,0,.55))}
+.aw-admin .aw-modal-box{background:var(--bg-l1);border:1px solid var(--border-l1)}
+.aw-admin .aw-pre{background:var(--bg-l2);border-color:var(--border-l1)}
+.aw-admin .aw-skl,.aw-admin .aw-skl-lane{background:var(--bg-l1);border-color:var(--border-l1)}
+.aw-admin .aw-skl-head{background:var(--bg-l2)}
+.aw-admin .aw-banner{display:flex;gap:9px;align-items:center;border:1px solid var(--border-l2);background:var(--bg-l1);color:var(--lb-s);border-radius:var(--r-lg);padding:9px 14px;font-size:var(--fs-2);margin:0 0 var(--sp-4)}
+.aw-admin .aw-banner .em{color:var(--warn);flex:none;font-style:normal}
+.aw-admin .aw-banner b{color:var(--lb-p);font-weight:600}
+.aw-admin .aw-count{font-size:var(--fs-2);color:var(--lb-t);font-variant-numeric:tabular-nums}
+.aw-admin .aw-sp{flex:1}
+.aw-admin .aw-input{width:240px}
+.aw-admin .aw-input:hover,.aw-admin .aw-select:hover{border-color:var(--accent-45)}
+.aw-admin .aw-input:focus,.aw-admin .aw-select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-12)}
+.aw-admin .aw-group{gap:8px;flex-wrap:wrap}
+.aw-gdot{width:8px;height:8px;border-radius:3px;flex:none;background:var(--idle)}
+.aw-gdot.it{background:var(--accent);box-shadow:0 0 0 3px var(--accent-8)}
+.aw-gdot.dt{background:var(--ok);box-shadow:0 0 0 3px var(--ok-10)}
+.aw-gdot.cm{background:var(--warn);box-shadow:0 0 0 3px var(--warn-10)}
+.aw-rule{flex:1;height:1px;background:var(--border-l1);min-width:24px}
+.aw-admin .aw-card{border-color:var(--border-l2);background:linear-gradient(180deg,var(--bg-l1),color-mix(in srgb,var(--bg-l2) 45%,var(--bg-l1)));transition:border-color var(--dur),box-shadow var(--dur),transform var(--dur);position:relative}
+.aw-admin .aw-card:hover,.aw-admin .aw-card:focus-visible{border-color:var(--accent-45);box-shadow:var(--sh-1);transform:translateY(-2px)}
+.aw-admin .aw-card:active{transform:translateY(0)}
+.aw-admin .aw-card.use{border-color:var(--accent-45);background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 7%,var(--bg-l1)),var(--bg-l1));cursor:default}
+.aw-admin .aw-card.use::before{content:'';position:absolute;left:-1px;top:14px;bottom:14px;width:3px;border-radius:0 3px 3px 0;background:var(--accent)}
+.aw-admin .aw-card .hd-main{min-width:0;flex:1}
+.aw-admin .aw-card-top{gap:10px}
+.aw-avatar{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:14px;font-weight:600;flex:none;letter-spacing:.02em}
+.aw-avatar.it{background:var(--accent-12);color:var(--accent);border:1px solid var(--accent-32)}
+.aw-avatar.dt{background:var(--ok-10);color:var(--ok);border:1px solid var(--ok-35)}
+.aw-avatar.cm{background:color-mix(in srgb,var(--idle) 14%,transparent);color:var(--lb-s);border:1px solid var(--border-l2)}
+.aw-avatar.ret{opacity:.55}
+.aw-admin .aw-desc{margin:0;font-size:var(--fs-2);color:var(--lb-s);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aw-admin .aw-desc.clamp2{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.aw-admin .aw-tag.acc{color:var(--accent);border-color:var(--accent-32);background:var(--accent-12)}
+.aw-admin .aw-tag.warn{color:var(--warn);border-color:var(--warn-35);background:var(--warn-10)}
+.aw-admin .aw-tag.err{color:var(--err);border-color:var(--err-35);background:var(--err-12)}
+.aw-meter{height:3px;border-radius:var(--r-full);background:var(--bg-base);border:1px solid var(--border-l1);overflow:hidden;margin-top:2px}
+.aw-meter i{display:block;height:100%;background:linear-gradient(90deg,var(--accent-45),var(--accent));border-radius:var(--r-full);transition:width var(--dur-slow)}
+.aw-meter.w i{background:linear-gradient(90deg,var(--warn-35),var(--warn))}
+.aw-meter.e i{background:linear-gradient(90deg,var(--err-35),var(--err))}
+.aw-admin .aw-pill.run{color:var(--ok);border-color:var(--ok-35);background:var(--ok-10)}
+.aw-admin .aw-pill.run i{background:var(--ok);box-shadow:0 0 0 3px var(--ok-10)}
+.aw-admin .aw-pill.off{color:var(--lb-t)}
+.aw-admin .aw-pill.ret{color:var(--warn);border-color:var(--warn-35);background:var(--warn-10)}
+.aw-chips{display:flex;flex-wrap:wrap;gap:6px}
+.aw-chip{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-1);padding:3.5px 10px;border-radius:var(--r-full);border:1px solid var(--border-l2);background:var(--bg-l1);color:var(--lb-s);transition:border-color var(--dur),color var(--dur),background var(--dur);max-width:100%}
+.aw-chip b{color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums}
+.aw-chip:hover{border-color:var(--accent-32);color:var(--lb-p)}
+.aw-chip.skl{cursor:pointer}
+.aw-chip.skl:hover{border-color:var(--accent);background:var(--accent-8)}
+.aw-chip.off{opacity:.62}
+.aw-chip .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
+.aw-sw{display:inline-block;width:26px;height:15px;border-radius:var(--r-full);background:var(--bg-l2);border:1px solid var(--border-l2);position:relative;flex:none;cursor:pointer;transition:background var(--dur),border-color var(--dur);font-style:normal}
+.aw-sw::after{content:'';position:absolute;top:1px;left:1px;width:11px;height:11px;border-radius:50%;background:var(--idle);transition:left var(--dur),background var(--dur),transform var(--dur)}
+.aw-sw:hover::after{transform:scale(1.1)}
+.aw-sw.on{background:var(--ok-10);border-color:var(--ok-35)}
+.aw-sw.on::after{left:12px;background:var(--ok)}
+.aw-sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.aw-sw.lg{transform:scale(1.4);margin-left:8px}
+.aw-steps{display:flex;flex-wrap:wrap;align-items:center;gap:5px;row-gap:6px}
+.aw-step{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;padding:2.5px 9px 2.5px 3px;border-radius:var(--r-full);border:1px solid var(--border-l1);background:var(--bg-l2);color:var(--lb-s);white-space:nowrap;transition:border-color var(--dur),color var(--dur)}
+.aw-step .s-n{width:16px;height:16px;border-radius:50%;background:var(--bg-base);border:1px solid var(--border-l2);display:grid;place-items:center;font-size:9px;color:var(--lb-t);font-family:var(--font-mono);flex:none}
+.aw-step:hover{border-color:var(--accent-32);color:var(--lb-p)}
+.aw-step.hot{color:var(--accent);border-color:var(--accent-32);background:var(--accent-12);font-weight:600}
+.aw-step.hot .s-n{background:var(--accent);border-color:var(--accent);color:#fff}
+.aw-ar{color:var(--lb-t);font-size:10px;font-style:normal}
+.aw-meta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:10.5px;color:var(--lb-t)}
+.aw-meta b{color:var(--lb-s);font-weight:600;font-variant-numeric:tabular-nums}
+.aw-layer-wrap{display:grid;grid-template-columns:1fr 1.4fr;gap:var(--sp-3)}
+.aw-layer-card{border:1px solid var(--border-l2);border-radius:var(--r-lg);background:linear-gradient(180deg,var(--bg-l1),color-mix(in srgb,var(--bg-l2) 42%,var(--bg-l1)));padding:15px 17px;display:flex;flex-direction:column;gap:11px;min-width:0}
+.aw-layer-card .hd{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600;flex-wrap:wrap}
+.aw-bigval{font-size:38px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.05;letter-spacing:.01em}
+.aw-bigval small{font-size:var(--fs-2);color:var(--lb-t);font-weight:400;letter-spacing:0}
+.aw-wsrow{display:flex;align-items:center;gap:10px;border:1px solid var(--border-l1);border-radius:var(--r-md);padding:10px 13px;flex-wrap:wrap;background:var(--bg-l1);transition:border-color var(--dur)}
+.aw-wsrow:hover{border-color:var(--border-l2)}
+.aw-wsrow .nm{font-weight:600;min-width:150px;overflow-wrap:anywhere}
+.aw-wsrow .val{font-variant-numeric:tabular-nums;font-size:var(--fs-4);font-weight:600}
+.aw-wsrow .mut{color:var(--lb-t);font-weight:400;font-size:var(--fs-2)}
+.aw-resolved{display:flex;align-items:center;gap:10px;border:1px solid var(--accent-32);background:var(--accent-8);border-radius:var(--r-lg);padding:11px 15px;font-size:var(--fs-2);margin-top:var(--sp-3);flex-wrap:wrap}
+.aw-resolved b{color:var(--accent);font-size:var(--fs-5);font-variant-numeric:tabular-nums}
+.aw-kv2{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:var(--fs-2);margin:0}
+.aw-kv2 dt{color:var(--lb-s);white-space:nowrap}
+.aw-kv2 dd{margin:0;font-family:var(--font-mono);font-size:11px;word-break:break-all;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--lb-p)}
+.aw-proj-foot{display:flex;gap:6px;margin-top:2px;align-items:center}
+.aw-anchors{display:flex;flex-wrap:wrap;gap:6px}
+.aw-anchor{font-size:var(--fs-1);padding:3px 10px;border-radius:5px;background:var(--bg-l2);color:var(--lb-s);border:1px solid var(--border-l1)}
+.aw-para{margin:0;font-size:var(--fs-2);color:var(--lb-s);background:var(--bg-base);border:1px solid var(--border-l1);border-radius:var(--r-md);padding:10px 13px;line-height:1.75}
+.aw-para b{color:var(--lb-p)}
+.aw-tl{position:relative;padding-left:26px;margin:0;list-style:none}
+.aw-tl::before{content:'';position:absolute;left:7px;top:10px;bottom:10px;width:2px;background:var(--border-l2)}
+.aw-tl-item{position:relative;padding:8px 0}
+.aw-tl-item::before{content:attr(data-i);position:absolute;left:-26px;top:12px;width:16px;height:16px;border-radius:50%;background:var(--bg-base);border:1px solid var(--border-l2);color:var(--lb-t);font-size:9px;font-family:var(--font-mono);display:grid;place-items:center}
+.aw-tl-item:first-child::before{background:var(--accent);border-color:var(--accent);color:#fff}
+.aw-tl-item .nm{font-weight:600;font-size:var(--fs-3)}
+.aw-tl-item .hint{font-size:var(--fs-2);color:var(--lb-s);margin-top:2px;line-height:1.6}
+.aw-admin .aw-empty{border:1px dashed var(--border-l2);padding:48px 22px;text-align:center}
+.aw-admin .aw-empty .big{font-size:var(--fs-5);color:var(--lb-p);font-weight:600;margin-bottom:6px}
+.aw-admin .aw-errline{display:flex;align-items:center;gap:10px;border:1px solid var(--err-35);background:var(--err-8);border-radius:var(--r-lg);padding:12px 15px;color:var(--lb-p);font-size:var(--fs-2);flex-wrap:wrap}
+.aw-admin .aw-errline .em{color:var(--err);font-weight:600;font-style:normal}
+.aw-warn-note{font-size:var(--fs-1);color:var(--lb-t);margin-top:var(--sp-2);line-height:1.8}
+.aw-badge-foot{display:flex;gap:var(--sp-2);padding:13px 18px;border-top:1px solid var(--border-l1);flex-wrap:wrap;flex:none;background:var(--bg-l1)}
+.aw-modal-ic{width:30px;height:30px;border-radius:9px;background:var(--warn-10);border:1px solid var(--warn-35);color:var(--warn);display:grid;place-items:center;font-size:15px;flex:none}
+@media (max-width:1279px){
+  .aw-layer-wrap{grid-template-columns:1fr}
+  .aw-admin .aw-input{width:184px}
+}
+@media (max-width:767px){
+  .aw-admin .aw-btn{min-height:44px}
+  .aw-admin .aw-btn.sm{min-height:36px}
+  .aw-admin .aw-input{width:100%;height:44px}
+  .aw-admin .aw-select{height:44px}
+  .aw-admin .aw-toolbar{align-items:stretch;flex-direction:column}
+  .aw-wsrow{align-items:flex-start;flex-direction:column}
+  .aw-chip .nm{max-width:56vw}
+  .aw-admin .aw-badge{width:100vw}
+}
+@media (prefers-reduced-motion:reduce){
+  .aw-admin *,.aw-admin *::before,.aw-admin *::after{transition:none!important;animation:none!important}
+}
 `
 
 
@@ -751,6 +1024,192 @@ window.__ModuleLoader__.load({
     }
     const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) })
     const patch = (path, body) => api(path, { method: 'PATCH', body: JSON.stringify(body) }) // WI-2026-0031: backlog 改优先级/标题
+
+    /* ───────── WI-2027-0004 — admin 三页：挂载（F1/A-2 回落）+ 合成数据层 + 纯函数 ─────────
+     * F1 结论（design DR-2 收口）：slots 多入口契约已实证（本 client 双注册 20/22；ticket-usage
+     * plugin/client.js 占 21）——order=21 冲突 → 回落 PRD A-2：并入工单配置页签条，不设第 3
+     * 侧栏入口；admin 三页签带 autowonder-admin 行守卫（行关即页签消失，rows 数据缺失默认开）。
+     * 合成数据层：backend 票并行，联调前以契约 E1–E5 字段结构 mock（真源实测对账：14 角色 /
+     * 24+1 技能 / 9 流水线；软引用=角色文件 grep 实测；全局并发读真实 GET /config）。
+     * ADMIN_DATA_MODE：'live'=只走真实端点；'synthetic'=只走合成；'auto'=端点 404（行域未上/
+     * 关行，契约 §0）回落合成，其余错误照实抛——integrate 票联调后切 'live'。 */
+    const ADMIN_DATA_MODE = 'auto'
+    const ADMIN_AGENT_ID_RE = /^[a-z][a-z0-9-]*$/
+    const ADMIN_GROUP_CLS = { it: 'it', dental: 'dt', common: 'cm' }
+    const ADMIN_STATUS_CLS = { active: 'run', retired: 'ret', disabled: 'off' }
+    const ADMIN_TABS = [
+      { id: 'settings', label: 'tab.settings' },
+      { id: 'agents', label: 'admin.tab.agents', row: 'autowonder-admin' },
+      { id: 'squads', label: 'admin.tab.squads', row: 'autowonder-admin' },
+      { id: 'ws', label: 'admin.tab.ws', row: 'autowonder-admin' },
+    ]
+    const ADMIN_TAB_IDS = ADMIN_TABS.map((x) => x.id)
+    function normalizeAdminTab(v, fallback = 'settings') { return ADMIN_TAB_IDS.includes(v) ? v : fallback }
+    function adminStatusCls(status) { return ADMIN_STATUS_CLS[status] || ADMIN_STATUS_CLS.active } // A-3：缺省在役
+    function adminAvatarChar(s) { const m = String(s || '').match(/[\u4e00-\u9fff]/); return m ? m[0] : String(s || '—').slice(0, 1).toUpperCase() }
+    // 5KB 红线（契约 §0 overLimit=sizeBytes>5120）；≥80% 临近上限转黄（prototype meter.w），越限红（meter.e）。
+    function adminSizeMeta(bytes) {
+      const n = Number(bytes)
+      if (!Number.isFinite(n) || n < 0) return { kb: '—', pct: 0, over: false, cls: '' }
+      const pct = Math.round((n / 5120) * 100)
+      return { kb: `${(n / 1024).toFixed(1)}KB`, pct: Math.min(pct, 100), over: n > 5120, cls: n > 5120 ? 'e' : pct >= 80 ? 'w' : '' }
+    }
+    // 三团队分组 + 本地搜索/筛选（契约 §0：无分页，筛选客户端本地做）；组序 it→dental→common 恒定。
+    function adminAgentsView(list, q, group) {
+      const src = Array.isArray(list) ? list.filter((a) => a && typeof a === 'object' && a.id) : []
+      const needle = String(q || '').trim().toLowerCase()
+      const shown = src.filter((a) => (!needle || [a.id, a.name, a.title, a.description].some((v) => String(v || '').toLowerCase().includes(needle))) && (group === 'all' || a.group === group))
+      return { groups: ['it', 'dental', 'common'].map((key) => ({ key, agents: shown.filter((a) => a.group === key) })).filter((g) => g.agents.length > 0), shown: shown.length, total: src.length }
+    }
+    function adminCounts(agentsPayload, skillsPayload) {
+      const agents = Array.isArray(agentsPayload && agentsPayload.agents) ? agentsPayload.agents : []
+      const skills = Array.isArray(skillsPayload && skillsPayload.skills) ? skillsPayload.skills : []
+      const active = agents.filter((a) => adminStatusCls(a.status) === 'run').length
+      const pkgs = skills.filter((s) => s && s.category !== 'resource').length
+      const modes = new Set()
+      for (const a of agents) for (const m of (Array.isArray(a.referencedModes) ? a.referencedModes : [])) if (m && m.modeId) modes.add(m.modeId)
+      return { roles: agents.length, active, off: agents.length - active, pkgs, res: skills.length - pkgs, modes: [...modes] }
+    }
+    function adminSkillsByCategory(skills) {
+      const list = Array.isArray(skills) ? skills.filter((s) => s && s.name) : []
+      return ['sdlc', 'clinic', 'resource'].map((cat) => ({ cat, items: list.filter((s) => (s.category || 'sdlc') === cat) }))
+    }
+    // E5 生效公式（契约 §1 E5：effectiveConcurrency = override?.concurrency ?? global.concurrency）。
+    function resolvedConcurrency(globalConcurrency, override) {
+      const o = override && Number.isFinite(Number(override.concurrency)) ? Number(override.concurrency) : null
+      if (o != null) return o
+      const g = Number(globalConcurrency)
+      return Number.isFinite(g) ? g : null
+    }
+    // E4 附注：在用高亮不在 /squads——客户端以 board-all 在途票 squad+step 推导（契约 §1 E4）。
+    function squadUseOf(boardAll) {
+      const out = {}
+      const groups = boardAll && Array.isArray(boardAll.groups) ? boardAll.groups : []
+      for (const g of groups) for (const tk of (Array.isArray(g && g.tickets) ? g.tickets : [])) {
+        if (!tk || ['done', 'cancelled'].includes(tk.status) || !tk.squad) continue
+        const e = out[tk.squad] || (out[tk.squad] = { count: 0, step: null })
+        e.count += 1
+        if (!e.step && tk.step) e.step = tk.step
+      }
+      return out
+    }
+    // 五态派生（设计 §2.1：五态由真实数据驱动；空态=dirMissing/total 0 引导卡，非错误）。
+    function adminViewState(data, err, isEmpty) { if (err && !data) return 'error'; if (!data) return 'loading'; if (isEmpty) return 'empty'; return 'default' }
+    // 404 识别（实读 routes.js:529/836：行域守卫/未知路由返回体 { error: 'not found' }，api() 优先抛
+    // 该 error 串——故除 HTTP 404 文案外兼认 wire 字面 'not found'；主判定在 adminApi 的 res.status）。
+    function isRouteNotFound(e) { return /HTTP\s+404|\b404\b|^not found$/.test(String((e && e.message) || e).trim()) }
+
+    /* —— 合成夹具（契约 E1–E5 字段结构；数值=真源实测：wc -c 角色文件 / SKILL.md / squads yaml）—— */
+    const SYNTH_MTIME = '2026-12-30T09:30:00+08:00'
+    const SYNTH_AGENTS = {
+      workspace: '<synthetic>', dirMissing: false, total: 14,
+      agents: [
+        { id: 'aw-dispatcher', name: 'IT 交付调度员', title: '模式入口 · 接票派工催办 · SDLC 状态机推进', description: 'IT 交付团队的调度员。通过 ticket_* 五工具驱动工单状态机，派工前后播报进度。', model: '未设（派工时显式 provider+model 承担）', status: 'active', group: 'it', sizeBytes: 3342, overLimit: false, mtime: SYNTH_MTIME, referencedModes: [{ modeId: 'it', binding: 'dispatcher' }], squadRefs: [], softRefSkills: ['sdlc-pipeline'] },
+        { id: 'aw-pm', name: 'IT-产品经理', title: '需求澄清 · PRD · 验收标准（AC 即合同）', description: 'IT 交付团队的产品经理。把需求原话澄清为可执行 Spec——先判是不是 AI 工单、先实证再假设。', model: '未设（派工时显式 provider+model 承担）', status: 'active', group: 'it', sizeBytes: 3452, overLimit: false, mtime: SYNTH_MTIME, referencedModes: [{ modeId: 'it', binding: 'pm' }], squadRefs: [], softRefSkills: ['requirement-clarification', 'prototype-and-evals'] },
+        { id: 'aw-reviewer', name: '独立代码审查', title: 'R-n 编号审查 · 打回与复审核销', description: '独立代码审查岗：先核对 head_commit 并运行测试，全量 diff 按 blocker/major/minor 分级编号 R-n。', model: '未设（派工时显式 provider+model 承担）', status: 'active', group: 'it', sizeBytes: 2281, overLimit: false, mtime: SYNTH_MTIME, referencedModes: [{ modeId: 'it', binding: 'reviewer' }], squadRefs: [], softRefSkills: ['code-review'] },
+        { id: 'aw-qa', name: '验收测试', title: '用例先行 · test-report · 缺陷 DEF-n', description: '验收测试岗：用例契约先行（cases.json）过门禁，逐用例上报，缺陷编号与 R-n/D-n 命名空间隔离。', model: '未设（派工时显式 provider+model 承担）', status: 'active', group: 'it', sizeBytes: 2692, overLimit: false, mtime: SYNTH_MTIME, referencedModes: [{ modeId: 'it', binding: 'qa' }], squadRefs: [], softRefSkills: ['acceptance-testing'] },
+        { id: 'aw-release', name: '分支收尾与发布', title: '合并推送 · 发布门禁 · 按需 tag', description: '分支收尾岗：产物一致性门禁（diff 为空 + tree 哈希相同），默认不打 tag（ADR-0003）。', model: '未设（派工时显式 provider+model 承担）', status: 'active', group: 'it', sizeBytes: 2501, overLimit: false, mtime: SYNTH_MTIME, referencedModes: [{ modeId: 'it', binding: 'release' }], squadRefs: [], softRefSkills: ['release-finish'] },
+        { id: 'frontend-dev', name: '前端开发（契约消费）', title: '按契约 + 原型实现前端 · 不猜接口', description: 'IT 交付团队的前端工程师。插件前端文件面原生 h() 渲染；按 API 契约消费服务端，不猜接口不私加字段。', model: '未设（profile.json 现无模型路由字段）', status: 'active', group: 'it', sizeBytes: 3154, overLimit: false, mtime: SYNTH_MTIME, referencedModes: [{ modeId: 'it', binding: 'dev-frontend' }], squadRefs: [], softRefSkills: ['frontend-contract-dev'] },
+        { id: 'backend-dev', name: '后端开发（契约遵守）', title: '契约先行 · TDD · 数据层实现', description: 'IT 交付团队的后端工程师。API 变更先改契约文件再写实现，按契约实现端点/字段/错误码。', model: '未设（派工时显式 provider+model 承担）', status: 'active', group: 'it', sizeBytes: 3140, overLimit: false, mtime: SYNTH_MTIME, referencedModes: [{ modeId: 'it', binding: 'dev' }, { modeId: 'it', binding: 'dev-backend' }], squadRefs: [], softRefSkills: ['backend-contract-dev'] },
+        { id: 'ui-designer', name: 'UI 设计师', title: '高保真原型 · 设计 token 系统 · 视觉基座', description: 'UI 设计师。把 PRD 转成静态可点击的高保真 HTML 原型——token 清单先行，全态三断点。', model: '未设（派工时显式 provider+model 承担）', status: 'active', group: 'it', sizeBytes: 3255, overLimit: false, mtime: SYNTH_MTIME, referencedModes: [{ modeId: 'it', binding: 'ui-designer' }], squadRefs: [], softRefSkills: ['prototype-design'] },
+        { id: 'clinic-dispatcher', name: '口腔科管理·调度员', title: '模式入口 · 接需求开票 · 流程推进', description: '口腔科管理模式入口人格：接需求开票、四问任务单、派工催办与流程核验。', model: '未设（派工时显式 provider+model 承担）', status: 'active', group: 'dental', sizeBytes: 4731, overLimit: false, mtime: SYNTH_MTIME, referencedModes: [{ modeId: 'nurse', binding: 'dispatcher' }], squadRefs: [], softRefSkills: ['clinic-management-dispatch'] },
+        { id: 'dental-director', name: '口腔科管理·老总', title: '高维度业务拆解 · 评审打回 · 终审签发', description: '口腔科管理老总：管理站位业务拆解、逐条编号评审打回标准、V-E 终审签发。', model: '未设（派工时显式 provider+model 承担）', status: 'active', group: 'dental', sizeBytes: 3936, overLimit: false, mtime: SYNTH_MTIME, referencedModes: [{ modeId: 'nurse', binding: 'pm' }, { modeId: 'nurse', binding: 'reviewer' }, { modeId: 'nurse', binding: 'release' }], squadRefs: [], softRefSkills: ['clinic-business-review'] },
+        { id: 'head-nurse', name: '门诊运营主管', title: '运营数据分析 · 排班 · 培训执行初稿', description: '门诊运营主管：运营数据初稿、排班方案、培训计划执行初稿（ADR-0005 阵容）。', model: '未设（派工时显式 provider+model 承担）', status: 'active', group: 'dental', sizeBytes: 4931, overLimit: false, mtime: SYNTH_MTIME, referencedModes: [{ modeId: 'nurse', binding: 'architect' }], squadRefs: [], softRefSkills: ['clinic-operations-analytics', 'clinic-scheduling', 'clinic-training-program', 'clinic-deck-production', 'clinic-infection-qc', 'marketing-mining-compliance', 'consumables-ledger'] },
+        { id: 'aw-architect', name: 'IT-架构师', title: '技术设计与实施计划（design+plan）', description: 'IT 交付团队的架构师。把 PRD 转化为 design.md 与 plan.md，登记设计风险 DR-n 并映射 AC。', model: '未设（派工时显式 provider+model 承担）', status: 'active', group: 'common', sizeBytes: 2778, overLimit: false, mtime: SYNTH_MTIME, referencedModes: [], squadRefs: ['standard', 'fullchain', 'greenfield', 'decision', 'nurse-mgmt'], softRefSkills: ['tech-design-planning'] },
+        { id: 'aw-dev', name: '全栈单岗（已退役）', title: 'ADR-0004 拆分前后端双岗后停用，档案保留', description: '全栈单岗 aw-dev 已退役（WI-2026-0070），档案保留不删。', model: '未设', status: 'retired', group: 'common', sizeBytes: 2714, overLimit: false, mtime: SYNTH_MTIME, referencedModes: [], squadRefs: [], softRefSkills: ['tdd-implementation', 'systematic-debugging'] },
+        { id: 'dental-nurse-supervisor', name: '护士长督导（已停用）', title: '停用不删档 · 由 head-nurse 承接职责', description: '护士长督导已停用，职责由 head-nurse 承接；档案保留。', model: '未设', status: 'disabled', group: 'common', sizeBytes: 3637, overLimit: false, mtime: SYNTH_MTIME, referencedModes: [], squadRefs: [], softRefSkills: ['dental-ops-analytics', 'dental-scheduling', 'dental-training-sop'] },
+      ],
+    }
+    const SYNTH_SKILL_DEFS = [
+      ['requirement-clarification', 'sdlc', '需求澄清与 PRD：把需求原话变成可执行 Spec——AC 即合同、先实证再假设。', 11776, ['aw-pm']],
+      ['tech-design-planning', 'sdlc', '技术设计与实施计划：把 PRD 转化为 design.md + plan.md（2–5 分钟粒度任务）。', 6809, ['aw-architect']],
+      ['prototype-and-evals', 'sdlc', '可体验样张与 AI 评估：clarifying 按需产出 prototype.html / evals.md。', 5092, ['aw-pm']],
+      ['prototype-design', 'sdlc', '高保真 HTML 原型纪律：token 清单先行 → 拟真合成数据 → 全态三断点。', 5318, ['ui-designer']],
+      ['tdd-implementation', 'sdlc', 'TDD 实现与返工：工单分支 RED→GREEN→REFACTOR，先失败测试后实现。', 6283, ['aw-dev']],
+      ['backend-contract-dev', 'sdlc', '后端契约遵守实现：契约先行，端点/字段/错误码逐条对账。', 2358, ['backend-dev']],
+      ['frontend-contract-dev', 'sdlc', '前端契约消费实现：按契约实现调用层，不猜接口不私加字段。', 2850, ['frontend-dev']],
+      ['code-review', 'sdlc', '独立代码审查：全量 diff 按 blocker/major/minor 编号 R-n，PASS/REJECT。', 11300, ['aw-reviewer']],
+      ['acceptance-testing', 'sdlc', '验收测试：用例契约先行（cases.json）过门禁，缺陷 DEF-n，test-report。', 12646, ['aw-qa']],
+      ['release-finish', 'sdlc', '分支收尾与发布：合并/门禁/push 常规授权，默认不打 tag（ADR-0003）。', 9375, ['aw-release']],
+      ['sdlc-pipeline', 'sdlc', '调度员 SDLC 状态机：ticket_* 五工具驱动工单，有未核销 R/DEF 即优先使用。', 14568, ['aw-dispatcher']],
+      ['systematic-debugging', 'sdlc', '系统化排障：复现 → 证据 → 单一假设验证 → 修复根因（先写复现测试）。', 2054, ['aw-dev']],
+      ['clinic-management-dispatch', 'clinic', '口腔科管理模式纯调度流程册：接需求开票 + 四问任务单 + 流程核验。', 2446, ['clinic-dispatcher']],
+      ['clinic-business-review', 'clinic', '口腔科管理模式老总业务册：业务拆解 + 评审打回标准 + 终审签发标准。', 2457, ['dental-director']],
+      ['clinic-operations-analytics', 'clinic', '口腔门诊运营数据分析：勾稽核账、YOY/MOM、种植/正畸/基础分线。', 4624, ['head-nurse']],
+      ['clinic-scheduling', 'clinic', '口腔护士排班：客流预测与手术量科学分配人力，Python 约束求解。', 5218, ['head-nurse']],
+      ['clinic-training-program', 'clinic', '护士培训体系六大模块：基础/种植/正畸/院感/服务礼仪/应急。', 4911, ['head-nurse']],
+      ['clinic-deck-production', 'clinic', '口腔门诊汇报 PPT 工艺：内容取自运营分析产物，审计纪律不过不交。', 2557, ['head-nurse']],
+      ['clinic-infection-qc', 'clinic', '口腔门诊院感质控：四手操作核查、消毒灭菌四环节、抽查频次设计。', 2045, ['head-nurse']],
+      ['dental-ops-analytics', 'clinic', '口腔运营数据分析（Excel 文档）：多表清洗核账、异常诊断、WPS 图表。', 4665, ['dental-nurse-supervisor']],
+      ['dental-scheduling', 'clinic', '口腔护理智能排班：企微 Excel 读入，班次/配比/锁定/公平约束。', 5018, ['dental-nurse-supervisor']],
+      ['dental-training-sop', 'clinic', '口腔护理培训 PPT 与 SOP：循证完善（WS/T 标准）+ PPT Studio 工艺。', 6432, ['dental-nurse-supervisor']],
+      ['marketing-mining-compliance', 'clinic', '口腔诊所营销点挖掘（合规约束内）：满意度/转诊/召回/低峰引流。', 2571, ['head-nurse']],
+      ['consumables-ledger', 'clinic', '口腔诊所耗材器械台账：ABC 分类、效期先进先出、月度成本简报。', 1926, ['head-nurse']],
+    ]
+    const SYNTH_SKILLS = {
+      workspace: '<synthetic>', dirMissing: false, scanRoot: '.dsh/skills', totalSkillDirs: 24, totalResourceDirs: 1,
+      skills: [
+        ...SYNTH_SKILL_DEFS.map(([name, category, description, sizeBytes, refs], i) => ({ name, category, description, sizeBytes, mtime: `2026-12-${String(20 + (i % 8)).padStart(2, '0')}T09:${String(10 + i).padStart(2, '0')}:00+08:00`, softRefRoles: refs, softRefCount: refs.length, enabled: true })),
+        { name: 'references', category: 'resource', description: '共享引用资源目录（无 SKILL.md，不参与启停）', sizeBytes: 0, mtime: '2026-12-28T09:34:00+08:00', softRefRoles: [], softRefCount: 0, enabled: true },
+      ],
+    }
+    const SYNTH_SQUADS = {
+      workspace: '<synthetic>', builtinCount: 4, fileCount: 5,
+      squads: [
+        { id: 'solo', source: 'builtin', file: null, steps: ['implement', 'testing', 'releasing'], roles: ['dev', 'qa', 'release'], stepHints: null, referencedModes: [{ modeId: 'it', refType: 'squads' }] },
+        { id: 'dev-review', source: 'builtin', file: null, steps: ['implement', 'reviewing', 'testing', 'releasing'], roles: ['dev', 'reviewer', 'qa', 'release'], stepHints: null, referencedModes: [{ modeId: 'it', refType: 'squads' }] },
+        { id: 'standard', source: 'builtin', file: null, steps: ['design+plan', 'implement', 'reviewing', 'testing', 'releasing'], roles: ['architect', 'dev', 'reviewer', 'qa', 'release'], stepHints: null, referencedModes: [{ modeId: 'it', refType: 'squads' }] },
+        { id: 'fullchain', source: 'builtin', file: null, steps: ['clarifying', 'design+plan', 'implement', 'reviewing', 'testing', 'releasing'], roles: ['architect', 'pm', 'dev', 'reviewer', 'qa', 'release'], stepHints: null, referencedModes: [{ modeId: 'it', refType: 'squads' }] },
+        { id: 'quickfix', source: 'file', file: 'squads/quickfix.yaml', steps: ['implement', 'testing', 'releasing'], roles: ['dev', 'dev-frontend', 'dev-backend', 'qa', 'release'], stepHints: null, referencedModes: [{ modeId: 'it', refType: 'squads' }] },
+        { id: 'standard-ui', source: 'file', file: 'squads/standard-ui.yaml', steps: ['clarifying', 'prototype', 'design+plan', 'implement', 'reviewing', 'testing', 'releasing'], roles: ['pm', 'ui-designer', 'architect', 'dev', 'dev-frontend', 'dev-backend', 'reviewer', 'qa', 'release'], stepHints: null, referencedModes: [{ modeId: 'it', refType: 'squads' }] },
+        { id: 'greenfield', source: 'file', file: 'squads/greenfield.yaml', steps: ['design+plan', 'implement', 'reviewing', 'testing', 'releasing'], roles: ['architect', 'dev', 'dev-frontend', 'dev-backend', 'reviewer', 'qa', 'release'], stepHints: null, referencedModes: [{ modeId: 'it', refType: 'squads' }] },
+        { id: 'nurse-mgmt', source: 'file', file: 'squads/nurse-mgmt.yaml', steps: ['clarifying', 'design+plan', 'reviewing', 'releasing'], roles: ['pm', 'architect', 'reviewer', 'release'], stepHints: null, referencedModes: [{ modeId: 'nurse', refType: 'squads' }] },
+        { id: 'decision', source: 'file', file: 'squads/decision.yaml', steps: ['clarifying', 'design+plan', 'reviewing', 'releasing'], roles: ['pm', 'architect', 'dev', 'reviewer', 'release'], stepHints: ['澄清议题与约束，登记待决策与假设（A-n）', '起草方案并列对抗论证：反方视角逐条驳，缝写进正文', '评审拍板：决议块落盘，微调意见闭环，超缝开 R 挂账', '归档 decisions/ADR-NNNN 并分流挂账（本载体 releasing=归档+分流，无合并/tag）'], referencedModes: [{ modeId: 'it', refType: 'squads' }] },
+      ],
+    }
+    const SYNTH_WORKSPACES = {
+      defaultWorkspace: '/Volumes/samsung-9100-pro/developer/ai/dsh-workspace',
+      global: { file: '<synthetic>/.data/config.json', fileMissing: false, concurrency: 5, stale: [] },
+      workspaces: [
+        { path: '/Volumes/samsung-9100-pro/developer/ai/dsh-workspace', title: 'AutoWonder 平台', isDefault: true, override: null, effectiveConcurrency: 5 },
+        { path: '/Volumes/samsung-9100-pro/developer/ai/clinic-mgmt', title: '口腔科管理工作区', isDefault: false, override: { concurrency: 3 }, effectiveConcurrency: 3 },
+      ],
+    }
+    // E2 详情合成：五段锚点（契约：sections=正文 H2 锚点，五段+skills+delegationTargets）+ 全文样例。
+    function adminSyntheticAgentDetail(a) {
+      const sections = ['role', 'responsibilities', 'style', 'guardrails', 'extraInstructions', 'skills', 'delegationTargets'].map((anchor) => ({ anchor, title: anchor }))
+      const body = [`## role`, a.description, '', `## responsibilities`, `- ${a.title}`, '', '## style', '务实、精准；汇报只说事实与证据。', '', '## guardrails', '- 契约没写的接口不猜、不私加。', '- 不改与工单无关的文件；未真实跑过的测试不得写通过。', '', '## extraInstructions', '- （合成样例正文，完整原文以后端端点 /agent?id= 返回为准）', '', '## skills', ...(a.softRefSkills || []).map((s) => `- .dsh/skills/${s}/`), '', '## delegationTargets', '- （无）'].join('\n')
+      return { ...a, path: `.agents/roles/${a.id}.md`, body, sections, skillRefs: a.softRefSkills || [], delegationTargets: [], referencedModes: a.referencedModes || [] }
+    }
+    function adminSynthetic(path) {
+      if (/\/agents(\?|$)/.test(path)) return SYNTH_AGENTS
+      if (/\/skills(\?|$)/.test(path)) return SYNTH_SKILLS
+      if (/\/squads(\?|$)/.test(path)) return SYNTH_SQUADS
+      if (/\/workspaces(\?|$)/.test(path)) return SYNTH_WORKSPACES
+      if (/\/agent(\?|$)/.test(path)) {
+        const m = /[?&]id=([^&]+)/.exec(path)
+        const id = m ? decodeURIComponent(m[1]) : ''
+        if (!ADMIN_AGENT_ID_RE.test(id)) throw new Error(`ERR_AGENT_BAD_ID: 角色 id 不合法：${id}`)
+        const a = SYNTH_AGENTS.agents.find((x) => x.id === id)
+        if (!a) throw new Error(`ERR_AGENT_NOT_FOUND: 角色不存在：${id}`)
+        return { agent: adminSyntheticAgentDetail(a) }
+      }
+      throw new Error(`ERR_ADMIN_SYNTH_NO_FIXTURE: 合成数据层无该端点夹具：${path}`)
+    }
+    async function adminApi(path) {
+      if (ADMIN_DATA_MODE === 'synthetic') return adminSynthetic(path)
+      try {
+        // 不走 api()：需读 res.status 判行域 404（响应体 error='not found' 不含状态码，见 isRouteNotFound 注）。
+        const res = await fetch(path.startsWith('/autowonder') ? path : `autowonder${path}`, { credentials: 'same-origin' })
+        if (res.status === 404 && ADMIN_DATA_MODE === 'auto') return adminSynthetic(path) // 行域未上/关行（契约 §0：404 仅=路由不存在/行域关）
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+        return data
+      } catch (e) {
+        if (ADMIN_DATA_MODE === 'auto' && isRouteNotFound(e)) return adminSynthetic(path) // 兜底：异常路径携带 404 语义时仍回落；其余错误照实抛
+        throw e
+      }
+    }
 
     /* ───────── detail drawer ───────── */
     /* WI-2026-0071: kanban lane card (AC-3 minimal info set): id + title (ellipsis) + size +
@@ -1411,6 +1870,498 @@ window.__ModuleLoader__.load({
       return h(React.Fragment, null, head, staleBanner, sumline, body)
     }
 
+    /* ═══════════ WI-2027-0004 — admin 三页组件（IA/视觉=prototype-hifi 基准；挂载回落 A-2 并入工单配置页签条） ═══════════
+     * 加载编排沿 0100 纪律：loadWithRecovery 三语义 + useLoadRetry 2s + registerPanelLoader
+     * （挂载/SSE/5s 兜底）；数据经 adminApi（404 回落合成）。五态由真实数据驱动
+     * （adminViewState）：默认/加载骨架/空态引导（dirMissing 非错误）/错误重试/极限
+     * （overLimit 红标 + 空字段「—」+ 超长截断）。技能开关 = 确认模态 → 确认回弹不落盘
+     * （AC-6 一期口径，PRD §9 A-5）；编辑/新增 = 分级引导 toast 不出表单（AC-7）。 */
+    function AdminBanner({ tr }) {
+      return h('div', { className: 'aw-banner', role: 'note' }, h('span', { className: 'em' }, 'ℹ'), h('span', null, tr('admin.banner.effect')))
+    }
+
+    function AgentsAdminPanel({ workspace, tr, toast }) {
+      const t = tr
+      const [agents, setAgents] = useState(null) // E1
+      const [aErr, setAErr] = useState(null)
+      const [skills, setSkills] = useState(null) // E3
+      const [sErr, setSErr] = useState(null)
+      const [q, setQ] = useState('')
+      const [group, setGroup] = useState('all')
+      const [agentId, setAgentId] = useState(null) // E2 抽屉
+      const [skillName, setSkillName] = useState(null) // 技能抽屉
+      const [confirmSkill, setConfirmSkill] = useState(null) // AC-6 确认模态
+      const loadAgents = useCallback(() => {
+        if (!workspace) { setAErr(null); setAgents(null); return Promise.resolve() }
+        return loadWithRecovery(() => adminApi(`/autowonder/agents?workspace=${encodeURIComponent(workspace)}`), { setErr: setAErr, setData: setAgents })
+      }, [workspace])
+      const loadSkills = useCallback(() => {
+        if (!workspace) { setSErr(null); setSkills(null); return Promise.resolve() }
+        return loadWithRecovery(() => adminApi(`/autowonder/skills?workspace=${encodeURIComponent(workspace)}`), { setErr: setSErr, setData: setSkills })
+      }, [workspace])
+      useLoadRetry(aErr, loadAgents)
+      useLoadRetry(sErr, loadSkills)
+      useEffect(() => registerPanelLoader(loadAgents), [loadAgents])
+      useEffect(() => registerPanelLoader(loadSkills), [loadSkills])
+      useEffect(() => { loadAgents(); loadSkills() }, [loadAgents, loadSkills])
+
+      const view = !workspace ? 'waiting' : adminViewState(agents, aErr, !!agents && (agents.dirMissing || !agents.total))
+      // E3 无 total 字段（契约：totalSkillDirs/totalResourceDirs）——空态按 skills 数组判，勿用 .total
+      const skView = !workspace ? 'waiting' : adminViewState(skills, sErr, !!skills && (skills.dirMissing || !(Array.isArray(skills.skills) && skills.skills.length > 0)))
+      const counts = adminCounts(agents, skills)
+      const view3 = adminAgentsView(agents ? agents.agents : [], q, group)
+      const groupTotals = {}
+      for (const a of (agents && Array.isArray(agents.agents) ? agents.agents : [])) groupTotals[a.group] = (groupTotals[a.group] || 0) + 1
+      const groupStatusTag = (key) => {
+        const list = (agents && Array.isArray(agents.agents) ? agents.agents : []).filter((a) => a.group === key)
+        const parts = ['active', 'retired', 'disabled'].map((st) => { const n = list.filter((a) => adminStatusCls(a.status) === ADMIN_STATUS_CLS[st]).length; return n > 0 ? `${t('admin.status.' + st)} ${n}` : null }).filter(Boolean)
+        return parts.join(' · ') || '—'
+      }
+      const roleCard = (a) => {
+        const st = adminStatusCls(a.status)
+        const sm = adminSizeMeta(a.sizeBytes)
+        return h('div', { key: a.id, className: 'aw-card role', role: 'button', tabIndex: 0, onClick: () => setAgentId(a.id), onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setAgentId(a.id) } } },
+          h('div', { className: 'aw-card-top' },
+            h('span', { className: `aw-avatar ${ADMIN_GROUP_CLS[a.group] || 'cm'}${st === 'run' ? '' : ' ret'}`, 'aria-hidden': true }, adminAvatarChar(a.name || a.id)),
+            h('div', { className: 'hd-main' }, h('code', { className: 'aw-id', title: a.id }, a.id), h('p', { className: 'aw-title-line', title: a.name }, a.name || a.id)),
+            h('span', { className: 'aw-pill ' + st }, h('i'), t('admin.status.' + (a.status || 'active')))),
+          h('p', { className: 'aw-desc' + (a.overLimit ? ' clamp2' : ''), title: a.title }, a.title || '—'),
+          h('div', { className: 'aw-tags' },
+            // 卡片标签按 modeId 去重（多 binding 只显一次；完整 binding 明细在详情抽屉）
+            [...new Set((a.referencedModes || []).map((m) => m.modeId))].map((modeId, i) => h('span', { key: `m${i}`, className: 'aw-tag acc', title: (a.referencedModes || []).filter((m) => m.modeId === modeId).map((m) => m.binding ? `${modeId} · roleBindings.${m.binding}` : modeId).join('、') }, modeId)),
+            (a.squadRefs || []).length > 0 && h('span', { className: 'aw-tag', title: (a.squadRefs || []).join('、') }, t('admin.tag.squadRefs')),
+            h('span', { className: 'aw-tag' + (sm.over ? ' err' : sm.cls === 'w' ? ' warn' : '') }, sm.kb),
+            a.overLimit && h('span', { className: 'aw-tag err' }, t('admin.tag.overLimit'))),
+          h('div', { className: 'aw-meter ' + sm.cls, title: `${sm.kb} / 5KB` }, h('i', { style: { width: `${sm.pct}%` } })))
+      }
+      const refsOf = (s) => (Number.isFinite(s && s.softRefCount) ? s.softRefCount : ((s && s.softRefRoles) || []).length)
+      const skillChip = (s) => {
+        if (s.category === 'resource') return h('span', { key: s.name, className: 'aw-chip', title: t('admin.chip.resourceTitle') }, h('span', { className: 'nm' }, s.name))
+        return h('span', { key: s.name, className: 'aw-chip skl' + (s.enabled === false ? ' off' : ''), role: 'button', tabIndex: 0, title: t('admin.chip.refsTitle').replace('{n}', String(refsOf(s))), onClick: () => setSkillName(s.name), onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSkillName(s.name) } } },
+          h('span', { className: 'nm' }, s.name),
+          h('b', null, String(refsOf(s))),
+          h('i', { className: 'aw-sw' + (s.enabled === false ? '' : ' on'), role: 'switch', 'aria-checked': String(s.enabled !== false), 'aria-label': t('admin.chip.switchLabel').replace('{n}', s.name), tabIndex: 0, onClick: (e) => { e.stopPropagation(); setConfirmSkill(s) }, onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setConfirmSkill(s) } } }),
+          s.enabled === false && h('span', { className: 'aw-tag err' }, t('admin.status.disabled')))
+      }
+      const skN = skills ? (Number.isFinite(skills.totalSkillDirs) ? skills.totalSkillDirs : counts.pkgs) : counts.pkgs
+      const skM = skills ? (Number.isFinite(skills.totalResourceDirs) ? skills.totalResourceDirs : counts.res) : counts.res
+      const skillsSection = () => h(React.Fragment, null,
+        h('div', { className: 'aw-group' },
+          t('admin.skills.title'),
+          h('code', null, t('admin.skills.sub').replace('{n}', String(skN)).replace('{m}', String(skM))),
+          h('span', { className: 'aw-rule' }),
+          h('button', { type: 'button', className: 'aw-btn sm', onClick: () => toast(t('admin.skill.addGuide')) }, t('admin.skills.add'))),
+        h('div', { className: 'aw-banner', style: { marginBottom: 12 } }, h('span', { className: 'em' }, 'ⓘ'), h('span', null, t('admin.skills.threelayer'))),
+        skView === 'waiting' ? null
+          : skView === 'loading' ? h('div', { className: 'aw-skl', style: { height: 52 } })
+          : skView === 'error' ? h('div', { className: 'aw-errline' }, h('span', { className: 'em' }, '✕'), h('span', null, sErr), h('span', { className: 'aw-sp' }), h('button', { type: 'button', className: 'aw-btn sm', onClick: loadSkills }, t('page.retry')))
+          : skView === 'empty' ? h('div', { className: 'aw-hint' }, t('admin.empty.skills'))
+          : h(React.Fragment, null,
+            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+              adminSkillsByCategory(skills.skills).map((g) => h('div', { key: g.cat },
+                h('div', { className: 'aw-group', style: { margin: '0 0 7px' } }, t('admin.cat.' + g.cat), h('code', null, t('admin.catSub.' + g.cat).replace('{n}', String(g.items.length)))),
+                h('div', { className: 'aw-chips' }, g.items.map(skillChip))))),
+            h('p', { className: 'aw-warn-note' }, t('admin.skills.note'))))
+      let body
+      if (view === 'waiting') body = h('div', { className: 'aw-empty' }, h('div', { className: 's' }, t('admin.waiting')))
+      else if (view === 'loading') body = h('div', { className: 'aw-grid' }, [0, 1, 2, 3, 4, 5, 6, 7].map((i) => h('div', { key: i, className: 'aw-skl', style: { height: 118 } })))
+      else if (view === 'error') body = h('div', { className: 'aw-state-error' },
+        h('div', { className: 't' }, t('page.error')), h('div', { className: 's' }, aErr),
+        h('button', { type: 'button', className: 'aw-btn', onClick: loadAgents }, t('page.retry')))
+      else if (view === 'empty') body = h('div', { className: 'aw-empty' },
+        h('div', { className: 'ring', 'aria-hidden': true }),
+        h('div', { className: 'big' }, t('admin.empty.agents.big')),
+        h('div', { className: 's' }, t('admin.empty.agents.sub')),
+        h('button', { type: 'button', className: 'aw-btn primary', onClick: loadAgents }, t('admin.empty.rescan')))
+      else body = h(React.Fragment, null,
+        view3.groups.map((g) => h('div', { key: g.key },
+          h('div', { className: 'aw-group' },
+            h('span', { className: 'aw-gdot ' + (ADMIN_GROUP_CLS[g.key] || 'cm') }),
+            t('admin.group.' + g.key),
+            h('code', null, t('admin.groupSub.' + g.key).replace('{n}', String(groupTotals[g.key] || g.agents.length))),
+            h('span', { className: 'aw-rule' }),
+            h('span', { className: 'aw-tag' }, groupStatusTag(g.key))),
+          h('div', { className: 'aw-grid' }, g.agents.map(roleCard)))),
+        skillsSection())
+      const banner = (aErr && agents) || (sErr && skills) ? h('div', { className: 'aw-state-banner', role: 'status' }, `${t('page.error')}: ${aErr && agents ? aErr : sErr}`) : null
+      const kpis = agents && !agents.dirMissing && agents.total > 0 ? h('div', { className: 'aw-kpis' }, [
+        h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('admin.kpi.active')), h('div', { className: 'aw-kpi-value' }, String(counts.active)), h('div', { className: 'aw-kpi-sub' }, t('admin.kpi.activeSub').replace('{n}', String(counts.roles)))),
+        h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('admin.kpi.off')), h('div', { className: 'aw-kpi-value' }, String(counts.off)), h('div', { className: 'aw-kpi-sub' }, counts.off > 0 ? t('admin.kpi.offSub').replace('{n}', (agents.agents || []).filter((a) => adminStatusCls(a.status) !== 'run').map((a) => a.id).join(' · ')) : '—')),
+        h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('admin.kpi.skills')), h('div', { className: 'aw-kpi-value' }, `${counts.pkgs} `, h('small', null, `+${counts.res}`)), h('div', { className: 'aw-kpi-sub' }, t('admin.kpi.skillsSub').replace('{n}', String(counts.res)))),
+        h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('admin.kpi.modes')), h('div', { className: 'aw-kpi-value' }, String(counts.modes.length)), h('div', { className: 'aw-kpi-sub' }, t('admin.kpi.modesSub').replace('{n}', counts.modes.join('、') || '—'))),
+      ]) : null
+      return h('div', { className: 'aw-admin' },
+        h('style', null, ADMIN_STYLES),
+        h(AdminBanner, { tr: t }),
+        h('div', { className: 'aw-toolbar' },
+          h('span', { className: 'aw-title-sm' }, t('admin.agents.title')),
+          h('input', { className: 'aw-input', type: 'search', placeholder: t('admin.agents.search'), 'aria-label': t('admin.agents.search'), value: q, onChange: (e) => setQ(e.target.value) }),
+          h('select', { className: 'aw-select', value: group, 'aria-label': t('admin.agents.groupAll'), onChange: (e) => setGroup(e.target.value) },
+            h('option', { value: 'all' }, t('admin.agents.groupAll')),
+            h('option', { value: 'it' }, t('admin.group.it')),
+            h('option', { value: 'dental' }, t('admin.group.dental')),
+            h('option', { value: 'common' }, t('admin.group.common'))),
+          h('span', { className: 'aw-count' }, t('admin.count').replace('{a}', String(view3.shown)).replace('{b}', String(view3.total)))),
+        kpis,
+        banner,
+        body,
+        agentId != null && h(AdminAgentDrawer, { id: agentId, tr: t, toast, onClose: () => setAgentId(null) }),
+        skillName != null && h(AdminSkillDrawer, { name: skillName, skills, tr: t, toast, onClose: () => setSkillName(null), onToggle: (s) => setConfirmSkill(s) }),
+        confirmSkill && h(AdminConfirmModal, { skill: confirmSkill, tr: t, onCancel: () => setConfirmSkill(null), onConfirm: () => { setConfirmSkill(null); toast(t('admin.skill.switchPending')) } }))
+    }
+
+    /* 角色详情抽屉（E2：frontmatter / 五段锚点+全文 / 软引用 / delegationTargets / 被引用模式） */
+    function AdminAgentDrawer({ id, tr, toast, onClose }) {
+      const t = tr
+      const [d, setD] = useState(null)
+      const [err, setErr] = useState(null)
+      const load = useCallback(() => loadWithRecovery(() => adminApi(`/autowonder/agent?id=${encodeURIComponent(id)}`), { setErr, setData: setD }), [id])
+      useLoadRetry(err, load)
+      useEffect(() => { setD(null); setErr(null); load() }, [load])
+      useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [onClose])
+      useEffect(() => { document.querySelector('.aw-badge-head .aw-btn')?.focus() }, [])
+      const agent = d ? d.agent : null
+      const st = adminStatusCls(agent ? agent.status : 'active')
+      const sm = adminSizeMeta(agent ? agent.sizeBytes : NaN)
+      const sec = (title, ...kids) => h('div', { className: 'aw-sec' }, h('h4', null, title), ...kids)
+      const chips = (list) => h('div', { className: 'aw-chips' }, (list || []).length === 0 ? h('span', { className: 'aw-chip' }, t('admin.none')) : (list || []).map((x, i) => h('span', { key: `${x}:${i}`, className: 'aw-chip' }, x)))
+      const modesChips = ((agent && agent.referencedModes) || []).map((m, i) => h('span', { key: `md${i}`, className: 'aw-chip', style: { color: 'var(--accent)', borderColor: 'var(--accent-32)' } }, m.binding ? `${m.modeId} · roleBindings.${m.binding}` : m.modeId))
+      let body
+      if (err && !d) body = h('div', { className: 'aw-state-error' }, h('div', { className: 't' }, t('page.error')), h('div', { className: 's' }, err), h('button', { type: 'button', className: 'aw-btn', onClick: load }, t('page.retry')))
+      else if (!d) body = h('div', { className: 'aw-empty' }, t('admin.agent.loading'))
+      else body = h(React.Fragment, null,
+        sec('frontmatter', h('dl', { className: 'aw-kv' },
+          h('dt', null, 'name'), h('dd', null, agent.name || '—'),
+          h('dt', null, 'title'), h('dd', null, agent.title || '—'),
+          h('dt', null, 'description'), h('dd', null, agent.description || '—'),
+          h('dt', null, 'model'), h('dd', null, agent.model || '—'),
+          h('dt', null, t('admin.agent.fm.path')), h('dd', null, agent.path || '—'),
+          h('dt', null, t('admin.agent.fm.size')), h('dd', null, t('admin.agent.fm.sizeVal').replace('{n}', sm.kb)),
+          h('dt', null, t('admin.agent.fm.mtime')), h('dd', null, agent.mtime || '—'))),
+        sec(t('admin.agent.sections'),
+          h('div', { className: 'aw-anchors' }, (agent.sections || []).map((s, i) => h('span', { key: `${s.anchor}:${i}`, className: 'aw-anchor', title: s.title || s.anchor }, s.anchor))),
+          h('div', { className: 'aw-md', style: { marginTop: 10 } }, renderMarkdown(agent.body))),
+        sec(t('admin.agent.skillRefs'), chips(agent.skillRefs), h('p', { className: 'aw-warn-note' }, t('admin.agent.skillRefsNote'))),
+        sec(t('admin.agent.delegation'), chips(agent.delegationTargets)),
+        sec(t('admin.agent.modes'), h('div', { className: 'aw-chips' }, modesChips.length === 0 ? h('span', { className: 'aw-chip' }, t('admin.none')) : modesChips)))
+      const staleBanner = err && d ? h('div', { className: 'aw-state-banner', role: 'status' }, `${t('page.error')}: ${err}`) : null
+      return h(React.Fragment, null,
+        h('div', { className: 'aw-backdrop', onClick: onClose }),
+        h('div', { className: 'aw-badge', role: 'dialog', 'aria-modal': true, 'aria-label': t('admin.agent.drawerLabel') },
+          h('div', { className: 'aw-badge-head' },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 } },
+              h('span', { className: `aw-avatar ${ADMIN_GROUP_CLS[agent ? agent.group : 'common'] || 'cm'}${st === 'run' ? '' : ' ret'}`, 'aria-hidden': true }, adminAvatarChar(agent ? (agent.name || agent.id) : id)),
+              h('div', { style: { minWidth: 0 } },
+                h('code', { className: 'aw-id', style: { fontSize: 13 } }, id),
+                h('div', { style: { fontWeight: 600, overflowWrap: 'anywhere' } }, agent ? (agent.name || '—') : '…')),
+              h('span', { className: 'aw-pill ' + st }, h('i'), t('admin.status.' + (agent ? (agent.status || 'active') : 'active')))),
+            h('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
+              h('button', { type: 'button', className: 'aw-btn', onClick: onClose }, t('detail.close')))),
+          h('div', { className: 'aw-badge-body' }, staleBanner, body),
+          h('div', { className: 'aw-badge-foot' },
+            h('button', { type: 'button', className: 'aw-btn', onClick: () => toast(t('admin.agent.viewSourceToast')) }, t('admin.agent.viewSource')),
+            h('button', { type: 'button', className: 'aw-btn', disabled: true, title: t('admin.editLaterHint') }, t('admin.agent.editLater')))))
+    }
+
+    /* 技能详情抽屉（E3：frontmatter / 注入机制 / 软引用 / 启停占位行） */
+    function AdminSkillDrawer({ name, skills, tr, toast, onClose, onToggle }) {
+      const t = tr
+      useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [onClose])
+      const s = (Array.isArray(skills && skills.skills) ? skills.skills : []).find((x) => x && x.name === name)
+      const refs = Number.isFinite(s && s.softRefCount) ? s.softRefCount : ((s && s.softRefRoles) || []).length
+      const sec = (title, ...kids) => h('div', { className: 'aw-sec' }, h('h4', null, title), ...kids)
+      const body = !s ? h('div', { className: 'aw-empty' }, t('admin.agent.loading')) : h(React.Fragment, null,
+        sec('SKILL.md（frontmatter）', h('dl', { className: 'aw-kv' },
+          h('dt', null, 'name'), h('dd', null, s.name),
+          h('dt', null, 'description'), h('dd', null, s.description || '—'),
+          h('dt', null, t('admin.agent.fm.path')), h('dd', null, `${(skills && skills.scanRoot) || '.dsh/skills'}/${s.name}/SKILL.md`),
+          h('dt', null, t('admin.agent.fm.size')), h('dd', null, adminSizeMeta(s.sizeBytes).kb),
+          h('dt', null, t('admin.agent.fm.mtime')), h('dd', null, s.mtime || '—'))),
+        sec(t('admin.skill.inject'), h('div', { className: 'aw-banner', style: { margin: 0 } }, h('span', { className: 'em' }, 'ⓘ'), h('span', null, t('admin.skill.injectBody')))),
+        sec(t('admin.agent.skillRefs'), h('div', { className: 'aw-chips' }, ((s.softRefRoles) || []).length === 0 ? h('span', { className: 'aw-chip' }, t('admin.none')) : (s.softRefRoles || []).map((r) => h('span', { key: r, className: 'aw-chip' }, r))), h('p', { className: 'aw-warn-note' }, `${t('admin.chip.refsTitle').replace('{n}', String(refs))} · ${t('admin.agent.skillRefsNote')}`)),
+        sec(t('admin.skill.toggle'),
+          h('div', { className: 'aw-wsrow' },
+            h('span', null, t('admin.skill.state')),
+            h('span', { className: 'aw-sp' }),
+            h('span', { className: 'aw-pill ' + (s.enabled === false ? 'off' : 'run') }, h('i'), t('admin.skill.stateOn')),
+            h('i', { className: 'aw-sw lg' + (s.enabled === false ? '' : ' on'), role: 'switch', 'aria-checked': String(s.enabled !== false), 'aria-label': t('admin.chip.switchLabel').replace('{n}', s.name), tabIndex: 0, onClick: () => onToggle(s), onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(s) } } })),
+          h('p', { className: 'aw-warn-note' }, t('admin.modal.pending'))))
+      return h(React.Fragment, null,
+        h('div', { className: 'aw-backdrop', onClick: onClose }),
+        h('div', { className: 'aw-badge', role: 'dialog', 'aria-modal': true, 'aria-label': t('admin.skill.drawerLabel') },
+          h('div', { className: 'aw-badge-head' },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 } },
+              h('span', { className: 'aw-avatar it', 'aria-hidden': true }, t('admin.skill.avatarChar')),
+              h('div', { style: { minWidth: 0 } },
+                h('code', { className: 'aw-id', style: { fontSize: 13 } }, name),
+                h('div', { style: { fontWeight: 600, overflowWrap: 'anywhere' } }, t('admin.skills.title'))),
+              h('span', { className: 'aw-pill ' + (s && s.enabled === false ? 'off' : 'run') }, h('i'), s && s.enabled === false ? t('admin.status.disabled') : t('admin.skill.stateOn'))),
+            h('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
+              h('button', { type: 'button', className: 'aw-btn', onClick: onClose }, t('detail.close')))),
+          h('div', { className: 'aw-badge-body' }, body),
+          h('div', { className: 'aw-badge-foot' },
+            h('button', { type: 'button', className: 'aw-btn', onClick: () => toast(t('admin.skill.viewToast')) }, t('admin.agent.viewSource')),
+            h('button', { type: 'button', className: 'aw-btn', onClick: () => toast(t('admin.skill.editToast')) }, t('admin.skill.editToast')))))
+    }
+
+    /* AC-6 一期口径：确认流存在；确认动作=占位回弹不落盘（开关状态不变，toast 如实说明）。 */
+    function AdminConfirmModal({ skill, tr, onCancel, onConfirm }) {
+      const t = tr
+      const refs = Number.isFinite(skill && skill.softRefCount) ? skill.softRefCount : ((skill && skill.softRefRoles) || []).length
+      return h('div', { className: 'aw-modal', onClick: (e) => { if (e.target === e.currentTarget) onCancel() } },
+        h('div', { className: 'aw-modal-box', role: 'dialog', 'aria-modal': true, style: { borderColor: 'var(--err-35)' } },
+          h('h3', { style: { display: 'flex', alignItems: 'center', gap: 10, margin: 0 } }, h('span', { className: 'aw-modal-ic', 'aria-hidden': true }, '⚠'), t('admin.modal.title')),
+          h('div', { className: 'aw-md' }, t('admin.modal.body').replace('{n}', (skill && skill.name) || '—').replace('{m}', String(refs))),
+          h('div', { className: 'aw-hint' }, t('admin.modal.pending')),
+          h('div', { style: { display: 'flex', gap: 8, justifyContent: 'flex-end' } },
+            h('button', { type: 'button', className: 'aw-btn', onClick: onCancel }, t('detail.cancel')),
+            h('button', { type: 'button', className: 'aw-btn danger', onClick: onConfirm }, t('admin.modal.confirm')))))
+    }
+
+    /* 流水线配置页（E4）：9 卡 stepper + 内置/文件来源徽章 + 在用高亮（board-all 在途票推导）。 */
+    function SquadsAdminPanel({ workspace, boardAll, tr, toast }) {
+      const t = tr
+      const [data, setData] = useState(null) // E4
+      const [err, setErr] = useState(null)
+      const [src, setSrc] = useState('all')
+      const [detail, setDetail] = useState(null)
+      const load = useCallback(() => {
+        if (!workspace) { setErr(null); setData(null); return Promise.resolve() }
+        return loadWithRecovery(() => adminApi('/autowonder/squads'), { setErr, setData })
+      }, [workspace])
+      useLoadRetry(err, load)
+      useEffect(() => registerPanelLoader(load), [load])
+      useEffect(() => { setSrc('all'); load() }, [load])
+      const squads = data && Array.isArray(data.squads) ? data.squads.filter((s) => s && s.id) : []
+      const use = useMemo(() => squadUseOf(boardAll), [boardAll])
+      const filtered = squads.filter((s) => src === 'all' || s.source === src)
+      const builtinCount = data && Number.isFinite(data.builtinCount) ? data.builtinCount : squads.filter((s) => s.source === 'builtin').length
+      const fileCount = data && Number.isFinite(data.fileCount) ? data.fileCount : squads.length - builtinCount
+      const longest = squads.reduce((n, s) => Math.max(n, (s.steps || []).length), 0)
+      const modeRefCount = {}
+      for (const s of squads) for (const m of s.referencedModes || []) modeRefCount[m.modeId] = (modeRefCount[m.modeId] || 0) + 1
+      const refTotal = Object.values(modeRefCount).reduce((a, b) => a + b, 0)
+      const view = !workspace ? 'waiting' : adminViewState(data, err, !!data && squads.length === 0)
+      const squadCard = (s) => {
+        const u = use[s.id]
+        return h('div', { key: s.id, className: 'aw-card squad' + (u ? ' use' : ''), role: 'button', tabIndex: 0, onClick: () => setDetail(s), onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetail(s) } } },
+          h('div', { className: 'aw-card-top' },
+            h('div', { className: 'hd-main' }, h('code', { className: 'aw-id' }, s.id), h('p', { className: 'aw-title-line', title: s.id }, s.id)),
+            s.source === 'file' ? h('span', { className: 'aw-tag acc', title: s.file || '' }, t('admin.squad.src.file').replace('{n}', s.file || s.id)) : h('span', { className: 'aw-tag' }, t('admin.squad.src.builtin')),
+            u ? h('span', { className: 'aw-tag warn' }, t('admin.squad.inUse')) : null),
+          h('div', { className: 'aw-steps' }, (s.steps || []).map((st, i) => h(React.Fragment, { key: `${st}:${i}` },
+            i > 0 && h('i', { className: 'aw-ar', 'aria-hidden': true }, '→'),
+            h('span', { className: 'aw-step' + (st === 'implement' ? ' hot' : ''), title: st === 'implement' ? t('admin.squads.note') : undefined },
+              h('i', { className: 's-n', 'aria-hidden': true }, String(i + 1)), st)))),
+          h('div', { className: 'aw-tags' }, (s.roles || []).map((r) => h('span', { key: r, className: 'aw-tag' }, r))),
+          h('div', { className: 'aw-meta' },
+            h('span', null, t('admin.squad.nodes').replace('{n}', String((s.steps || []).length))),
+            h('span', null, t('admin.squad.refBy').replace('{n}', String((s.referencedModes || []).map((m) => m.modeId).join('、') || '0'))),
+            u && u.step ? h('span', { className: 'aw-tag acc' }, t('admin.squad.curStep').replace('{n}', u.step)) : null))
+      }
+      let body
+      if (view === 'waiting') body = h('div', { className: 'aw-empty' }, h('div', { className: 's' }, t('admin.waiting')))
+      else if (view === 'loading') body = h('div', { className: 'aw-grid' }, [0, 1, 2, 3].map((i) => h('div', { key: i, className: 'aw-skl', style: { height: 132 } })))
+      else if (view === 'error') body = h('div', { className: 'aw-state-error' },
+        h('div', { className: 't' }, t('page.error')), h('div', { className: 's' }, err),
+        h('button', { type: 'button', className: 'aw-btn', onClick: load }, t('page.retry')))
+      else if (view === 'empty') body = h('div', { className: 'aw-empty' },
+        h('div', { className: 'ring', 'aria-hidden': true }),
+        h('div', { className: 'big' }, t('admin.empty.squads.big')),
+        h('div', { className: 's' }, t('admin.empty.squads.sub')),
+        src !== 'all' && h('button', { type: 'button', className: 'aw-btn', onClick: () => setSrc('all') }, t('admin.empty.clearFilter')))
+      else body = h(React.Fragment, null,
+        h('div', { className: 'aw-kpis' }, [
+          h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('admin.kpi.builtin')), h('div', { className: 'aw-kpi-value' }, String(builtinCount)), h('div', { className: 'aw-kpi-sub' }, t('admin.kpi.builtinSub'))),
+          h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('admin.kpi.file')), h('div', { className: 'aw-kpi-value' }, String(fileCount)), h('div', { className: 'aw-kpi-sub' }, t('admin.kpi.fileSub'))),
+          h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('admin.kpi.longest')), h('div', { className: 'aw-kpi-value' }, String(longest)), h('div', { className: 'aw-kpi-sub' }, t('admin.kpi.longestSub').replace('{n}', String(longest)))),
+          h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('admin.kpi.refModes')), h('div', { className: 'aw-kpi-value' }, String(refTotal)), h('div', { className: 'aw-kpi-sub' }, t('admin.kpi.refModesSub').replace('{n}', Object.entries(modeRefCount).map(([m, c]) => `${m} ×${c}`).join(' · ') || '—'))),
+        ]),
+        filtered.length === 0 ? h('div', { className: 'aw-empty' },
+          h('div', { className: 'ring', 'aria-hidden': true }),
+          h('div', { className: 'big' }, t('admin.empty.squads.big')),
+          h('div', { className: 's' }, t('admin.empty.squads.sub')),
+          h('button', { type: 'button', className: 'aw-btn', onClick: () => setSrc('all') }, t('admin.empty.clearFilter')))
+          : h('div', { className: 'aw-grid' }, filtered.map(squadCard)),
+        h('p', { className: 'aw-warn-note' }, t('admin.squads.note')),
+        detail && h(AdminSquadDrawer, { squad: detail, tr: t, toast, onClose: () => setDetail(null) }))
+      const staleBanner = err && data ? h('div', { className: 'aw-state-banner', role: 'status' }, `${t('page.error')}: ${err}`) : null
+      return h('div', { className: 'aw-admin' },
+        h('style', null, ADMIN_STYLES),
+        h(AdminBanner, { tr: t }),
+        h('div', { className: 'aw-toolbar' },
+          h('span', { className: 'aw-title-sm' }, t('admin.squads.title')),
+          h('select', { className: 'aw-select', value: src, 'aria-label': t('admin.squads.srcAll'), onChange: (e) => setSrc(e.target.value) },
+            h('option', { value: 'all' }, t('admin.squads.srcAll').replace('{n}', String(squads.length))),
+            h('option', { value: 'builtin' }, t('admin.squads.srcBuiltin').replace('{n}', String(builtinCount))),
+            h('option', { value: 'file' }, t('admin.squads.srcFile').replace('{n}', String(fileCount)))),
+          h('span', { className: 'aw-count' }, t('admin.count').replace('{a}', String(filtered.length)).replace('{b}', String(squads.length))),
+          h('span', { className: 'aw-sp' }),
+          h('button', { type: 'button', className: 'aw-btn', onClick: load }, t('page.refresh'))),
+        staleBanner,
+        body)
+    }
+
+    /* 流水线抽屉（E4 静态渲染：steps 时间线（stepHints 对齐）/ 角色 / 被引用模式；编辑=二期占位） */
+    function AdminSquadDrawer({ squad, tr, toast, onClose }) {
+      const t = tr
+      useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [onClose])
+      const steps = squad.steps || []
+      const hints = Array.isArray(squad.stepHints) ? squad.stepHints : null
+      const sec = (title, ...kids) => h('div', { className: 'aw-sec' }, h('h4', null, title), ...kids)
+      return h(React.Fragment, null,
+        h('div', { className: 'aw-backdrop', onClick: onClose }),
+        h('div', { className: 'aw-badge', role: 'dialog', 'aria-modal': true, 'aria-label': t('admin.squad.drawerLabel') },
+          h('div', { className: 'aw-badge-head' },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 } },
+              h('div', { style: { minWidth: 0 } },
+                h('code', { className: 'aw-id', style: { fontSize: 13 } }, squad.id),
+                h('div', { style: { fontWeight: 600, overflowWrap: 'anywhere' } }, squad.id)),
+              h('span', { className: 'aw-tag' + (squad.source === 'file' ? ' acc' : ''), style: { flex: 'none' } }, squad.source === 'file' ? t('admin.squad.src.fileFull').replace('{n}', squad.file || squad.id) : t('admin.squad.src.builtinFull'))),
+            h('div', { style: { display: 'flex', gap: 8, flex: 'none' } },
+              h('button', { type: 'button', className: 'aw-btn', onClick: onClose }, t('detail.close')))),
+          h('div', { className: 'aw-badge-body' },
+            sec(t('admin.squad.steps').replace('{n}', String(steps.length)),
+              h('ul', { className: 'aw-tl' }, steps.map((st, i) => h('li', { key: `${st}:${i}`, className: 'aw-tl-item', 'data-i': String(i + 1) },
+                h('div', { className: 'nm' }, st),
+                h('div', { className: 'hint' }, hints ? (hints[i] || '—') : '—')))),
+              !hints && h('p', { className: 'aw-warn-note' }, t('admin.squad.noHints'))),
+            sec(t('admin.squad.roles').replace('{n}', String((squad.roles || []).length)),
+              h('div', { className: 'aw-chips' }, (squad.roles || []).map((r) => h('span', { key: r, className: 'aw-chip' }, r)))),
+            sec(t('admin.squad.modes'),
+              h('div', { className: 'aw-chips' }, (squad.referencedModes || []).length === 0 ? h('span', { className: 'aw-chip' }, t('admin.none')) : (squad.referencedModes || []).map((m, i) => h('span', { key: `md${i}`, className: 'aw-chip', style: { color: 'var(--accent)', borderColor: 'var(--accent-32)' } }, m.refType ? `${m.modeId}（${m.refType}）` : m.modeId)))),
+            h('div', { className: 'aw-banner', style: { margin: 0 } }, h('span', { className: 'em' }, 'ℹ'), h('span', null, t('admin.squad.restartBanner')))),
+          h('div', { className: 'aw-badge-foot' },
+            h('button', { type: 'button', className: 'aw-btn', onClick: () => toast(t('admin.squad.viewYamlToast')) }, t('admin.squad.viewYaml')),
+            h('button', { type: 'button', className: 'aw-btn', disabled: true, title: squad.source === 'file' ? t('admin.squad.fileHint') : t('admin.squad.builtinHint') }, t('admin.squad.editLater')))))
+    }
+
+    /* 工作空间配置页（E5 + 复用端点混合）：并发三层视图 + 项目清单（消费既有 /projects 数据）。
+     * 全局默认值优先取真实 GET /config 回显（live 端点今天就绪），E5 载荷兜底；
+     * 「编辑全局值」= 既有 POST /config 通道平移（1..99 客户端预检+服务端兜底）；
+     * 覆盖行置灰（一期只读待后端 workspace-config，契约 §3.3）。 */
+    function WorkspacesAdminPanel({ workspace, globalConcurrency, onGlobalSaved, tr, toast }) {
+      const t = tr
+      const [data, setData] = useState(null) // E5
+      const [err, setErr] = useState(null)
+      const [projects, setProjects] = useState(null) // 既有 GET /projects
+      const [pErr, setPErr] = useState(null)
+      const [editing, setEditing] = useState(false)
+      const [input, setInput] = useState(null)
+      const [saving, setSaving] = useState(false)
+      const loadWs = useCallback(() => {
+        if (!workspace) { setErr(null); setData(null); return Promise.resolve() }
+        return loadWithRecovery(() => adminApi('/autowonder/workspaces'), { setErr, setData })
+      }, [workspace])
+      const loadProjects = useCallback(() => {
+        if (!workspace) { setPErr(null); setProjects(null); return Promise.resolve() }
+        return loadWithRecovery(() => api(`/autowonder/projects?workspace=${encodeURIComponent(workspace)}`), { setErr: setPErr, setData: setProjects })
+      }, [workspace])
+      useLoadRetry(err, loadWs)
+      useLoadRetry(pErr, loadProjects)
+      useEffect(() => registerPanelLoader(loadWs), [loadWs])
+      useEffect(() => registerPanelLoader(loadProjects), [loadProjects])
+      useEffect(() => { loadWs(); loadProjects() }, [loadWs, loadProjects])
+      const wsList = data && Array.isArray(data.workspaces) ? data.workspaces.filter((w) => w && w.path) : []
+      const gConc = Number.isFinite(globalConcurrency) ? globalConcurrency : (data && data.global && Number.isFinite(data.global.concurrency) ? data.global.concurrency : null)
+      const cur = wsList.find((w) => w.path === workspace)
+      const eff = cur ? (Number.isFinite(cur.effectiveConcurrency) ? cur.effectiveConcurrency : resolvedConcurrency(gConc, cur.override)) : resolvedConcurrency(gConc, null)
+      const overrides = wsList.filter((w) => w.override)
+      const projList = projects && Array.isArray(projects.projects) ? projects.projects : []
+      const concValue = input ?? String(Number.isFinite(gConc) ? gConc : '')
+      const concParsed = Number(String(concValue).trim())
+      const concValid = Number.isInteger(concParsed) && concParsed >= 1 && concParsed <= 99
+      const gText = Number.isFinite(gConc) ? String(gConc) : '—'
+      const saveGlobal = async () => {
+        if (!concValid || saving || !workspace) return
+        setSaving(true)
+        try {
+          await post('/autowonder/config', { workspace, concurrency: concParsed })
+          toast(t('msg.saved')); setEditing(false); setInput(null)
+          loadWs(); if (onGlobalSaved) onGlobalSaved()
+        } catch (e) { toast(String(e.message || e)) } finally { setSaving(false) }
+      }
+      const view = !workspace ? 'waiting' : adminViewState(data, err, !!data && wsList.length === 0 && data.dirMissing === true)
+      const wsRows = wsList.map((w) => h('div', { key: w.path, className: 'aw-wsrow' },
+        h('span', { className: 'nm' }, w.title || w.path, w.path === workspace ? h('span', { className: 'aw-tag', style: { marginLeft: 6 } }, t('admin.ws.currentTag')) : null),
+        h('span', { className: 'aw-sp' }),
+        w.override ? h('span', { className: 'aw-tag warn' }, t('admin.ws.overrideBadge')) : h('span', { className: 'aw-pill off' }, h('i'), t('admin.ws.inherit')),
+        h('span', { className: 'val' },
+          w.override ? String(resolvedConcurrency(gConc, w.override)) : `${gText} `,
+          !w.override && h('span', { className: 'mut' }, `（${t('admin.ws.inherit')}）`)),
+        h('button', { type: 'button', className: 'aw-btn sm', disabled: true, title: t('admin.ws.overrideHint') }, w.override ? t('admin.ws.editOverride') : t('admin.ws.setOverride'))))
+      const projCard = (p) => {
+        const preview = p.preview || {}
+        const modes = Array.isArray(p.modeIds) ? p.modeIds : []
+        return h('div', { key: p.id, className: 'aw-card proj-card' },
+          h('div', { className: 'aw-card-top' },
+            h('span', { className: 'aw-avatar it', 'aria-hidden': true }, String(p.id || '?').slice(0, 1).toUpperCase()),
+            h('div', { className: 'hd-main' }, h('code', { className: 'aw-id' }, p.id), h('p', { className: 'aw-title-line', title: p.name }, p.name || p.id)),
+            modes.length > 0 ? h('span', { className: 'aw-tag acc' }, t('admin.ws.proj.bind').replace('{n}', modes.join('、'))) : null),
+          h('dl', { className: 'aw-kv2' },
+            h('dt', null, t('admin.ws.proj.repo')), h('dd', { title: p.repo }, p.repo || '—'),
+            h('dt', null, t('admin.ws.proj.branch')), h('dd', null, p.prodBranch || '—'),
+            h('dt', null, t('admin.ws.proj.test')), h('dd', null, preview.test || '—'),
+            h('dt', null, t('admin.ws.proj.port')), h('dd', null, preview.port ? `:${preview.port}` : t('admin.ws.proj.portAuto'))),
+          h('div', { className: 'aw-proj-foot' },
+            h('button', { type: 'button', className: 'aw-btn sm', onClick: () => toast(t('admin.ws.proj.guideToast')) }, t('proj.edit')),
+            h('button', { type: 'button', className: 'aw-btn sm danger', onClick: () => toast(t('admin.ws.proj.guideToast')) }, t('proj.delete'))))
+      }
+      let body
+      if (view === 'waiting') body = h('div', { className: 'aw-empty' }, h('div', { className: 's' }, t('admin.waiting')))
+      else if (view === 'loading') body = h('div', { className: 'aw-grid', style: { gridTemplateColumns: '1fr 1fr' } }, [0, 1].map((i) => h('div', { key: i, className: 'aw-skl', style: { height: 130 } })))
+      else if (view === 'error') body = h('div', { className: 'aw-state-error' },
+        h('div', { className: 't' }, t('page.error')), h('div', { className: 's' }, err),
+        h('button', { type: 'button', className: 'aw-btn', onClick: loadWs }, t('page.retry')))
+      else body = h(React.Fragment, null,
+        h('div', { className: 'aw-kpis' }, [
+          h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('admin.kpi.globalConc')), h('div', { className: 'aw-kpi-value' }, gText), h('div', { className: 'aw-kpi-sub' }, t('admin.kpi.globalConcSub'))),
+          h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('admin.kpi.wsCount')), h('div', { className: 'aw-kpi-value' }, String(wsList.length)), h('div', { className: 'aw-kpi-sub' }, t('admin.kpi.wsCountSub'))),
+          h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('admin.kpi.overrides')), h('div', { className: 'aw-kpi-value' }, String(overrides.length)), h('div', { className: 'aw-kpi-sub' }, overrides.length > 0 ? t('admin.kpi.offSub').replace('{n}', overrides.map((w) => `${w.title || w.path}=${resolvedConcurrency(gConc, w.override)}`).join(' · ')) : '—')),
+          h('div', { className: 'aw-kpi' }, h('div', { className: 'aw-kpi-label' }, t('admin.kpi.projects')), h('div', { className: 'aw-kpi-value' }, projects ? String(projList.length) : '…'), h('div', { className: 'aw-kpi-sub' }, t('admin.kpi.projectsSub'))),
+        ]),
+        h('div', { className: 'aw-group' }, t('admin.ws.layers'), h('code', null, t('admin.ws.layersSub'))),
+        h('div', { className: 'aw-layer-wrap' },
+          h('div', { className: 'aw-layer-card' },
+            h('div', { className: 'hd' }, h('span', null, t('admin.ws.globalCard')), h('span', { className: 'aw-tag' }, t('admin.ws.globalTag'))),
+            h('div', { className: 'aw-bigval' }, `${gText} `, h('small', null, t('admin.ws.globalValUnit'))),
+            h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+              editing ? h(React.Fragment, null,
+                h('input', { className: 'aw-input', type: 'number', min: 1, max: 99, step: 1, value: concValue, 'aria-label': t('admin.kpi.globalConc'), style: { width: 110 }, onChange: (e) => setInput(e.target.value) }),
+                h('button', { type: 'button', className: 'aw-btn sm primary', disabled: !concValid || saving || !workspace, onClick: saveGlobal }, saving ? '…' : t('settings.conc.save')),
+                h('button', { type: 'button', className: 'aw-btn sm', onClick: () => { setEditing(false); setInput(null) } }, t('detail.cancel')),
+                !concValid && h('span', { className: 'aw-err' }, t('settings.conc.bad')))
+                : h('button', { type: 'button', className: 'aw-btn sm primary', disabled: !workspace, onClick: () => { setEditing(true); setInput(null) } }, t('admin.ws.editGlobal')),
+              h('span', { style: { fontSize: 11, color: 'var(--lb-t)' } }, t('admin.ws.globalHint')))),
+          h('div', { className: 'aw-layer-card' },
+            h('div', { className: 'hd' }, h('span', null, t('admin.ws.overrideCard')), h('span', { className: 'aw-tag err' }, t('admin.ws.overrideTag'))),
+            wsRows.length === 0 ? h('div', { className: 'aw-hint' }, '—') : wsRows)),
+        h('div', { className: 'aw-resolved', role: 'status' },
+          h('span', null, t('admin.ws.resolved')),
+          h('b', null, String(Number.isFinite(eff) ? eff : '—')),
+          h('span', { style: { color: 'var(--lb-s)' } }, cur && cur.override ? t('admin.ws.resolvedOverride') : t('admin.ws.resolvedInherit'))),
+        h('div', { className: 'aw-group', style: { marginTop: 16 } }, t('admin.ws.projects'), h('code', null, t('admin.ws.projectsSub')), h('span', { className: 'aw-rule' }), h('button', { type: 'button', className: 'aw-btn sm primary', onClick: () => toast(t('admin.ws.newProjectToast')) }, t('admin.ws.newProject'))),
+        pErr && projects ? h('div', { className: 'aw-state-banner', role: 'status' }, `${t('page.error')}: ${pErr}`) : null,
+        pErr && !projects ? h('div', { className: 'aw-errline' }, h('span', { className: 'em' }, '✕'), h('span', null, pErr), h('span', { className: 'aw-sp' }), h('button', { type: 'button', className: 'aw-btn sm', onClick: loadProjects }, t('page.retry'))) : null,
+        !projects && !pErr ? h('div', { className: 'aw-skl', style: { height: 96 } }) : null,
+        projects && projList.length === 0 ? h('div', { className: 'aw-empty' },
+          h('div', { className: 'ring', 'aria-hidden': true }),
+          h('div', { className: 'big' }, t('admin.empty.projects.big')),
+          h('div', { className: 's' }, t('admin.empty.projects.sub'))) : null,
+        projects && projList.length > 0 ? h('div', { className: 'aw-grid' }, projList.map(projCard)) : null,
+        h('p', { className: 'aw-warn-note' }, t('admin.ws.note')))
+      const staleBanner = err && data ? h('div', { className: 'aw-state-banner', role: 'status' }, `${t('page.error')}: ${err}`) : null
+      return h('div', { className: 'aw-admin' },
+        h('style', null, ADMIN_STYLES),
+        h(AdminBanner, { tr: t }),
+        h('div', { className: 'aw-toolbar' },
+          h('span', { className: 'aw-title-sm' }, t('admin.ws.title')),
+          h('span', { className: 'aw-sp' }),
+          h('button', { type: 'button', className: 'aw-btn', onClick: () => { loadWs(); loadProjects() } }, t('page.refresh'))),
+        staleBanner,
+        body)
+    }
+
     /* ───────── settings page (WI-2026-0067，ADR-0004 D3)：四分区配置页 ─────────
      * 独立侧栏页面（order 22，apply 内 bundle 级注册）。行感知（GET /rows）：本行（autowonder-
      * settings）关 → 整页空态；分区① 的项目/模式块分别随 autowonder-projects/autowonder-modes
@@ -1427,6 +2378,10 @@ window.__ModuleLoader__.load({
     }
     function SettingsPage({ tr, ctx }) {
       const t = tr
+      // WI-2027-0004（A-2 回落）：admin 三页并入本页页签条——存储键 aw.adminTab，白名单守卫
+      // （垃圾值回 settings，不白屏）；admin 三页签带 autowonder-admin 行守卫（行关即页签消失）。
+      const [adminTab, setAdminTab] = useState(() => { try { return normalizeAdminTab(localStorage.getItem('aw.adminTab') || undefined) } catch { return 'settings' } })
+      useEffect(() => { try { localStorage.setItem('aw.adminTab', normalizeAdminTab(adminTab)) } catch {} }, [adminTab])
       const [cfg, setCfg] = useState(null) // GET /config 结果（null = 加载中）
       const [cfgErr, setCfgErr] = useState(null)
       const [rows, setRows] = useState(null) // WI-2026-0065 行感知（同 BoardPage：数据缺失默认全开）
@@ -1473,6 +2428,10 @@ window.__ModuleLoader__.load({
       useEffect(() => { loadConfig(); loadRows(); loadBoard() }, [loadConfig, loadRows, loadBoard])
       const rowOn = useCallback((id) => !(rows && rows.some((rw) => rw && rw.id === id && rw.enabled === false)), [rows])
       const settingsOn = rowOn('autowonder-settings')
+      // WI-2027-0004：admin 行守卫（沿 0065 行数据源语义：数据缺失默认开）——行关 → admin 页签
+      // 消失且存值回退 settings（BoardPage activeTab 双守卫同款，不白屏）。
+      const adminRowOn = rowOn('autowonder-admin')
+      const activeAdminTab = normalizeAdminTab(adminTab) === 'settings' || adminRowOn ? normalizeAdminTab(adminTab) : 'settings'
       // 分区① workspace：同源优先（WI-2026-0074 board-all groups[0]），config 回显兜底（同一路径两个观察者，一致时等值）
       const workspace = wsSrc || cfg?.workspace || ''
       // 分区③ 当前排序值：config 命中 → 覆盖；无 → localStorage 兜底（resolveSortPref，DR-6）
@@ -1509,7 +2468,7 @@ window.__ModuleLoader__.load({
       // WI-2026-0100 (AC5)：cfg 在场时错误降级为顶部细提示条不遮数据（0099 board 式样推广）——
       // 全错误态仅在尚无任何配置数据时（cfgErr && !cfg）；staleBanner 插在头部行之后、body 之前
       //（头部 cfgErr 徽章保留，与细条互不替代）。
-      const staleBanner = cfgErr && cfg ? h('div', { className: 'aw-state-banner', role: 'status' }, `${t('page.error')}: ${cfgErr}`) : null
+      const staleBanner = cfgErr && cfg && activeAdminTab === 'settings' ? h('div', { className: 'aw-state-banner', role: 'status' }, `${t('page.error')}: ${cfgErr}`) : null
       // WI-2026-0104 (AC3)：board 同源源失败降级细条——页面已有数据（boardAll 或 cfg）时顶部细提示
       // 条不遮数据（0099 staleBanner 同款 aw-state-banner CSS，零新增）；全错误态仍仅 cfgErr && !cfg
       //（0100 锁定式样），其重试按钮与工具栏刷新一并触发两 loader。
@@ -1518,6 +2477,10 @@ window.__ModuleLoader__.load({
       if (!settingsOn) body = h('div', { className: 'aw-state-empty' },
         h('div', { className: 'ring', 'aria-hidden': true }),
         h('div', { className: 's' }, t('settings.rowOff')))
+      // WI-2027-0004（A-2 回落）：admin 三页页签体——工单配置既有四分区零改动（默认页签不变）。
+      else if (activeAdminTab === 'agents') body = h(AgentsAdminPanel, { workspace, tr: t, toast })
+      else if (activeAdminTab === 'squads') body = h(SquadsAdminPanel, { workspace, boardAll, tr: t, toast })
+      else if (activeAdminTab === 'ws') body = h(WorkspacesAdminPanel, { workspace, globalConcurrency: cfg && cfg.config && Number.isFinite(cfg.config.concurrency) ? cfg.config.concurrency : undefined, onGlobalSaved: loadConfig, tr: t, toast })
       else if (cfgErr && !cfg) body = h('div', { className: 'aw-state-error' },
         h('div', { className: 't' }, t('page.error')),
         h('div', { className: 's' }, cfgErr),
@@ -1564,7 +2527,11 @@ window.__ModuleLoader__.load({
             h('h1', { className: 'aw-title' }, t('settings.title')),
             h('p', { className: 'aw-sub' }, t('settings.subtitle'))),
           h('div', { className: 'aw-toolbar', style: { margin: 0 } },
-            h('button', { type: 'button', className: 'aw-btn', onClick: () => { loadConfig(); loadBoard() } }, t('page.refresh')))),
+            h('button', { type: 'button', className: 'aw-btn', onClick: () => { loadConfig(); loadBoard() } }, t('page.refresh')),
+            // WI-2027-0004（A-2 回落，DR-2）：order=21 与工单用量冲突 → 不设第 3 侧栏入口，
+            // 管理面三页以页签条并入本页（页签随 autowonder-admin 行守卫显隐）。
+            h('div', { className: 'aw-tabs', role: 'tablist', 'aria-label': t('admin.tabsLabel') },
+              ADMIN_TABS.filter((x) => !x.row || rowOn(x.row)).map((x) => h('button', { key: x.id, type: 'button', role: 'tab', 'aria-selected': activeAdminTab === x.id, className: 'aw-tab' + (activeAdminTab === x.id ? ' on' : ''), onClick: () => setAdminTab(x.id) }, t(x.label)))))),
         h('div', { className: 'aw-header-row' },
           h('div', { className: 'aw-header-left' },
             // WI-2026-0110 — 全局单源：pill 显示「全局配置」（不再显示 per-工作区文件名/归属）
@@ -1574,7 +2541,7 @@ window.__ModuleLoader__.load({
         staleBanner,
         boardBanner,
         // WI-2026-0110 DR① — 旧 per-工作区配置迁移后被外部改动 → 警示条（不吞不阻塞，读全局）
-        Array.isArray(cfg?.stale) && cfg.stale.length > 0 && h('div', { className: 'aw-state-banner', role: 'status', title: cfg.stale.join('\n') },
+        activeAdminTab === 'settings' && Array.isArray(cfg?.stale) && cfg.stale.length > 0 && h('div', { className: 'aw-state-banner', role: 'status', title: cfg.stale.join('\n') },
           t('settings.staleOld').replace('{n}', String(cfg.stale.length))),
         body,
         toastMsg && h('div', { className: 'aw-toast', role: 'status' }, toastMsg))
@@ -1889,7 +2856,8 @@ window.__ModuleLoader__.load({
       // WI-2026-0067：追加 TABS/TAB_IDS/normalizeTab（页签收敛守卫面）与 sortPrefFromConfig/
       // resolveSortPref（排序读侧优先级，DR-6）——test/board-tabs.test.js 消费。
       // WI-2026-0073：追加 projectSummaryOf/modesSummaryOf/ticketOnlyBadges（汇总行+徽章收编）。
-        __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf, SORT_DIMS, SORT_DIRS, DEFAULT_SORT_DIM, DEFAULT_SORT_DIR, DEFAULT_SORT_PREF, normalizeSortPref, ticketIdSuffix, compareTicketIds, compareTicketsByDim, sortGroupedTicketsDimDir, LANE_DEFS, FILTER_ALL, FILTER_ENUMS, normalizeFilter, groupedLanesOf, projectSummaryOf, projectGroupsOf, modesSummaryOf, ticketOnlyBadges, TABS, TAB_IDS, normalizeTab, sortPrefFromConfig, resolveSortPref },
+        // WI-2027-0004：追加 admin 三页纯函数面 + 合成夹具（契约 E1–E5 字段结构；test/admin-client.test.js 消费）。
+        __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf, SORT_DIMS, SORT_DIRS, DEFAULT_SORT_DIM, DEFAULT_SORT_DIR, DEFAULT_SORT_PREF, normalizeSortPref, ticketIdSuffix, compareTicketIds, compareTicketsByDim, sortGroupedTicketsDimDir, LANE_DEFS, FILTER_ALL, FILTER_ENUMS, normalizeFilter, groupedLanesOf, projectSummaryOf, projectGroupsOf, modesSummaryOf, ticketOnlyBadges, TABS, TAB_IDS, normalizeTab, sortPrefFromConfig, resolveSortPref, ADMIN_DATA_MODE, ADMIN_AGENT_ID_RE, ADMIN_GROUP_CLS, ADMIN_STATUS_CLS, ADMIN_TABS, ADMIN_TAB_IDS, normalizeAdminTab, adminStatusCls, adminAvatarChar, adminSizeMeta, adminAgentsView, adminCounts, adminSkillsByCategory, resolvedConcurrency, squadUseOf, adminViewState, isRouteNotFound, SYNTH_AGENTS, SYNTH_SKILLS, SYNTH_SQUADS, SYNTH_WORKSPACES, adminSynthetic, adminSyntheticAgentDetail },
     }
   },
 })

@@ -96,11 +96,19 @@ test('main row allow-list excludes every optional-row domain', () => {
 
 test('optional-row domains cover every subpath the board client consumes', () => {
   // client.js 的全部 /autowonder/<sub> 消费点（grep 口径）：漏一条 = 关对应行后主行 404 而页签仍在调它。
+  // WI-2027-0004：admin 三页新增 E1–E5 消费位（/agents /agent /skills /squads /workspaces）——行域
+  // autowonder-admin 由 backend 票落地（契约 §2.2），落地前这些子路径 404 由前端合成数据层兜底
+  // （ADMIN_DATA_MODE=auto，test/admin-client.test.js isRouteNotFound 锁定）。integrate 票（后端
+  // ROW_SUBS.admin 合入后）应清空 ADMIN_PENDING 并收紧本断言。
+  const ADMIN_PENDING = new Set(['/agent', '/agents', '/skills', '/squads', '/workspaces'])
   const client = readFileSync(join(ROOT, 'client.js'), 'utf8')
   const subs = new Set([...client.matchAll(/\/autowonder\/([a-z-]+)/g)].map((m) => `/${m[1]}`))
   const served = new Set([...mainRowSubs(), ...Object.values(ROW_SUBS).flatMap((s) => [...s])])
   const unserved = [...subs].filter((s) => !served.has(s))
-  assert.deepEqual(unserved, [], `client 消费的子路径必须全部落进某个行域：缺 ${unserved.join(', ')}`)
+  assert.deepEqual(unserved.filter((s) => !ADMIN_PENDING.has(s)), [],
+    `client 消费的子路径必须全部落进某个行域（或属 admin 待后端集合）：缺 ${unserved.join(', ')}`)
+  assert.deepEqual(unserved.filter((s) => ADMIN_PENDING.has(s)).sort(), [...ADMIN_PENDING].sort(),
+    '待后端 admin 集合不得静默扩大（新增行域外消费点必须显式入集合或落行域）')
 })
 
 test('handle honours the allow guard: optional-row subpaths 404 on the main row, pass on their own row', async () => {
