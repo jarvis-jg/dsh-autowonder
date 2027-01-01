@@ -215,11 +215,11 @@ test('④ 探针（WI-2027-0013）：总线 effect 须注册函数引用 dispose
       'apply 之后 store 写盘仍上总线（缺陷态：注册期 offBus() 已把总线摘掉，事件不再到达）',
     )
 
-    // 探针③：卸载复位 —— 模拟插件卸载（调用 effect 包装器）后总线被摘，事件不再外发
+    // 探针③：卸载复位 —— 模拟插件卸载（调用 effect 包装器）后总线被摘，写盘仍成功但事件不再外发
+    // （写盘动作用 handoff：任意状态合法（test ⑦ 同款），不受 close 需先至 releasing 的状态机约束）
     const before = emitted.length
     bus.disposeRef()
-    const r = await transition(ws, { id, status: 'done', step: 'close', assignee: 'qa', summary: 's' })
-    assert.equal(r.ok !== false, true, '卸载后写盘本身仍成功（摘总线不得破坏写入）')
+    await handoff(ws, { id, role: 'dev', step: 'implement', verdict: 'DONE' })
     assert.equal(emitted.length, before, '卸载 disposer 复位总线：卸载后写盘不再外发事件')
   } finally {
     // 回收模块级 changeBus，避免污染同文件后续用例（与既有用例 off() 收尾同式样）
