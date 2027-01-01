@@ -26,10 +26,15 @@ import { readConfig, saveConfig } from './autowonder-config.js'
 import { readGlobalConfig, saveGlobalConfig } from './global-config.js'
 // WI-2027-0003 — 管理面只读数据面（ADR-0007 R3-backend）：角色/技能扫描 store + 工作空间并发
 // 覆盖层读半（契约=tickets/WI-2027-0002/evidence/api-contract.md §1；实现逐条对账见本票
-// evidence/code-delivery.md）。只读端点零写面；二期写面端点为契约 §3 占位不实施。
+// evidence/code-delivery.md）。
+// WI-2027-0010 — 二期写面（契约 §3.1-3.4 详设）：角色文件备份原子写 + 流水线 yaml 校验写 +
+// 覆盖写链（写半与 0003 读半同模块对称）；guardrails=校验拒写→备份先行（0137 式样）→原子写→
+// 生效提示；契约逐条对账表见本票 evidence/code-delivery.md。
 import { scanAgents, ROLES_REL_DIR, AGENT_ID_RE, agentStatusOf, groupOf, referencedModesOf, sectionsOf, skillRefsOf, delegationTargetsOf, fmValue, OVER_LIMIT_BYTES } from './agents-store.js'
 import { scanSkills, SKILLS_REL_DIR } from './skills-store.js'
-import { readWorkspaceOverride, resolvedConcurrency } from './workspace-config.js'
+import { readWorkspaceOverride, saveWorkspaceOverride, resolvedConcurrency } from './workspace-config.js'
+import { writeAgent } from './agents-write.js'
+import { writeSquad } from './squads-write.js'
 
 const BAD = (msg) => ({ code: 400, body: { error: msg } })
 
@@ -50,7 +55,10 @@ export const ROW_SUBS = {
   settings: new Set(['/concurrency', '/config']),
   // WI-2027-0003（ADR-0007 R3-backend）：管理面三页只读端点（rows/agents.js 挂载五前缀；
   // 关行 → 主行 allow 守卫 404，无假开关；契约 GET /agents/:id 记法适配为 GET /agent?id=）。
-  admin: new Set(['/agents', '/agent', '/skills', '/squads', '/workspaces']),
+  // WI-2027-0010：+三写面子路径（/squad 单数=单实体写面，同 PUT /agent 记法；/config/resolved
+  // 多段前缀经 row-mount remap slice('/autowonder') 全路径映射，先于 settings 行 /config 前缀
+  // 最长前缀匹配命中）。
+  admin: new Set(['/agents', '/agent', '/skills', '/squads', '/workspaces', '/squad', '/workspace-config', '/config/resolved']),
 }
 
 /** 主行（工单核心）的路由域：/rows 行状态 + 工单/看板/经验/规范缺口 + SSE /events（宿主层特判，域表收全）。 */
@@ -81,6 +89,9 @@ export function defaultDeps(ctx) {
     // Tests inject fakes or point scanAgents at fixture workspaces; production keeps the real
     // defaults below. E5 全局读走零参 readConfig（上同绑定）= 不触发迁移（0110 R-3 口径）。
     scanAgents, scanSkills, readWorkspaceOverride,
+    // WI-2027-0010 injection points: 二期写面 store（角色文件备份原子写 + 流水线 yaml 校验写 +
+    // 覆盖写链写半）。Tests inject fakes; production keeps the real defaults below.
+    writeAgent, writeSquad, saveWorkspaceOverride,
     // WI-2026-0031 injection points: backlog markdown store (tickets/_backlog.md, 文件即状态) and
     // the open-trigger seam — initTicket + 首棒 transition with the same parameters the值守 S2
     // duty uses. Tests inject fakes for readBacklog/writeBacklog/initTicket/transition;
@@ -712,8 +723,9 @@ export async function handle(request, deps, opts = {}) {
    * - `workspace` query 可选（缺省 defaultWorkspace()）；不存在 → 400 ERR_WORKSPACE_MISSING；
    * - 目录缺失 = 200+空数组+dirMissing:true（空态引导非错误）；仅 JSON 损坏/参数非法才 400；
    * - 无分页：清单一次全量（≤百级），筛选/搜索客户端本地做；
-   * - 二期写面端点（PUT /agent、PUT /squad、GET/PUT /workspace-config、GET /config/resolved、
-   *   技能启停）= 契约 §3 占位，一期不实施——契约之外的字段/端点一律不实现。
+   * - 二期写面端点（WI-2027-0010）：PUT /agent、PUT /squad、PUT /workspace-config、
+   *   GET /config/resolved 按契约 §3.1-3.4 详设实施（见下方写面块）；技能启停（§3.5）
+   *   形态待 Q-2 仍不实施——契约之外的字段/端点一律不实现。
    */
 
   /** admin 系共用的 workspace 解析：query 可选，缺省锚 defaultWorkspace（await 异步 API，非 /lessons 的同步误传）。 */
@@ -894,6 +906,68 @@ export async function handle(request, deps, opts = {}) {
       })
     }
     return r(200, { defaultWorkspace: defaultAnchor, global: globalView, workspaces })
+  }
+
+  /* ───────────────────────── WI-2027-0010: 二期写面 3 端点 + resolved（契约 §3.1-3.4 详设） ───────────────────────── */
+
+  /* guardrails 链（store 层实现，路由只做参数分列）：校验拒写（形态 ERR_AGENT_BAD_BODY /
+   * 骨架 ERR_SKELETON_INVALID / yaml ERR_YAML_INVALID）→ 备份先行（0137 式样：备份=改前原样
+   * 复制 `${file}.bak`，备份失败即停 ERR_BACKUP_FAIL）→ 原子写（withLock + tmp+rename）→
+   * 生效提示（角色/流水线 effectiveAfterRestart:true 需重启；配置类即时生效 false）。
+   * workspace 均走 query（可缺省锚 defaultWorkspace），与 E1-E5 同款；PUT body 经 row-mount
+   * 解析（WI-2027-0010 起 PUT 与 POST/PATCH 同解析 JSON body）。
+   */
+
+  /**
+   * PUT /agent?id=（契约 §3.1）：角色文件备份原子写。错误码：ERR_BAD_PARAMS（缺 id）/
+   * ERR_AGENT_BAD_ID / ERR_AGENT_NOT_FOUND / ERR_AGENT_BAD_BODY（content 缺/超 5KB）/
+   * ERR_SKELETON_INVALID（frontmatter 键齐+fm.id 一致+五段标题齐）/ ERR_BACKUP_FAIL。
+   */
+  if (method === 'PUT' && sub === '/agent') {
+    const id = query?.get('id')
+    if (!id) return BAD('ERR_BAD_PARAMS: id required')
+    if (!AGENT_ID_RE.test(id)) return BAD(`ERR_AGENT_BAD_ID: 角色 id 不合法：${id}（应为 ^[a-z][a-z0-9-]*$）`)
+    const wsx = await adminWorkspace()
+    return r(200, await deps.writeAgent(wsx, id, { content: (body || {}).content }))
+  }
+
+  /**
+   * PUT /squad?id=（契约 §3.2，仅 file 源）：流水线 yaml 校验写。内置真源只读拒写
+   * ERR_SQUAD_BUILTIN_READONLY（file:null 标记同源——0003 实证内置标记）；yaml 校验失败
+   * ERR_YAML_INVALID 拒写（校验在前+原子写，「失败回滚」=零副作用）。
+   */
+  if (method === 'PUT' && sub === '/squad') {
+    const id = query?.get('id')
+    if (!id) return BAD('ERR_BAD_PARAMS: id required')
+    const wsx = await adminWorkspace()
+    return r(200, await deps.writeSquad(wsx, id, { content: (body || {}).content }))
+  }
+
+  /**
+   * PUT /workspace-config?workspace=（契约 §3.3）：覆盖写链（withLock + 部分覆盖 merge——
+   * 只写提供的键、文件其余键原样保留，全局默认不动；写侧严格 1..99）。错误码：ERR_BAD_PARAMS
+   * （缺 concurrency）/ ERR_CONFIG_BAD_CONCURRENCY / ERR_CONFIG_CORRUPT（既有文件损坏拒覆盖）。
+   */
+  if (method === 'PUT' && sub === '/workspace-config') {
+    const wsx = await adminWorkspace()
+    return r(200, await deps.saveWorkspaceOverride(wsx, { concurrency: (body || {}).concurrency }))
+  }
+
+  /**
+   * GET /config/resolved?workspace=（契约 §3.4）：全局⊕覆盖生效值计算——与 0003 E5 读链对称。
+   * resolved = resolvedConcurrency（workspace-config 纯函数）；全局块零参 readConfig（0110 R-3
+   * 口径不触发迁移）；覆盖损坏 → 400 ERR_CONFIG_CORRUPT（读半同款）。
+   */
+  if (method === 'GET' && sub === '/config/resolved') {
+    const wsx = await adminWorkspace()
+    const g = await deps.readConfig()
+    const ov = await deps.readWorkspaceOverride(wsx)
+    return r(200, {
+      workspace: wsx,
+      global: { file: g.file, fileMissing: !!g.fileMissing, concurrency: g.config?.concurrency, stale: Array.isArray(g.stale) ? g.stale : [] },
+      override: { file: ov.file, fileMissing: !!ov.fileMissing, override: ov.override },
+      resolved: { concurrency: resolvedConcurrency(g.config?.concurrency, ov.override) },
+    })
   }
 
   /* ───────────────────────── WI-2026-0014: projects / preview / workspace ───────────────────────── */
