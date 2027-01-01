@@ -8,6 +8,9 @@
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.29.0（WI-2027-0014）：modes 行 offModeBus 同型立即执行摘总线修复（0013 QA 遗留风险，quickfix）——rows/modes.js:19
+#     effect 回调 () => offModeBus() 改 () => offModeBus：运行时 Fiber.effect 注册即执行回调、返回函数=卸载 disposer；
+#     缺陷=注册期即摘 MODE_CHANGED 总线（digital-humans 桥增量注册/注销失灵+卸载无清理）；ticket-usage 实况零订阅，树内消费方=digital-humans 桥；需宿主重启生效。
 #   · 版本 v3.28.0（WI-2027-0013）：offBus 立即执行摘总线修复（0136 QA 发现③，quickfix）——index.js:371
 #     effect 回调 () => offBus() 改 () => offBus：运行时 Fiber.effect 注册即执行回调、返回函数=卸载 disposer；
 #     缺陷=注册期即摘总线（SSE 实时推送死+卸载无清理）；ticket-usage/digital-humans 实况零订阅，树内消费方=SSE 端点；需宿主重启生效。

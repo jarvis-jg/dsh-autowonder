@@ -16,5 +16,5 @@ export function apply(ctx) {
   // WI-2026-0053 的 emit 侧随本行走（D1/D5：关 modes row ⇒ 无事件）。digital-humans 持桥
   // （模式→会话预设）经 ctx.on(MODE_CHANGED) 增量注册/注销；无 bus 时 store 行为逐字节不变。
   const offModeBus = setModeChangeBus((e) => ctx.emit(MODE_CHANGED, e))
-  ctx.effect(() => offModeBus(), 'autowonder-modes: mode change bus')
+  ctx.effect(() => offModeBus, 'autowonder-modes: mode change bus')
 }
