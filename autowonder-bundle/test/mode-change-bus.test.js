@@ -123,7 +123,7 @@ test('① rows/modes.js 结构断言：apply 挂 bus → ctx.emit(MODE_CHANGED)�
   assert.match(modesRow, /import \{[^}]*MODE_CHANGED[^}]*\} from '\.\.\/lib\/mode-store\.js'/, 'modes 行从 store import 常量，不复制字面量')
   assert.match(modesRow, /ctx\.emit\(MODE_CHANGED/, 'apply 把模式变更桥到 ctx.emit')
   assert.match(modesRow, /setModeChangeBus/, 'apply 挂总线钩子')
-  assert.match(modesRow, /ctx\.effect\(\(\) => offModeBus\(\)/, '总线钩子随插件上下文卸载（0044 正门）')
+  assert.match(modesRow, /ctx\.effect\(\(\) => offModeBus, 'autowonder-modes: mode change bus'\)/, '总线钩子随插件上下文卸载（0044 正门）；effect 回调传引用——注册期只登记不执行（运行时 Fiber.effect 注册即同步执行回调、回调返回的函数才登记 disposer；0013 同型修复，WI-2027-0014）')
 })
 
 // WI-2027-0014 探针：modes 行总线 effect 注册形态（0013 探针同式样复用，change-bus.test.js）。
