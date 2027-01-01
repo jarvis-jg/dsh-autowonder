@@ -368,7 +368,7 @@ export function apply(ctx, config) {
   // bus set the store behaves byte-identically to before; the hook resets when this plugin
   // unloads (讲01: registrations are effects owned by their context).
   const offBus = setChangeBus((e) => ctx.emit(TICKET_CHANGED, e))
-  ctx.effect(() => offBus(), 'autowonder: ticket change bus')
+  ctx.effect(() => offBus, 'autowonder: ticket change bus')
 
   // Linked-bundle hot reload: lib/ or index.js changes bump our patch so HMR recomposes.
   const stopReload = startSelfReload(ctx, { log: ctx.logger })
