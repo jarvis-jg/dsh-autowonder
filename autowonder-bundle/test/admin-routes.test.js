@@ -204,7 +204,8 @@ async function makeFixtureWs({ withRolesDir = true, override = { concurrency: 3 
     await writeFile(join(ws, 'squads', 'backend-ref.yaml'), 'steps:\n  - implement\nroles:\n  - backend-dev\n')
     await writeFile(join(ws, 'modes.json'), JSON.stringify(MODES, null, 2))
   }
-  if (override !== undefined) {
+  // override=null 哨兵 = 不写覆盖文件（缺失态）；其余值原样落盘（含 junk 探针）。
+  if (override !== null) {
     await writeFile(join(ws, 'autowonder.workspace.json'), JSON.stringify(override, null, 2) + '\n')
   }
   return ws
@@ -309,7 +310,8 @@ test('E1: group 推导 it/dental/common + referencedModes binding + squadRefs + 
     assert.deepEqual(byId.get('other-one').referencedModes, [], '不在任何 mode roles → referencedModes []')
     assert.deepEqual(byId.get('aw-pm').referencedModes, [{ modeId: 'it', binding: 'pm' }])
     assert.deepEqual(byId.get('backend-dev').referencedModes, [{ modeId: 'it', binding: 'dev' }], 'roleBindings 双键命中取首个（dev 先于 dev-backend）')
-    assert.deepEqual(byId.get('backend-dev').squadRefs, ['backend-ref'], 'squadRefs=文件流水线 roles 含该角色 id')
+    // 夹具两文件 roles 均含 backend-dev（standard-ui: pm/backend-dev/reviewer/qa/release；backend-ref: backend-dev）。
+    assert.deepEqual(byId.get('backend-dev').squadRefs.slice().sort(), ['backend-ref', 'standard-ui'], 'squadRefs=文件流水线 roles 含该角色 id')
     assert.deepEqual(byId.get('aw-pm').squadRefs, [], '夹具 yaml roles 用机器键，aw-pm 不被引用')
     assert.equal(byId.get('big-role').overLimit, true, 'sizeBytes>5120 → overLimit')
   } finally {
@@ -499,7 +501,7 @@ test('E5: global 块=零参 readConfig 透传（含 stale），override 三态 e
 test('E5: 覆盖缺失/junk → override:null+生效=全局；覆盖 JSON 损坏 → 400 ERR_CONFIG_CORRUPT', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'aw-admin-data-'))
   try {
-    const noOverride = await makeFixtureWs({ override: undefined })
+    const noOverride = await makeFixtureWs({ override: null })
     {
       const out = await get('/workspaces', '', depsFor(noOverride, dataDir))
       assert.equal(out.code, 200)

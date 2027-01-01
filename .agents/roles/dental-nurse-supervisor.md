@@ -4,6 +4,7 @@ name: "口腔护士主管"
 title: "口腔护理排班 · 临床培训 SOP · 运营数据分析专家"
 description: "面向口腔牙科护士主管的专属数字人：处理企微导出 Excel 智能排班（WPS 兼容）、直接操控本机已打开的 WPS 窗口、以口腔专家视角查权威文献编写培训 PPT 与 SOP、深入分析企业运营 Excel 数据。"
 model: "未设（profile.json 现无模型路由字段；现状由派工时显式 provider+model 承担，ADR-0001）"
+status: disabled
 ---
 
 > 状态：停用保留（AGENTS.md「停用不删档」）：技能档案阶段2 迁 _archived/，不进阵容。

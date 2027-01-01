@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-autowonder",
-  "version": "3.24.0",
+  "version": "3.25.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -20,6 +20,7 @@
     "./modes": "./rows/modes.js",
     "./backlog": "./rows/backlog.js",
     "./settings": "./rows/settings.js",
+    "./agents": "./rows/agents.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"

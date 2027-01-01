@@ -7,7 +7,7 @@
  */
 import { basename, join } from 'node:path'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import {
   board, readTicket, initTicket, transition, loadSquads, resolveWorkspace, resolveAssumption, readLessonsIndex, lossless,
   atomicWrite, withLock, nowLocal,
@@ -24,6 +24,12 @@ import { readConfig, saveConfig } from './autowonder-config.js'
 // lib/global-config.js 与本票 evidence/design-notes.md §3。调用方（routes）按 defaultWorkspace
 // 优先排序传入迁移候选；per-workspace autowonder-config.js 模块保留（迁移读旧文件复用其净化语义）。
 import { readGlobalConfig, saveGlobalConfig } from './global-config.js'
+// WI-2027-0003 — 管理面只读数据面（ADR-0007 R3-backend）：角色/技能扫描 store + 工作空间并发
+// 覆盖层读半（契约=tickets/WI-2027-0002/evidence/api-contract.md §1；实现逐条对账见本票
+// evidence/code-delivery.md）。只读端点零写面；二期写面端点为契约 §3 占位不实施。
+import { scanAgents, ROLES_REL_DIR, AGENT_ID_RE, agentStatusOf, groupOf, referencedModesOf, sectionsOf, skillRefsOf, delegationTargetsOf, fmValue, OVER_LIMIT_BYTES } from './agents-store.js'
+import { scanSkills, SKILLS_REL_DIR } from './skills-store.js'
+import { readWorkspaceOverride, resolvedConcurrency } from './workspace-config.js'
 
 const BAD = (msg) => ({ code: 400, body: { error: msg } })
 
@@ -42,6 +48,9 @@ export const ROW_SUBS = {
   backlog: new Set(['/backlog', '/backlog/open']),
   // WI-2026-0067（ADR-0004 D3）：/config = 工单配置页读写（settings 行行域内，rows/settings.js 追加挂载前缀）。
   settings: new Set(['/concurrency', '/config']),
+  // WI-2027-0003（ADR-0007 R3-backend）：管理面三页只读端点（rows/agents.js 挂载五前缀；
+  // 关行 → 主行 allow 守卫 404，无假开关；契约 GET /agents/:id 记法适配为 GET /agent?id=）。
+  admin: new Set(['/agents', '/agent', '/skills', '/squads', '/workspaces']),
 }
 
 /** 主行（工单核心）的路由域：/rows 行状态 + 工单/看板/经验/规范缺口 + SSE /events（宿主层特判，域表收全）。 */
@@ -68,6 +77,10 @@ export function defaultDeps(ctx) {
     // `notifyConfigChanged` 缺省不设——POST /config 成功后 typeof
     // 判定调用（index.js 注入 ctx.emit('autowonder/config-changed')，SSE 联动看板徽章）。
     readConfig: readGlobalConfig, saveConfig: saveGlobalConfig,
+    // WI-2027-0003 injection points: 管理面只读 store（角色/技能扫描 + 工作空间覆盖层读半）。
+    // Tests inject fakes or point scanAgents at fixture workspaces; production keeps the real
+    // defaults below. E5 全局读走零参 readConfig（上同绑定）= 不触发迁移（0110 R-3 口径）。
+    scanAgents, scanSkills, readWorkspaceOverride,
     // WI-2026-0031 injection points: backlog markdown store (tickets/_backlog.md, 文件即状态) and
     // the open-trigger seam — initTicket + 首棒 transition with the same parameters the值守 S2
     // duty uses. Tests inject fakes for readBacklog/writeBacklog/initTicket/transition;
@@ -690,6 +703,197 @@ export async function handle(request, deps, opts = {}) {
     const out = await deps.saveConfig(b)
     if (typeof deps.notifyConfigChanged === 'function') deps.notifyConfigChanged()
     return r(200, out)
+  }
+
+  /* ───────────────────────── WI-2027-0003: 管理面只读 5 端点（ADR-0007，E1-E5） ───────────────────────── */
+
+  /* 契约 = tickets/WI-2027-0002/evidence/api-contract.md §1（字段/错误码/无分页约定逐条对账）：
+   * - 记法适配：契约 §0 `:id` 路径参数落为 query（sub 精确匹配口径，`GET /ticket?id=` 先例）；
+   * - `workspace` query 可选（缺省 defaultWorkspace()）；不存在 → 400 ERR_WORKSPACE_MISSING；
+   * - 目录缺失 = 200+空数组+dirMissing:true（空态引导非错误）；仅 JSON 损坏/参数非法才 400；
+   * - 无分页：清单一次全量（≤百级），筛选/搜索客户端本地做；
+   * - 二期写面端点（PUT /agent、PUT /squad、GET/PUT /workspace-config、GET /config/resolved、
+   *   技能启停）= 契约 §3 占位，一期不实施——契约之外的字段/端点一律不实现。
+   */
+
+  /** admin 系共用的 workspace 解析：query 可选，缺省锚 defaultWorkspace（await 异步 API，非 /lessons 的同步误传）。 */
+  async function adminWorkspace() {
+    return deps.resolveWorkspace(query?.get('workspace') || (await deps.defaultWorkspace?.()))
+  }
+
+  /** modes 清单（读失败 → [] 空元数据，/projects 同款——列表是数据面不 500）。 */
+  async function adminModes(wsx) {
+    try { return await deps.loadModes(wsx) } catch { return [] }
+  }
+
+  /** squads/ 目录下的文件清单：id → 文件名（id 过滤与 loadSquads 同口径，仅小写 [a-z][a-z0-9-]*）。 */
+  async function squadFiles(wsx) {
+    const dir = join(wsx, 'squads')
+    if (!existsSync(dir)) return { dirMissing: true, files: new Map() }
+    const files = new Map()
+    for (const f of await readdir(dir)) {
+      const m = f.match(/^(.+)\.(ya?ml|json)$/i)
+      if (!m) continue
+      const id = m[1]
+      if (!/^[a-z][a-z0-9-]*$/.test(id)) continue
+      files.set(id, f)
+    }
+    return { dirMissing: false, files }
+  }
+
+  /** 流水线引用标注（契约 §1 E4）：mode.squads 含 → refType 'squads'；roleBindings 键命中 → refType 'roleBindings'。 */
+  function squadReferencedModes(id, modes) {
+    const out = []
+    for (const mode of Array.isArray(modes) ? modes : []) {
+      if (!mode || typeof mode.id !== 'string') continue
+      if (Array.isArray(mode.squads) && mode.squads.includes(id)) out.push({ modeId: mode.id, refType: 'squads' })
+      else if (mode.roleBindings && typeof mode.roleBindings === 'object' && Object.keys(mode.roleBindings).includes(id)) out.push({ modeId: mode.id, refType: 'roleBindings' })
+    }
+    return out
+  }
+
+  /**
+   * E1 `GET /agents?workspace=`（PRD-1）：14 角色列表 + 状态 pill 推导。字段与推导规则见
+   * agents-store.js 头注；squadRefs=文件流水线 yaml roles 含该角色 id（「流水线引用」标注）。
+   */
+  if (method === 'GET' && sub === '/agents') {
+    const wsx = await adminWorkspace()
+    const [modes, scan, sq] = await Promise.all([adminModes(wsx), deps.scanAgents(wsx), squadFiles(wsx)])
+    // 文件流水线 roles（loadSquads 合并真源按文件 id 投影——内置 roles 用机器键，不进 squadRefs）。
+    const mergedSquads = await deps.squadsFor(wsx)
+    const fileSquadRoles = [...sq.files.keys()].map((id) => ({ id, roles: mergedSquads[id]?.roles || [] }))
+    const agents = scan.agents.map((a) => ({
+      id: a.id,
+      name: fmValue(a.fm, 'name'),
+      title: fmValue(a.fm, 'title'),
+      description: fmValue(a.fm, 'description'),
+      model: fmValue(a.fm, 'model'),
+      status: agentStatusOf(a.fm),
+      group: groupOf(a.id, modes),
+      sizeBytes: a.sizeBytes,
+      overLimit: a.sizeBytes > OVER_LIMIT_BYTES,
+      mtime: a.mtime,
+      referencedModes: referencedModesOf(a.id, modes),
+      squadRefs: fileSquadRoles.filter((s) => s.roles.includes(a.id)).map((s) => s.id),
+      softRefSkills: skillRefsOf(a.body),
+    }))
+    return r(200, { workspace: wsx, dirMissing: scan.dirMissing, total: agents.length, agents })
+  }
+
+  /**
+   * E2 `GET /agent?id=`（PRD-2；契约 `GET /agents/:id` 记法适配）：单角色详情。
+   * 错误分列：ERR_BAD_PARAMS（缺 id）/ ERR_AGENT_BAD_ID（不符白名单正则）/ ERR_AGENT_NOT_FOUND。
+   */
+  if (method === 'GET' && sub === '/agent') {
+    const id = query?.get('id')
+    if (!id) return BAD('ERR_BAD_PARAMS: id required')
+    if (!AGENT_ID_RE.test(id)) return BAD(`ERR_AGENT_BAD_ID: 角色 id 不合法：${id}（应为 ^[a-z][a-z0-9-]*$）`)
+    const wsx = await adminWorkspace()
+    const scan = await deps.scanAgents(wsx)
+    const hit = scan.agents.find((a) => a.id === id)
+    if (!hit) return BAD(`ERR_AGENT_NOT_FOUND: 角色不存在：${id}（GET /agents 看清单）`)
+    const modes = await adminModes(wsx)
+    return r(200, {
+      agent: {
+        id: hit.id,
+        name: fmValue(hit.fm, 'name'),
+        title: fmValue(hit.fm, 'title'),
+        description: fmValue(hit.fm, 'description'),
+        model: fmValue(hit.fm, 'model'),
+        status: agentStatusOf(hit.fm),
+        path: `${ROLES_REL_DIR}/${hit.id}.md`,
+        sizeBytes: hit.sizeBytes,
+        overLimit: hit.sizeBytes > OVER_LIMIT_BYTES,
+        mtime: hit.mtime,
+        body: hit.body,
+        sections: sectionsOf(hit.body),
+        skillRefs: skillRefsOf(hit.body),
+        delegationTargets: delegationTargetsOf(hit.body),
+        referencedModes: referencedModesOf(hit.id, modes),
+      },
+    })
+  }
+
+  /**
+   * E3 `GET /skills?workspace=`（PRD-3）：技能清单+分类+被引用数。角色扫描与技能扫描共享
+   * scanAgents 一次 IO（skills-store 复用其 roleBodies）；无分页一次全量。
+   */
+  if (method === 'GET' && sub === '/skills') {
+    const wsx = await adminWorkspace()
+    const scan = await deps.scanAgents(wsx)
+    const skills = await deps.scanSkills(wsx, scan.agents.map((a) => ({ id: a.id, body: a.body })))
+    return r(200, {
+      workspace: wsx,
+      dirMissing: skills.dirMissing,
+      scanRoot: SKILLS_REL_DIR,
+      totalSkillDirs: skills.skills.filter((s) => s.category !== 'resource').length,
+      totalResourceDirs: skills.skills.filter((s) => s.category === 'resource').length,
+      skills: skills.skills,
+    })
+  }
+
+  /**
+   * E4 `GET /squads?workspace=`（PRD-4）：合并真源=BUILTIN_SQUADS+squads/*.yaml——包装
+   * deps.squadsFor（loadSquads，**不改其签名**）加 source/file 标注；内置 file:null。
+   * 「本工单在用/当前步」高亮不在本端点：客户端以 GET /board-all 在途票 squad+step 推导。
+   */
+  if (method === 'GET' && sub === '/squads') {
+    const wsx = await adminWorkspace()
+    const [modes, sq] = await Promise.all([adminModes(wsx), squadFiles(wsx)])
+    const merged = await deps.squadsFor(wsx)
+    const squads = Object.entries(merged).map(([id, s]) => {
+      const file = sq.files.get(id)
+      return {
+        id,
+        source: file ? 'file' : 'builtin',
+        file: file ? `squads/${file}` : null,
+        steps: Array.isArray(s.steps) ? s.steps : [],
+        roles: Array.isArray(s.roles) ? s.roles : [],
+        stepHints: Array.isArray(s.stepHints) ? s.stepHints : null,
+        referencedModes: squadReferencedModes(id, modes),
+      }
+    })
+    return r(200, {
+      workspace: wsx,
+      dirMissing: sq.dirMissing,
+      squads,
+      builtinCount: squads.filter((s) => s.source === 'builtin').length,
+      fileCount: squads.filter((s) => s.source === 'file').length,
+    })
+  }
+
+  /**
+   * E5 `GET /workspaces`（PRD-5）：项目清单+并发三层视图数据。全局读走**零参 readConfig**（不触发
+   * 迁移，0110 R-3 口径），stale 透传 DR① 观察值；override 读 `<ws>/autowonder.workspace.json`
+   * （新文件名避开旧迁移链——0134 教训），损坏 → 400 ERR_CONFIG_CORRUPT；
+   * effectiveConcurrency = override?.concurrency ?? global.concurrency（workspace-config 纯函数）。
+   * DR-4：每请求 stat 全部工作区 override，量级 ≤10 不做缓存（现读=即时语义）。
+   * defaultWorkspace 锚点语义与 /board-all 同款：可解析 → 值；不可解析（cwd 兜底）→ null。
+   */
+  if (method === 'GET' && sub === '/workspaces') {
+    const g = await deps.readConfig()
+    const globalView = {
+      file: g.file,
+      fileMissing: !!g.fileMissing,
+      concurrency: g.config?.concurrency,
+      stale: Array.isArray(g.stale) ? g.stale : [],
+    }
+    const defaultWs = await deps.defaultWorkspace?.()
+    const defaultAnchor = typeof defaultWs === 'string' && defaultWs && defaultWs !== process.cwd() ? defaultWs : null
+    const workspaces = []
+    for (const w of deps.listWorkspaces()) {
+      if (!w.path || !existsSync(w.path)) continue
+      const wsx = deps.resolveWorkspace(w.path)
+      const ov = await deps.readWorkspaceOverride(wsx)
+      workspaces.push({
+        path: wsx,
+        title: w.title || basename(wsx),
+        isDefault: defaultAnchor != null && wsx === defaultAnchor,
+        override: ov.override,
+        effectiveConcurrency: resolvedConcurrency(globalView.concurrency, ov.override),
+      })
+    }
+    return r(200, { defaultWorkspace: defaultAnchor, global: globalView, workspaces })
   }
 
   /* ───────────────────────── WI-2026-0014: projects / preview / workspace ───────────────────────── */
