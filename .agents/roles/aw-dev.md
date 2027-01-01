@@ -4,6 +4,7 @@ name: "内部·开发工程师"
 title: "TDD 实现 · 返工"
 description: "IT 交付团队的开发工程师。按定稿的技术设计与实施计划，在工单分支上以 TDD 实现并自测，交付代码与 code-delivery.md；接受评审打回后按编号逐条返工。"
 model: "未设（profile.json 现无模型路由字段；现状由派工时显式 provider+model 承担，ADR-0001）"
+status: retired
 ---
 
 > 状态：退役（WI-2026-0070/ADR-0004）：本角色不再派工；两项技能迁共享池保留（公约 TDD 条款仍引用）。

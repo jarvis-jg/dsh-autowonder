@@ -2,7 +2,7 @@
  * WI-2026-0065（ADR-0004 D1）——「一 bundle 多 row」矩阵锁定。
  *
  * 锁三层真源：
- * 1. cordis.patch.yml：5 行 insert（主行 + projects/modes/backlog/settings），全部默认开
+ * 1. cordis.patch.yml：6 行 insert（主行 + projects/modes/backlog/settings/admin），全部默认开
  *    （无 disabled 字段），主行结构必开；name = 子路径导出（ppt-studio 单包多行先例）。
  * 2. package.json exports：每行的 name 有对应导出且文件存在（patch↔manifest↔文件三方对账）。
  * 3. 路由域划分：mainRowSubs 不含可选行域（关可选行后落回主行 = 404，无假开关）；
@@ -25,6 +25,7 @@ import * as projectsRow from '../rows/projects.js'
 import * as modesRow from '../rows/modes.js'
 import * as backlogRow from '../rows/backlog.js'
 import * as settingsRow from '../rows/settings.js'
+import * as agentsRow from '../rows/agents.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -36,6 +37,8 @@ const PATCH_ROWS = [
   ['autowonder-modes', '@local/dsh-autowonder/modes'],
   ['autowonder-backlog', '@local/dsh-autowonder/backlog'],
   ['autowonder-settings', '@local/dsh-autowonder/settings'],
+  // WI-2027-0003（ADR-0007 R3-backend）：管理面三页只读端点行（/agents · /agent · /skills · /squads · /workspaces）。
+  ['autowonder-admin', '@local/dsh-autowonder/agents'],
 ]
 
 function parsePatchRows() {
@@ -57,16 +60,16 @@ function parsePatchRows() {
   return rows
 }
 
-test('patch declares exactly the five D1 rows in order, all default-on (no disabled field)', () => {
+test('patch declares exactly the six D1 rows in order, all default-on (no disabled field)', () => {
   const rows = parsePatchRows()
   assert.deepEqual(rows.map((r) => r.id), PATCH_ROWS.map(([id]) => id), 'row id 序列 = D1 组件矩阵')
   assert.deepEqual(rows.map((r) => r.name), PATCH_ROWS.map(([, name]) => name), '每行 name = 包子路径导出（ppt-studio 模型）')
-  assert.ok(rows.every((r) => !r.disabled), '五行全部默认开；主行不带 disabled（结构必开）')
+  assert.ok(rows.every((r) => !r.disabled), '六行全部默认开；主行不带 disabled（结构必开）')
 })
 
 test('every row name resolves through package.json exports to an existing entry file', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '3.24.0', '版本锚点（WI-2026-0136 minor：修复 bundle 模式注册器启动时序扑空（0108 同族，quickfix）——lib/mode-preset-registrar.js：listWorkspaceDirs 拆 readWorkspaceRegistry 状态机（ready/empty/missing/error，任何路径不抛）+enumerateWorkspaceDirs（cwd 兜底与 process.cwd 终极不回退，0135 对外形状不变改组合单一真源）+registerModePresetsWithRetry 有限退避重试（缺省 6 轮/200..3200ms/deadline 8s，config.modeScan 可覆盖+钳位 ≤20 轮/单延迟≤5s/deadline≤30s；ready 即终局扫完即停；超限显式 warn 含登记册状态+已枚举目录清单——0135 单次枚举在 workspaceRegistry [Service.init] 异步填充完成前扑空→两预设静默丢失的根因）；每轮全量重跑 registerModePresets（Duplicate 捕获跳过=并轨期幂等语义一致）；单发 setTimeout+unref 不常驻、ctx.effect 卸载即止；index.js 接线改传 ctx+config.modeScan，fire-and-forget 语义不变；禁线保持（只走 ctx.agentPresets.register 内存注册表、不写宿主持久层、disposer 有意不持有）；测试 5 新增（状态机四态/参数钳位/AC-1 晚就绪 list 先空先抛两子场景/AC-2 超限显式+兜底不回退/卸载即止），定向 16/16 两轮绿，全量 595=580 绿/15 败（败集=开工基线 ps 链 spawn EPERM 沙箱伪影，零新增红）；需宿主重启生效）。上一锚 3.23.0 = WI-2026-0135 minor：模式预设注册接管（ADR-0007 阶段3a，数字人插件退役前置，dev-review 单面 bundle）——新模块 lib/mode-preset-registrar.js：插件 init 经 workspaceRegistry（v3 mainDirectory+legacy+cwd 兜底，routes listWorkspaces 同源读）扫工作区，对 modes.json enabled 模式逐个注册 dh-mode-<id> 影子预设（order=10）：persona=.agents/roles/<dispatcher>.md 全文+一行模式上下文（0133 角色文件化新真源，非 profile.json）、技能面零注入（customSkillDirs 显式空数组——rank100 项目 .dsh/.agents 已全局）、Duplicate 容错=捕获→warn+跳过先到先得（digital-humans DR-1 同款，并轨期数字人插件在先注册 dh-mode-it 零破坏）、builtin:true 过滤保持（AC6）、禁写宿主持久层（0131 §1③ settings/CAS/注销链不碰，disposer 有意不持有=热重载幂等）；index.js inject +agentPresets，apply 守卫 fire-and-forget（缺席跳过不炸 init）；测试 11 新增（真实数据 mock 冒烟+Duplicate 二次注册零抛错+disabled/builtin/非法 id 过滤+缺省 it 兜底交互），全量 590/590 两轮绿（基线 579+11）；mode-changed 增量重算并轨期仍由数字人插件承担，退役接管属阶段3b/4；需宿主重启生效）。上一锚 3.22.0 = WI-2026-0128 minor：api( 调用点守卫 + lessonsHealth 归档段感知——0126/0122 候补两件。守卫：面板 loader 命名约定机检，三信号 registry（registerPanelLoader 引用必须 load* 且指向 useCallback 声明）/helper（loadWithRecovery 包裹宿主声明必须 load*）/retry（useLoadRetry 第二参必须 load*），约定外 fetch* 即红；突变式 RED=合成夹具 fetchData 穿透恰红（0104 式样，不改真实 client.js），真实 client.js 12 loader 零违规与枚举④互证。归档段感知（0122 评审 P-1）：## 归档（死链块…）段带=标题行起至其后第一个常规工单块 WI-* begin 前（indexLessons 折入恒追加文末、真实索引常规块在归档段后恢复不误判），段带内块单列 archived 计数+清单、不入 deadLink/stale/duplicate/healthy，totalTickets/totalItems 保持全集口径如实申报；output schema（0049 系）照实扩展 counts.archived+archived 清单+description/docs 口径同步；真实索引直调对照 deadLink 5→0、archived=5（PHASE-4/5-6/10/10B/FINAL）、healthy 297/totalTickets 64/totalItems 340 不变；lib/ 运行时改动需宿主重启生效）。上一锚 3.21.0 = WI-2026-0122 patch：lessons 病灶修复批——索引面 ①重复组同题组标注（[同题组:xN] 入标题、组保持检出如实申报不虚清零）②死链 5 块整块移索引文末归档段（块标记原样内容零删除）③PHASE-FINAL repo= 修正 playground/note-helper ④旧格式 3 条归一标准式样（297 bullet 全入解析面）+ bundle ⑤handoff autoAdvance done 路径 indexLessons 吞错 catch 加 console.debug（返回形状零变化无新增字段；lib/ 改动需宿主重启）。上一锚 3.20.0 = WI-2026-0120 minor：lessons 健康体检+采纳台账（优化方向表 #1）——新工具 ticket_lessons_health 只读扫 _lessons/index.md 出分级报告（重复：跨票同题/同票同编号多次折入；死链：引用不存在票号含索引块源票消失整块连坐；过期：header repo= 失效〔块级不连坐〕与工作区内可核验路径失效，/tmp 与外来相对路径不核）+ 采纳台账最小闭环（ticket_init lessonHints 注入→收口 lessons.md 条目下 <!-- adopted: K-n@WI-x --> 独立属性行→折入时 recordAdoption 自动落 tickets/_lessons/adoption.md，同票重折幂等、内容未变不写盘、行内写法不计〔防炸契约〕）；体检零写回有全树快照测试；需宿主重启。上一锚 3.19.1 = 0114 bundle 微项批七件清账（patch，本次合并同入）；再上 3.19.0 = 0112 A-n 定稿门禁（minor）；再上 3.18.1 = 0109 classify 规则表单一数据源（patch，rebase 后由 3.17.1 重定）；再上 3.18.0 = 0110 多工作区数据错位修复（minor）；再上 3.17.0 = 0106 Playwright E2E 测试基建（minor））')
+  assert.equal(pkg.version, '3.25.0', '版本锚点（WI-2027-0003 minor：管理面三页后端只读 5 端点+并发分层+DR-1 状态补行（ADR-0007 R3-backend，M·dev-review 单面 bundle）——新模块 lib/agents-store.js（.agents/roles 只读扫描：平面 frontmatter+status 推导缺省 active+H2 锚点+软引用去重保序+group it/dental/common+referencedModes binding 首键）+lib/skills-store.js（.dsh/skills 只读扫描：无 SKILL.md→resource、clinic 系前缀→clinic、余→sdlc；softRefRoles 复用角色扫描零二次 IO；enabled 一期恒 true 待 Q-2）+lib/workspace-config.js（并发分层覆盖层读半：新文件 autowonder.workspace.json 避开旧迁移链——0134 教训迁移源/stale 零触碰；normalize 只认 concurrency 1..99 越界归 null；损坏 ERR_CONFIG_CORRUPT；resolvedConcurrency 纯函数三态两面单测）+routes.js E1-E5 五只读路由（契约=tickets/WI-2027-0002/evidence/api-contract.md §1 逐条对账；GET /agents/:id 记法适配 GET /agent?id=；目录缺失空态 dirMissing；无分页）+ROW_SUBS.admin 新行域+rows/agents.js 五前缀挂载+cordis.patch 第 6 行+package exports ./agents；DR-1：aw-dev.md status: retired / dental-nurse-supervisor.md status: disabled（additive 两文件，根仓工作区同步改保运行时即时生效）；二期写面端点契约 §3 占位不实施；测试 20 新增（分层三态+端点契约 E1-E5+行域无假开关），bundle 全量 615/615 两轮绿（基线 595+20）；需宿主重启生效）。上一锚 3.24.0 = WI-2026-0136 minor：修复 bundle 模式注册器启动时序扑空（0108 同族，quickfix）——lib/mode-preset-registrar.js：listWorkspaceDirs 拆 readWorkspaceRegistry 状态机（ready/empty/missing/error，任何路径不抛）+enumerateWorkspaceDirs（cwd 兜底与 process.cwd 终极不回退，0135 对外形状不变改组合单一真源）+registerModePresetsWithRetry 有限退避重试（缺省 6 轮/200..3200ms/deadline 8s，config.modeScan 可覆盖+钳位 ≤20 轮/单延迟≤5s/deadline≤30s；ready 即终局扫完即停；超限显式 warn 含登记册状态+已枚举目录清单——0135 单次枚举在 workspaceRegistry [Service.init] 异步填充完成前扑空→两预设静默丢失的根因）；每轮全量重跑 registerModePresets（Duplicate 捕获跳过=并轨期幂等语义一致）；单发 setTimeout+unref 不常驻、ctx.effect 卸载即止；index.js 接线改传 ctx+config.modeScan，fire-and-forget 语义不变；禁线保持（只走 ctx.agentPresets.register 内存注册表、不写宿主持久层、disposer 有意不持有）；测试 5 新增（状态机四态/参数钳位/AC-1 晚就绪 list 先空先抛两子场景/AC-2 超限显式+兜底不回退/卸载即止），定向 16/16 两轮绿，全量 595=580 绿/15 败（败集=开工基线 ps 链 spawn EPERM 沙箱伪影，零新增红）；需宿主重启生效）。上一锚 3.23.0 = WI-2026-0135 minor：模式预设注册接管（ADR-0007 阶段3a，数字人插件退役前置，dev-review 单面 bundle）——新模块 lib/mode-preset-registrar.js：插件 init 经 workspaceRegistry（v3 mainDirectory+legacy+cwd 兜底，routes listWorkspaces 同源读）扫工作区，对 modes.json enabled 模式逐个注册 dh-mode-<id> 影子预设（order=10）：persona=.agents/roles/<dispatcher>.md 全文+一行模式上下文（0133 角色文件化新真源，非 profile.json）、技能面零注入（customSkillDirs 显式空数组——rank100 项目 .dsh/.agents 已全局）、Duplicate 容错=捕获→warn+跳过先到先得（digital-humans DR-1 同款，并轨期数字人插件在先注册 dh-mode-it 零破坏）、builtin:true 过滤保持（AC6）、禁写宿主持久层（0131 §1③ settings/CAS/注销链不碰，disposer 有意不持有=热重载幂等）；index.js inject +agentPresets，apply 守卫 fire-and-forget（缺席跳过不炸 init）；测试 11 新增（真实数据 mock 冒烟+Duplicate 二次注册零抛错+disabled/builtin/非法 id 过滤+缺省 it 兜底交互），全量 590/590 两轮绿（基线 579+11）；mode-changed 增量重算并轨期仍由数字人插件承担，退役接管属阶段3b/4；需宿主重启生效）。上一锚 3.22.0 = WI-2026-0128 minor：api( 调用点守卫 + lessonsHealth 归档段感知——0126/0122 候补两件。守卫：面板 loader 命名约定机检，三信号 registry（registerPanelLoader 引用必须 load* 且指向 useCallback 声明）/helper（loadWithRecovery 包裹宿主声明必须 load*）/retry（useLoadRetry 第二参必须 load*），约定外 fetch* 即红；突变式 RED=合成夹具 fetchData 穿透恰红（0104 式样，不改真实 client.js），真实 client.js 12 loader 零违规与枚举④互证。归档段感知（0122 评审 P-1）：## 归档（死链块…）段带=标题行起至其后第一个常规工单块 WI-* begin 前（indexLessons 折入恒追加文末、真实索引常规块在归档段后恢复不误判），段带内块单列 archived 计数+清单、不入 deadLink/stale/duplicate/healthy，totalTickets/totalItems 保持全集口径如实申报；output schema（0049 系）照实扩展 counts.archived+archived 清单+description/docs 口径同步；真实索引直调对照 deadLink 5→0、archived=5（PHASE-4/5-6/10/10B/FINAL）、healthy 297/totalTickets 64/totalItems 340 不变；lib/ 运行时改动需宿主重启生效）。上一锚 3.21.0 = WI-2026-0122 patch：lessons 病灶修复批——索引面 ①重复组同题组标注（[同题组:xN] 入标题、组保持检出如实申报不虚清零）②死链 5 块整块移索引文末归档段（块标记原样内容零删除）③PHASE-FINAL repo= 修正 playground/note-helper ④旧格式 3 条归一标准式样（297 bullet 全入解析面）+ bundle ⑤handoff autoAdvance done 路径 indexLessons 吞错 catch 加 console.debug（返回形状零变化无新增字段；lib/ 改动需宿主重启）。上一锚 3.20.0 = WI-2026-0120 minor：lessons 健康体检+采纳台账（优化方向表 #1）——新工具 ticket_lessons_health 只读扫 _lessons/index.md 出分级报告（重复：跨票同题/同票同编号多次折入；死链：引用不存在票号含索引块源票消失整块连坐；过期：header repo= 失效〔块级不连坐〕与工作区内可核验路径失效，/tmp 与外来相对路径不核）+ 采纳台账最小闭环（ticket_init lessonHints 注入→收口 lessons.md 条目下 <!-- adopted: K-n@WI-x --> 独立属性行→折入时 recordAdoption 自动落 tickets/_lessons/adoption.md，同票重折幂等、内容未变不写盘、行内写法不计〔防炸契约〕）；体检零写回有全树快照测试；需宿主重启。上一锚 3.19.1 = 0114 bundle 微项批七件清账（patch，本次合并同入）；再上 3.19.0 = 0112 A-n 定稿门禁（minor）；再上 3.18.1 = 0109 classify 规则表单一数据源（patch，rebase 后由 3.17.1 重定）；再上 3.18.0 = 0110 多工作区数据错位修复（minor）；再上 3.17.0 = 0106 Playwright E2E 测试基建（minor））')
   // 0114 ①（0106 P-1）：package-lock 顶层与 packages."" 的 name/version 必须与 package.json 同步
   //（lock 顶层版本无约束作用，但失同步会让 npm install 之外的读者拿到过期版本号——本机检防回潮）。
   const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'))
@@ -171,6 +174,8 @@ const ROW_SPECS = [
   [backlogRow, 'autowonder-backlog', ['/autowonder/backlog']],
   // WI-2026-0067（T-7）：settings 行追加 /config 前缀（工单配置页读写，行域不变仍 ROW_SUBS.settings）。
   [settingsRow, 'autowonder-settings', ['/autowonder/concurrency', '/autowonder/config']],
+  // WI-2027-0003：admin 行五前缀（管理面只读端点，行域 ROW_SUBS.admin）。
+  [agentsRow, 'autowonder-admin', ['/autowonder/agents', '/autowonder/agent', '/autowonder/skills', '/autowonder/squads', '/autowonder/workspaces']],
 ]
 
 test('each optional row registers its prefixes via ctx.effect with the live prefix kind', () => {

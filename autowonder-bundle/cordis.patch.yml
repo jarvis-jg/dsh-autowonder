@@ -8,6 +8,21 @@
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.25.0（WI-2027-0003）：管理面三页后端只读 5 端点+并发分层+DR-1 状态补行（ADR-0007
+#     R3-backend，M·dev-review 单面 bundle）——新行 autowonder-admin（rows/agents.js 五前缀
+#     /agents · /agent · /skills · /squads · /workspaces，行域 ROW_SUBS.admin，关行→主行 allow 守卫
+#     404 无假开关；契约=tickets/WI-2027-0002/evidence/api-contract.md §1 逐条对账，GET /agents/:id
+#     记法适配 GET /agent?id=，目录缺失=200 空态 dirMissing，无分页）：
+#     lib/agents-store.js（.agents/roles 只读扫描：平面 frontmatter+status 推导缺省 active+H2 锚点+
+#     软引用去重保序+group it/dental/common+referencedModes binding 首键）+
+#     lib/skills-store.js（.dsh/skills 只读扫描：无 SKILL.md→resource、clinic 系前缀→clinic、余→sdlc；
+#     softRefRoles 复用角色扫描零二次 IO；enabled 一期恒 true 待 Q-2）+
+#     lib/workspace-config.js（并发分层覆盖层读半：新文件 autowonder.workspace.json 避开旧迁移链——
+#     0134 教训迁移源/stale 零触碰；normalize 只认 concurrency 1..99 越界归 null；损坏
+#     ERR_CONFIG_CORRUPT；resolvedConcurrency 纯函数两面单测）；E5 全局零参 readConfig 不触发迁移；
+#     DR-1：aw-dev.md status: retired / dental-nurse-supervisor.md status: disabled（additive 两文件，
+#     根仓工作区同步改保运行时即时生效）；二期写面端点契约 §3 占位不实施；测试 20 新增，
+#     bundle 全量 615/615 两轮绿（基线 595+20）。需宿主重启生效。
 #   · 版本 v3.24.0（WI-2026-0136）：模式注册器启动时序扑空修复（0108 同族，quickfix S）——
 #     0135 单次 listWorkspaceDirs 在 workspaceRegistry [Service.init] 异步填充完成前扑空（list() 恒空/抛错）
 #     → cwd 兜底（宿主进程目录无 modes.json）→ 两预设静默丢失；改 readWorkspaceRegistry 状态机
@@ -92,4 +107,8 @@
     # 落盘 workspace 根、并发度现读联动徽章、项目/模式面板迁入——路由域 ROW_SUBS.settings）
     - id: autowonder-settings
       name: '@local/dsh-autowonder/settings'
+    # 管理面三页只读端点（ADR-0007 / WI-2027-0003：/agents · /agent · /skills · /squads ·
+    # /workspaces 五前缀，路由域 ROW_SUBS.admin；二期写面端点契约 §3 占位不实施）
+    - id: autowonder-admin
+      name: '@local/dsh-autowonder/agents'
 # self-reload 2026-12-26T03:42:21.357Z
