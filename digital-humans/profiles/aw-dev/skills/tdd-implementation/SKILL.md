@@ -43,6 +43,7 @@ description: "TDD 实现与返工：先读目标仓库的项目指令（CLAUDE.m
 - 分支：{branch}
 - base_commit：{sha}
 - head_commit：{sha}
+- **RED**：{40位完整sha}（独立单行 bullet；机检 red_replay 依赖此格式解析；无 RED 时写「无 RED，突变验证代证」亦须单行）
 - 改动文件：（git diff --stat base..head，≤ 10 行）
 - 已读项目指令：<文件 / 无>，关键约束：…
 

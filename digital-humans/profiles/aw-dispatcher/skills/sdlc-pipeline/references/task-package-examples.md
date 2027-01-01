@@ -23,6 +23,7 @@
 - 证据：写入了哪些文件
 - 未决问题：编号列表（无则写“无”）
 - 待确认假设：编号列表（无则写“无”）
+- 收口前自检（opens 完整性自检）：本棒产出的编号（D-n/R-n/DEF-n/DR-n/A-n）逐条列入「未决问题」不漏登；每个 D-n 写明接收方（QA 或 release）；结论/版本/证据字段齐备后再交接。
 ```
 
 ## intake（调度员自己核对，非派工）
@@ -87,9 +88,10 @@
 工单规模：S（预计 ≤ 10 分钟；code-delivery.md ≤ 5 KB）
 项目指令：/abs/repo/CLAUDE.md（硬约束优先；code-delivery.md 开头写"已读项目指令"一行）
 本步要做的：按 plan 逐任务 TDD 实现；每个任务先写失败测试再实现再重构；末尾升版本号（若有版本清单）。
-必须产出：分支上的提交；evidence/code-delivery.md（branch、base_commit、head_commit、RED 提交 sha、改动文件、测试摘要、版本、交给 QA 的验证项 D-n、未完成项、自评风险）
+必须产出：分支上的提交；evidence/code-delivery.md（branch、base_commit、head_commit、RED 行强制格式：独立单行 bullet `- **RED**：{40位完整sha}`（机检 red_replay 依赖此格式解析；无 RED 时写「无 RED，突变验证代证」亦须单行）、改动文件、测试摘要、版本、交给 QA 的验证项 D-n、未完成项、自评风险）。数字（文件数/测试数/失败数）一律标『预估，以实跑为准』，交接前以实跑数复核覆盖。
 验收标准：branch、base_commit、head_commit、测试命令与结果、版本号、交给 QA 的验证项齐备；plan 全部任务完成或有明确未完成说明；测试命令真实运行并贴出结果摘要。
 禁止：不要合并到主分支；不要改与工单无关的文件；不要跳过测试。
+交接段 squad 序列定制：交接对象按工单 squad 序列定——solo/quickfix 序列无 reviewing 棒，交接对象=QA/testing，小裁决照 WI-2026-0104 K-2「QA 兼快审」口径（裁决落 test-report 供追溯）；dev-review 及含 reviewing 序列交接对象=评审。
 ```
 
 ## reviewing → dh-aw-reviewer
@@ -100,9 +102,10 @@
 代码库：/abs/repo；审查范围 base_commit..head_commit（先核对 head_commit 与分支实际一致）。
 项目指令：/abs/repo/CLAUDE.md（若存在；改动是否违反其硬约束是评审维度之一）
 本步要做的：独立审查全部改动：正确性、可读性、测试充分性、架构一致性、安全与性能、项目约束遵守。
-必须产出：evidence/review.md（结论 PASS/REJECT；问题列表 R-1..n，每条含严重度 blocker/major/minor、文件:行、问题、修改方向；minor 不阻塞；S 规模 ≤ 5 KB）
-验收标准：REJECT 时每条问题有编号+代码位置+修改方向；有 blocker 或 major → REJECT 且每条可定位；PASS 时明确写“无阻塞问题”。
+必须产出：evidence/review.md（结论 PASS/REJECT；问题列表 R-1..n，每条含严重度 blocker/major/minor、文件:行、问题、修改方向、归因（AC-n｜公约§｜设计契约｜规范 四选一必填）；minor 不阻塞；S 规模 ≤ 5 KB）。数字（文件数/测试数/失败数）一律标『预估，以实跑为准』，交接前以实跑数复核覆盖。
+验收标准：REJECT 时每条问题有编号+代码位置+修改方向+四选一归因（缺归因视为不合格）；有 blocker 或 major → REJECT 且每条可定位；PASS 时明确写“无阻塞问题”。
 禁止：不要自己改代码；不要只看最近一次提交。
+交接段 squad 序列定制：本棒仅存在于含 reviewing 的序列（dev-review/standard/fullchain 等）；solo/quickfix 序列无本棒，dev 交接直接给 QA/testing（WI-2026-0104 K-2 QA 兼快审），交接文案勿误写「交接 reviewing」。
 ```
 
 ## testing → dh-aw-qa
@@ -114,9 +117,10 @@
 工单规模：S（test-report.md ≤ 5 KB，预计 ≤ 5 分钟）
 项目指令：/abs/repo/CLAUDE.md（若存在；不得执行其禁止的操作）
 本步要做的：把每条验收标准映射为测试用例，执行单元/集成/必要的端到端验证，核销开发交来的 D-n，记录环境状态与清理证据。
-必须产出：evidence/test-report.md（用例矩阵 AC→用例→结果、命令与输出摘要、交接项核销、清理证据、环境状态、缺陷 DEF-n、遗留风险、结论 PASS/FAIL）
+必须产出：evidence/test-report.md（用例矩阵 AC→用例→结果、命令与输出摘要、交接项核销、清理证据、环境状态、缺陷 DEF-n、遗留风险、结论 PASS/FAIL）。数字（文件数/测试数/失败数）一律标『预估，以实跑为准』，交接前以实跑数复核覆盖。
 验收标准：用例矩阵映射全部 AC；每条验收标准至少一条用例；结论 PASS/FAIL；交接项已核销；清理证据已记录；FAIL 时给出复现步骤与证据。
 禁止：不要修代码；不要在生产环境执行破坏性操作。若启动了服务进程，结束时必须停止并记录退出证据。
+交接段 squad 序列定制：solo/quickfix 序列无 reviewing，本棒收 dev 直接交接并核销 D-n，小裁决按 WI-2026-0104 K-2 兼快审（裁决落 test-report）；含 reviewing 序列本棒输入已过评审。solo/quickfix 序列止于 testing（WI-2026-0103 序列守卫），核销后由调度员显式 handoff 放行 releasing，不自动推进。
 ```
 
 **逐用例上报（强制步骤，WI-2026-0088/0089 起）**：results.json 只能经 `ticket_test` 工具写（单一写方，手改无效）——
@@ -145,9 +149,10 @@ testing 步任一用例 `failed`：先看 `ticket_test report` 回执 / `results
 代码库：/abs/repo；分支 wi/WI-2026-0001；head_commit 必须与测试通过的一致。
 工单规模：S（release.md ≤ 5 KB，预计 ≤ 5 分钟）
 本步要做的：收尾分支（合并到主分支或创建 MR）、产物一致性门禁、按需打 tag（ADR-0003 默认不打，需求方触发才打且 tag=清单版本）、若 deploy_target 非空则部署并冒烟，失败回滚。
-必须产出：evidence/release.md（版本/tag、变更摘要、合并记录、产物一致性门禁输出、部署目标与时间、冒烟结果、回滚预案与是否触发、交接项核销、最终状态 RELEASED / MERGED_ONLY / ROLLED_BACK）
+必须产出：evidence/release.md（版本/tag、变更摘要、合并记录、产物一致性门禁输出、部署目标与时间、冒烟结果、回滚预案与是否触发、交接项核销、最终状态 RELEASED / MERGED_ONLY / ROLLED_BACK）。数字（文件数/测试数/失败数）一律标『预估，以实跑为准』，交接前以实跑数复核覆盖。
 验收标准：产物一致性门禁通过；按需打 tag 时 tag = 清单版本；部署成功有冒烟证据；失败有回滚证据；不删受保护分支；不覆盖生产数据。
 禁止：不可逆风险操作（删库、覆盖生产数据、push 到远端）→ 停止并回复 BLOCKED。
+交接段 squad 序列定制：本棒为序列收口棒，交接对象=调度员（收尾 lessons/交付总结）；solo/quickfix 进入本棒以调度员在 testing 核销后的显式放行为前提（WI-2026-0103 序列守卫）。
 ```
 
 ## 返工任务包（REJECT/FAIL 打回时附加）
@@ -229,3 +234,26 @@ testing 步任一用例 `failed`：先看 `ticket_test report` 回执 / `results
 - 选型/规范/不产码 → decision
 - 从零建项目 → greenfield
 - 拿不准 → standard（兜底宁全勿缺）
+
+## 收口对账纪律（WI-2026-0116：分流声明必落盘）
+
+- 收口时对『转 XX 池/面』声明 grep backlog 对账（声明必落盘）：交接/lessons/收口里写了「转技能补丁批待办池」「转微项批」「→ 公约面候补」等去向的，收口棒必须 grep tickets/_backlog.md 确认对应行在场（来源票号可追溯）；grep 零命中=声明悬空，先补登 backlog 行再收口；落不下须显式改道留痕。
+
+## 派工节流纪律（B 方案，2026-12-30 需求方拍板）
+
+- **事件驱动值守**：派工后立即收尾回合等返回，禁空转续轮/sleep 轮询；无事回合一行收尾；查在途票优先定向读目标票 TICKET.md frontmatter（≤20 行）而非全量 board dump（一次 13KB+）；board 留给周期巡检（来源：用量分析 2026-12-30，值守主会话占输入 79%）。
+- **S 票减棒式样**：solo/quickfix 全系 QA 兼评审终核（WI-2026-0104 K-2）；dev-review 的 S 票亦用 QA 兼终核口径，评审棒只在一票多面/跨面时保留——QA 任务包注明「兼评审终核：AC 完整性/申报与实盘一致性/回归面三问」。
+- **必读清单精确化**：任务包「必读」段精确到文件+行段或搜索词（例：「TICKET.md L20-52」「grep indexLessons lib/」），禁「通读 XX 目录」式探索指令；细节照 references/attention-budget.md（WI-2026-0118）。
+- 以上三条与 0115 已有三纪律（实跑为准/squad 定制/opens 自检）并存，只加过程纪律、不减任何门禁。
+
+## 派工与交接三纪律（engine-r3/P-1，2026-12-30）
+
+- **数字预估口径**：任务包内一切数字（文件数/测试数/耗时/行数）标注「预估，以实跑为准」，收账前以实跑数复核并如实偏离申报（来源：WI-2026-0100 R-2 申报 7 文件/9 红 vs 实测 6 文件/5 红 + WI-2026-0104 K-3 两连实证）。
+- **交接段 squad 定制**：交接对象按 squad 序列写明——solo/quickfix 无 reviewing 棒，交接对象=QA/testing（quickfix 小裁决照 WI-2026-0104 K-2 QA 兼快审口径）；dev-review 交接=reviewer；standard/fullchain 交接按 squad.steps 末棒。
+- **opens 完整性自检**：handoff 前自检 opens/登记字段完整性——交下一棒的验证项必须已登记编号（D-n），漏登=下一棒无法核销（来源：WI-2026-0105 收口自录漏 opens 致 D-n 未登记）。
+- 以上三条是各棒模板散点条目的统一汇总，与 0116 对账、0123 节流两节并存，只加约束不减门禁。
+
+## L 票评审/发布任务包纪律（WI-2026-0127）
+
+- L 票评审任务包须注明多视角要求：安全/用户/契约三视角独立只读审，结论=问题清单非分数（见 aw-reviewer code-review SKILL「L 票多视角只读评审」节）。
+- L 票发布任务包含「grep review.md『P0』复检无未核销 P0」第二门禁步骤（第一门禁=评审任一视角 P0 即 REJECT）。

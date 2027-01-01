@@ -73,6 +73,7 @@ implement 棒双岗路由（ADR-0004，2026-12-27 接线）：按文件面择岗
 1. `ticket_board` 看全景 → 对在途票读 HANDOFF.md 末两棒恢复上下文
 2. 派工衔接：工单 clone 里 `git -C tickets/<id>/code log --oneline -3` 看进度 → 从当前 step 继续（transition 到对应棒）
 3. 巡检任务独立于会话存活，无需拉起
+4. 续跑在途票前先 `ticket_resume`（workspace+id）取 ≤1KB 五要素摘要（当前状态/末两棒/未决编号/测试命令与数字/剩余 AC+下一步建议）替代通读 15KB HANDOFF；done/cancelled 票返回 ended 防误报（2026-12-31 接入，工具自 0121 交付，v3.21.0 起）
 
 **整机重启后**：
 1. DSH 桌面应用自启即可（会话/存储在 ~/.dsh 持久化）

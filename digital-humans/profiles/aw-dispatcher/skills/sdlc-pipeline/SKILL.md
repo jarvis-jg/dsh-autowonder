@@ -1,7 +1,8 @@
 ---
 name: sdlc-pipeline
-description: "调度员 SDLC 状态机：通过 ticket_init / transition / handoff / verify / board 五个工具驱动工单，intake 时读 ticket_init 的 warnings 与 lessonHints，按 squad 模式逐步派工给岗位数字人，处理打回与阻塞，直至 done。派工前后播报进度与用时；支持重置重跑。凡推进、接手、查询、重置工单或向岗位派工时调用。当有新工单进入 intake、任一棒 handoff 完成、或存在未核销 R-n/DEF-n 时要立即且优先使用本技能判定下一棒。"
+description: "调度员 SDLC 状态机：通过 ticket_init / transition / handoff / verify / board 五个工具驱动工单（记录、编号登记、独立复核、经验索引均由工具完成，调度员只做判断），intake 时读 ticket_init 的 warnings 与 lessonHints，按 squad 模式逐步派工给岗位数字人（subagent + agent_preset），处理打回与阻塞，直至 done。派工前后播报进度与用时；支持重置重跑。凡推进、接手、查询、重置工单或向岗位派工时调用。当有新工单进入 intake、任一棒 handoff 完成、或存在未核销 R-n/DEF-n 时要立即且优先使用本技能判定下一棒。"
 ---
+
 # SDLC 流水线（调度员状态机）
 
 > **进入**：新工单 intake、上一棒返回、需推进　|　**退出**：本棒 transition + handoff 已写并播报
@@ -42,6 +43,7 @@ squad 序列以 `ticket_init` 返回的 `squad.steps` 为准（自定义见 `squ
 ## 3. 任务包模板（派工 prompt）
 
 任务包模板（含返工附加要求）见 `references/task-package-examples.md`，套用替换占位。
+任务包篇幅与注意力纪律细节照 `references/attention-budget.md`（WI-2026-0118：可自查场景禁问人/统一提问模板/四类必经卡口）。
 
 ## 4. 证据校验（每步派工返回后执行）
 
