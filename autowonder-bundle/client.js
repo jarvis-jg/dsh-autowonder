@@ -222,6 +222,31 @@ window.__ModuleLoader__.load({
       'admin.skill.toggle': '启停（全局生命周期）', 'admin.skill.state': '当前状态', 'admin.skill.stateOn': '注入中 · 全体会话',
       'admin.ws.globalValUnit': '个并行工单 · 1–99',
       'admin.squad.noHints': '本流水线无 stepHints（真源未配）——时间线提示显示「—」。',
+      // WI-2027-0011 — 二期写面三处接真（契约 §3.1–3.4；确认流/编辑表单/覆盖行激活）
+      'admin.write.saved': '已保存', 'admin.write.backup': '备份', 'admin.write.effectiveRestart': '重启 DSH 后对新会话生效', 'admin.write.effectiveNow': '即时生效',
+      'admin.write.syntheticNote': '合成演示未落盘——backend 写面合入后走真实写',
+      'admin.toggle.title': '启停（角色生命周期）', 'admin.toggle.hint': '停用 = 新会话不再加载该角色档案（档案保留，可随时启用）；退役（retired）为档案语义，不由开关改写。',
+      'admin.toggle.retiredHint': '退役为档案语义，不由启停开关改写',
+      'admin.modal.agentOff': '全局影响确认 · 停用角色', 'admin.modal.agentOn': '全局影响确认 · 启用角色',
+      'admin.modal.agentOffBody': '停用 {n} 将使本工作区新会话不再加载该角色档案：引用它的模式 roleBindings / 流水线 roles 将指向停用角色（引用悬空）。恢复 = 重新启用。',
+      'admin.modal.agentOnBody': '启用 {n} 将恢复其在模式 / 流水线中的可派工身份。',
+      'admin.modal.writeHint': '保存 = 备份原子写（.bak 先行）· 写入即时落盘，重启 DSH 后对新会话生效（契约 §3.1）',
+      'admin.agent.edit': '编辑（写面）', 'admin.agent.editHint': '五段表单编辑 + diff 预览 + 备份原子写（契约 §3.1）',
+      'admin.edit.title': '编辑角色 · {n}', 'admin.edit.fm': 'frontmatter 字段', 'admin.edit.sections': '五段正文（逐段编辑）', 'admin.edit.preserved': '其余段落原样保留（skills / delegationTargets——重组零丢失）',
+      'admin.edit.diff': 'diff 预览', 'admin.edit.diffHide': '收起 diff', 'admin.edit.save': '确认保存（备份原子写）', 'admin.edit.saveShort': '确认保存',
+      'admin.edit.errSize': '超 5KB 上限——服务端将拒写（ERR_AGENT_BAD_BODY）', 'admin.edit.errFm': 'frontmatter 缺键：{n}', 'admin.edit.errSec': '五段标题缺失：{n}', 'admin.edit.bytes': '{n} / 5KB',
+      'admin.edit.changedLabel': '有改动', 'admin.edit.unchangedLabel': '无改动',
+      'admin.squad.edit': '编辑 yaml（写面）', 'admin.squad.editTitle': '编辑流水线 yaml · {n}',
+      'admin.squad.yamlDraftNote': '重构草稿：契约暂无 yaml 读端点（D-n）——以 E4 steps/roles 重建，可能缺未透出键；保存 = 整文件覆盖，请核对全文。',
+      'admin.squad.yamlBad': 'yaml 预检失败：{n}', 'admin.squad.confirmTitle': '全局影响确认 · 保存流水线 yaml',
+      'admin.squad.confirmBody': '保存 {n} 将整文件覆盖 squads/{n}.yaml（备份 .bak 先行）；以它派工的新工单即刻使用新序列，需重启 DSH 对注册器生效（契约 §3.2）。',
+      'admin.ws.overrideActive': '覆盖写面开放（契约 §3.3 · 1..99）', 'admin.ws.badConc': '并发须为 1..99 整数',
+      'admin.ws.resolvedLive': '（resolved 端点回显）', 'admin.ws.resolvedLocal': '（前端预览 override??global）',
+      'admin.ws.rowSavedErr': '覆盖保存失败',
+      'admin.err.ERR_SKELETON_INVALID': '角色骨架校验拒写：frontmatter 键不齐 / id 不一致 / 五段结构不齐', 'admin.err.ERR_BACKUP_FAIL': '备份失败即停——原文件未被改动，请重试或检查目录权限',
+      'admin.err.ERR_YAML_INVALID': 'yaml 校验拒写：解析失败或 steps/roles 结构不合规（未落盘，零副作用）', 'admin.err.ERR_SQUAD_BAD_ID': '流水线 id 不合法（应为小写字母开头的短横线 id）', 'admin.err.ERR_SQUAD_BAD_TARGET': '同名 .json 流水线在场——PUT 只写 yaml 目标，请先人工迁移',
+      'admin.err.ERR_SQUAD_BUILTIN_READONLY': '内置流水线真源只读，不可编辑', 'admin.err.ERR_AGENT_BAD_BODY': '角色内容拒写：内容缺失或超 5KB 红线', 'admin.err.ERR_CONFIG_BAD_CONCURRENCY': '并发覆盖值须为 1..99 整数', 'admin.err.ERR_CONFIG_CORRUPT': '既有配置文件损坏——为防清空已拒写，请先人工修复',
+      'admin.err.ERR_AGENT_NOT_FOUND': '角色不存在（可能已被移出 .agents/roles）', 'admin.err.ERR_AGENT_BAD_ID': '角色 id 不合法', 'admin.err.ERR_WORKSPACE_MISSING': '工作区不存在或不可解析',
     }
     const DICT_EN = {
       'nav.title': 'Tickets', 'page.title': 'IT delivery ticket board',
@@ -384,6 +409,31 @@ window.__ModuleLoader__.load({
       'admin.skill.toggle': 'Toggle (global lifecycle)', 'admin.skill.state': 'Current state', 'admin.skill.stateOn': 'injecting · all sessions',
       'admin.ws.globalValUnit': 'parallel tickets · 1–99',
       'admin.squad.noHints': 'This pipeline has no stepHints (not configured at source) — timeline hints show "—".',
+      // WI-2027-0011 — phase-2 write surface (contract §3.1–3.4; confirm flow / edit form / override row activation)
+      'admin.write.saved': 'Saved', 'admin.write.backup': 'backup', 'admin.write.effectiveRestart': 'restart DSH to apply to new sessions', 'admin.write.effectiveNow': 'effective immediately',
+      'admin.write.syntheticNote': 'synthetic demo, not persisted — live writes land once the backend ticket merges',
+      'admin.toggle.title': 'Enable / disable (role lifecycle)', 'admin.toggle.hint': 'Disable = new sessions stop loading this role profile (profile kept, re-enable anytime); retired is an archive state, not writable by this switch.',
+      'admin.toggle.retiredHint': 'retired is an archive state — not writable by the enable/disable switch',
+      'admin.modal.agentOff': 'Global impact confirm · disable role', 'admin.modal.agentOn': 'Global impact confirm · enable role',
+      'admin.modal.agentOffBody': 'Disabling {n} stops new sessions in this workspace from loading the role profile: mode roleBindings / squad roles referencing it will dangle. Re-enable to recover.',
+      'admin.modal.agentOnBody': 'Enabling {n} restores its dispatchable identity across modes / squads.',
+      'admin.modal.writeHint': 'Save = atomic write with .bak backup · persisted immediately, restart DSH to apply to new sessions (contract §3.1)',
+      'admin.agent.edit': 'Edit (write)', 'admin.agent.editHint': 'Five-section form + diff preview + atomic backup write (contract §3.1)',
+      'admin.edit.title': 'Edit role · {n}', 'admin.edit.fm': 'frontmatter fields', 'admin.edit.sections': 'Five sections (edit per section)', 'admin.edit.preserved': 'Other sections kept verbatim (skills / delegationTargets — lossless rejoin)',
+      'admin.edit.diff': 'Diff preview', 'admin.edit.diffHide': 'Hide diff', 'admin.edit.save': 'Confirm save (atomic backup write)', 'admin.edit.saveShort': 'Confirm save',
+      'admin.edit.errSize': 'Over the 5KB limit — the server will reject (ERR_AGENT_BAD_BODY)', 'admin.edit.errFm': 'frontmatter missing keys: {n}', 'admin.edit.errSec': 'Missing section headings: {n}', 'admin.edit.bytes': '{n} / 5KB',
+      'admin.edit.changedLabel': 'changed', 'admin.edit.unchangedLabel': 'unchanged',
+      'admin.squad.edit': 'Edit yaml (write)', 'admin.squad.editTitle': 'Edit pipeline yaml · {n}',
+      'admin.squad.yamlDraftNote': 'Rebuilt draft: no yaml read endpoint in the contract (D-n) — reconstructed from E4 steps/roles, may miss unexposed keys; saving overwrites the whole file, please review.',
+      'admin.squad.yamlBad': 'yaml preflight failed: {n}', 'admin.squad.confirmTitle': 'Global impact confirm · save pipeline yaml',
+      'admin.squad.confirmBody': 'Saving {n} overwrites squads/{n}.yaml whole-file (.bak backup first); new tickets dispatching with it use the new sequence immediately, restart DSH for the registrar (contract §3.2).',
+      'admin.ws.overrideActive': 'Override writes open (contract §3.3 · 1–99)', 'admin.ws.badConc': 'Concurrency must be an integer 1–99',
+      'admin.ws.resolvedLive': '(resolved endpoint)', 'admin.ws.resolvedLocal': '(local preview override??global)',
+      'admin.ws.rowSavedErr': 'Override save failed',
+      'admin.err.ERR_SKELETON_INVALID': 'Role skeleton rejected: frontmatter keys incomplete / id mismatch / five sections incomplete', 'admin.err.ERR_BACKUP_FAIL': 'Backup failed — write stopped, original untouched; retry or check directory permissions',
+      'admin.err.ERR_YAML_INVALID': 'yaml rejected: parse failure or invalid steps/roles structure (nothing written)', 'admin.err.ERR_SQUAD_BAD_ID': 'Invalid pipeline id (lowercase-id expected)', 'admin.err.ERR_SQUAD_BAD_TARGET': 'A same-name .json pipeline exists — PUT only writes the yaml target, migrate manually first',
+      'admin.err.ERR_SQUAD_BUILTIN_READONLY': 'Built-in pipeline is read-only at source', 'admin.err.ERR_AGENT_BAD_BODY': 'Role content rejected: missing content or over the 5KB limit', 'admin.err.ERR_CONFIG_BAD_CONCURRENCY': 'Override concurrency must be an integer 1–99', 'admin.err.ERR_CONFIG_CORRUPT': 'Existing config file is corrupt — write refused to avoid wiping it; repair manually first',
+      'admin.err.ERR_AGENT_NOT_FOUND': 'Role not found (possibly removed from .agents/roles)', 'admin.err.ERR_AGENT_BAD_ID': 'Invalid role id', 'admin.err.ERR_WORKSPACE_MISSING': 'Workspace missing or unresolvable',
     }
 
     const STYLES = `
@@ -731,7 +781,24 @@ const ADMIN_STYLES = `
   .aw-wsrow{align-items:flex-start;flex-direction:column}
   .aw-chip .nm{max-width:56vw}
   .aw-admin .aw-badge{width:100vw}
+  .aw-admin .aw-editform .aw-fm-grid{grid-template-columns:1fr}
+  .aw-admin .aw-wsrow .aw-inline{width:100%;flex-wrap:wrap}
+  .aw-admin .aw-wsrow .aw-inline .aw-input{flex:1;width:auto}
+  .aw-admin .aw-editform textarea.aw-textarea{min-height:96px}
 }
+/* WI-2027-0011 二期写面：五段编辑表单 / diff 预览 / 覆盖行内编辑（aw-editform·aw-diff·aw-inline） */
+.aw-admin .aw-editform .aw-fm-grid{display:grid;grid-template-columns:auto 1fr;gap:7px 12px;align-items:center}
+.aw-admin .aw-editform .aw-fm-grid label{font-size:var(--fs-2);color:var(--lb-s)}
+.aw-admin .aw-editform textarea.aw-textarea{font-family:var(--font-mono);font-size:11.5px;line-height:1.6;background:var(--bg-l2);border-color:var(--border-l1);color:var(--lb-p);min-height:110px}
+.aw-admin .aw-editform textarea.aw-textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-12)}
+.aw-admin .aw-diff{font-family:var(--font-mono);font-size:11px;line-height:1.55;background:var(--bg-l2);border:1px solid var(--border-l1);border-radius:var(--r-sm);padding:8px 10px;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+.aw-admin .aw-diff .add{color:var(--ok)}
+.aw-admin .aw-diff .del{color:var(--err);text-decoration:line-through}
+.aw-admin .aw-diff .same{color:var(--lb-t)}
+.aw-admin .aw-togglerow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.aw-admin .aw-wsrow .aw-inline{display:inline-flex;gap:6px;align-items:center}
+.aw-admin .aw-wsrow .aw-inline .aw-input{width:96px;height:28px}
+.aw-admin .aw-rowerr{color:var(--err);font-size:var(--fs-2)}
 @media (prefers-reduced-motion:reduce){
   .aw-admin *,.aw-admin *::before,.aw-admin *::after{transition:none!important;animation:none!important}
 }
@@ -1186,6 +1253,19 @@ const ADMIN_STYLES = `
       if (/\/skills(\?|$)/.test(path)) return SYNTH_SKILLS
       if (/\/squads(\?|$)/.test(path)) return SYNTH_SQUADS
       if (/\/workspaces(\?|$)/.test(path)) return SYNTH_WORKSPACES
+      if (/\/workspace-config(\?|$)/.test(path)) {
+        const ws = adminWorkspaceFromPath(path)
+        const w = SYNTH_WORKSPACES.workspaces.find((x) => x.path === ws)
+        if (!w) throw new Error(`ERR_WORKSPACE_MISSING: 工作区不存在：${ws}`)
+        return { workspace: w.path, file: `${w.path}/autowonder.workspace.json`, fileMissing: !w.override, override: w.override } // 契约 §3.3 GET
+      }
+      if (/\/config\/resolved(\?|$)/.test(path)) {
+        const ws = adminWorkspaceFromPath(path)
+        const w = SYNTH_WORKSPACES.workspaces.find((x) => x.path === ws)
+        if (!w) throw new Error(`ERR_WORKSPACE_MISSING: 工作区不存在：${ws}`)
+        // 契约 §3.4（backend 0010 定稿形态）：global/override=读链块，resolved={concurrency}
+        return { workspace: w.path, global: { file: SYNTH_WORKSPACES.global.file, fileMissing: false, concurrency: SYNTH_WORKSPACES.global.concurrency, stale: [] }, override: { file: `${w.path}/autowonder.workspace.json`, fileMissing: !w.override, override: w.override }, resolved: { concurrency: resolvedConcurrency(SYNTH_WORKSPACES.global.concurrency, w.override) } }
+      }
       if (/\/agent(\?|$)/.test(path)) {
         const m = /[?&]id=([^&]+)/.exec(path)
         const id = m ? decodeURIComponent(m[1]) : ''
@@ -1209,6 +1289,304 @@ const ADMIN_STYLES = `
         if (ADMIN_DATA_MODE === 'auto' && isRouteNotFound(e)) return adminSynthetic(path) // 兜底：异常路径携带 404 语义时仍回落；其余错误照实抛
         throw e
       }
+    }
+
+    /* ───────── WI-2027-0011 — 二期写面（契约 §3.1–3.4 消费；0004 ADMIN_DATA_MODE 式样的写侧 seam）─────────
+     * backend 票（WI-2027-0010）并行改 routes.js——写面端点未合入窗口内以契约驱动 + 合成 stub 开发
+     * （联调在 integrate 票）。ADMIN_WRITE_MODE：'live'=只走真实端点；'synthetic'=只走合成写 stub；
+     * 'auto'=先真实，404（契约 §0：仅=路由不存在/行域关）回落合成 stub，校验类 4xx（409 冲突/
+     * 400 拒写）照实抛不回落。返回 { body, via } 信封：via='synthetic' 时 UI toast 必须如实标注
+     * 「合成演示未落盘」。adminSynthReset 供测试恢复夹具（stub 突变 SYNTH_* 后零串扰）。
+     * 契约对账（backend WI-2027-0010 已完成，lead 变更通知三条=互引契约以变更后为准）：
+     * ① §3.1 冲突流裁剪：baseMtimeMs 兼容忽略不炸（无 409）——客户端不分支 409，body 仍容忍携带；
+     * ② 错误码定稿：ERR_SKELETON_INVALID（骨架拒写）/ERR_BACKUP_FAIL（备份失败即停）/ERR_YAML_INVALID（yaml 拒写）/
+     *    ERR_SQUAD_BAD_ID / ERR_SQUAD_BAD_TARGET——adminWriteErrorText 逐码映射 UI 文案；
+     * ③ §3.4 resolved={concurrency}——生效条=前端 override??global 本地推导（与后端语义一致）。
+     * 仍有缺口（D-n，integrate 对账定稿，均不私加语义）：
+     * ① E4 无 mtime/yaml 读面 → PUT /squad 的 baseMtimeMs 无来源（按裁剪后契约已无冲突检测，字段省略）；
+     * ② E4 无 builtin 清单字段——stub 内置集硬编码 4 条（backend 真源 BUILTIN_SQUADS 同名对账）。 */
+    const ADMIN_WRITE_MODE = 'auto'
+    const SYNTH_PRISTINE = structuredClone({ agents: SYNTH_AGENTS.agents, squads: SYNTH_SQUADS.squads, workspaces: SYNTH_WORKSPACES.workspaces })
+    function adminSynthReset() {
+      SYNTH_AGENTS.agents = structuredClone(SYNTH_PRISTINE.agents)
+      SYNTH_SQUADS.squads = structuredClone(SYNTH_PRISTINE.squads)
+      SYNTH_WORKSPACES.workspaces = structuredClone(SYNTH_PRISTINE.workspaces)
+    }
+    function adminWorkspaceFromPath(path) {
+      const m = /[?&]workspace=([^&]+)/.exec(path)
+      return m ? decodeURIComponent(m[1]) : (SYNTH_WORKSPACES.defaultWorkspace || '')
+    }
+    // §3.4 global 形态容错解析（backend 定稿=读链块 {file,fileMissing,concurrency,stale}；兼容数值旧形）
+    function resolvedGlobalOf(payload) {
+      const g = payload ? payload.global : undefined
+      if (typeof g === 'number' && Number.isFinite(g)) return g
+      const c = g && typeof g === 'object' ? g.concurrency : undefined
+      return typeof c === 'number' && Number.isFinite(c) ? c : null
+    }
+    // §3.4 override 块容错解析（backend 定稿={file,fileMissing,override:{concurrency}|null}；兼容 {concurrency} 旧形）
+    function payloadOverrideOf(payload) {
+      const o = payload && payload.override
+      if (!o || typeof o !== 'object' || Array.isArray(o)) return null
+      const inner = o.override !== undefined ? o.override : (o.concurrency !== undefined ? { concurrency: o.concurrency } : null)
+      const c = inner && typeof inner === 'object' ? inner.concurrency : inner
+      return typeof c === 'number' && Number.isFinite(c) ? { concurrency: c } : null
+    }
+    // §3.4 resolved={concurrency}（backend 定稿）——生效层由前端 override??global 本地推导（lead 变更③）
+    function resolvedValueOf(payload) {
+      const r = payload ? payload.resolved : undefined
+      if (r && typeof r === 'object' && Number.isFinite(Number(r.concurrency))) return Number(r.concurrency)
+      if (typeof r === 'number' && Number.isFinite(r)) return r // 兼容数值旧形
+      const g = resolvedGlobalOf(payload)
+      const ov = payloadOverrideOf(payload)
+      return ov ? ov.concurrency : (Number.isFinite(g) ? g : null) // resolved 缺席 → 本地 override??global 兜底推导
+    }
+    // 写面错误态逐码文案（lead 变更②：ERR_SKELETON_INVALID/ERR_BACKUP_FAIL/ERR_YAML_INVALID/
+    // ERR_SQUAD_BAD_ID/ERR_SQUAD_BAD_TARGET 等各给文案；未映射码回退原文）
+    function adminWriteErrorText(t, e) {
+      const msg = String((e && e.message) || e)
+      const code = (/^(ERR_[A-Z_]+)/.exec(msg) || [])[1]
+      if (!code) return msg
+      const key = `admin.err.${code}`
+      const mapped = t(key)
+      return mapped && mapped !== key ? `${mapped}（${msg}）` : msg
+    }
+    /* —— 角色文件内容纯函数（骨架镜像 backend agents-write.validateAgentSkeleton：fm 键齐含 id +
+     * fm.id=目标 id + 五段 H2 标题齐 + ≤5KB；前端预检镜像，服务端 ERR_SKELETON_INVALID/ERR_AGENT_BAD_BODY 仍为最终防线）—— */
+    const ADMIN_FM_KEYS = ['id', 'name', 'title', 'description', 'model']
+    const ADMIN_SECTION_ANCHORS = ['role', 'responsibilities', 'style', 'guardrails', 'extraInstructions']
+    // E2 详情 → 角色文件全文：body 已带 frontmatter（live 原文）原样；合成夹具 body 无 fm 时按 E2 字段补建。
+    function adminAgentBuildFile(detail) {
+      const d = detail || {}
+      const body = String(d.body || '')
+      if (/^---\r?\n/.test(body)) return body
+      const fm = ['---', `id: ${d.id || ''}`, `name: ${d.name || ''}`, `title: ${d.title || ''}`, `description: ${d.description || ''}`, `model: ${d.model || ''}`, `status: ${d.status || 'active'}`, `group: ${d.group || 'common'}`, '---'].join('\n')
+      return `${fm}\n${body}`
+    }
+    // frontmatter status 翻转/插入（启停开关唯一写路径；退役=档案语义不由开关改写，目标态仅 active|disabled）
+    function adminAgentWithStatus(content, nextStatus) {
+      const s = String(nextStatus || '')
+      if (!['active', 'disabled'].includes(s)) throw new Error(`ERR_AGENT_BAD_BODY: 角色启停目标状态非法：${s || '（空）'}（仅 active|disabled；退役档案不由开关改写）`)
+      const m = /^(---\r?\n[\s\S]*?\r?\n---)(\r?\n|$)/.exec(String(content || ''))
+      if (!m) throw new Error('ERR_AGENT_BAD_BODY: 角色文件缺 frontmatter（骨架保护）')
+      const fm = /^status:.*$/m.test(m[1]) ? m[1].replace(/^status:.*$/m, `status: ${s}`) : `${m[1]}\nstatus: ${s}`
+      return content.slice(0, m.index) + fm + content.slice(m.index + m[1].length)
+    }
+    // frontmatter 指定键改值（编辑表单；其余键行原样保留；值内换行折为空格防 fm 破形）
+    function adminFmWithFields(fm, fields) {
+      let out = String(fm || '---\n---')
+      for (const [k, raw] of Object.entries(fields || {})) {
+        const val = String(raw ?? '').replace(/\r?\n/g, ' ')
+        const re = new RegExp(`^(${k}:)[ \\t]*.*$`, 'm')
+        out = re.test(out) ? out.replace(re, (_m0, g1) => `${g1} ${val}`) : out.replace(/\n---[ \t]*$/, `\n${k}: ${val}\n---`)
+      }
+      return out
+    }
+    function adminValidateAgentContent(content, expectedId) {
+      const c = String(content || '')
+      const errors = []
+      const bytes = new TextEncoder().encode(c).length
+      if (bytes > 5120) errors.push({ code: 'size', msg: `超 5KB 上限（${(bytes / 1024).toFixed(1)}KB / 5KB）` })
+      if (!c.trim()) errors.push({ code: 'body', msg: 'content 为空（PUT /agent body 需非空字符串）' })
+      const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(c)
+      if (!fm) errors.push({ code: 'frontmatter', msg: '缺 frontmatter 块' })
+      else {
+        const missing = ADMIN_FM_KEYS.filter((k) => !new RegExp(`^${k}:[ \\t]*\\S`, 'm').test(fm[1]))
+        if (missing.length) errors.push({ code: 'frontmatter', msg: `frontmatter 缺键：${missing.join('、')}` })
+        if (expectedId != null) {
+          const fmid = /^id:[ \\t]*(\S+)/m.exec(fm[1])
+          if (!fmid || fmid[1] !== String(expectedId)) errors.push({ code: 'frontmatter', msg: `frontmatter id=${fmid ? fmid[1] : '（缺）'} 与目标 ${expectedId} 不一致（身份漂移拒写）` })
+        }
+      }
+      const missingSec = ADMIN_SECTION_ANCHORS.filter((a) => !new RegExp(`^## ${a}[ \\t]*$`, 'm').test(c))
+      if (missingSec.length) errors.push({ code: 'sections', msg: `五段标题缺失：${missingSec.join('、')}` })
+      return { ok: errors.length === 0, errors }
+    }
+    // 全文 → { fm, sections }（H2 切分；fm=开头 --- 块或 null；五段表单化与其余段无损重组的基础）
+    function adminSplitAgentBody(content) {
+      const c = String(content || '').replace(/\r\n/g, '\n')
+      let rest = c
+      let fm = null
+      const fmM = /^---\n[\s\S]*?\n---/.exec(c)
+      if (fmM) { fm = fmM[0]; rest = c.slice(fmM[0].length).replace(/^\n+/, '') }
+      const sections = []
+      let cur = null
+      for (const line of rest.split('\n')) {
+        const hm = /^## (.+)$/.exec(line)
+        if (hm) { cur = { anchor: hm[1].trim(), title: hm[1].trim(), text: [] }; sections.push(cur) }
+        else if (cur) cur.text.push(line)
+      }
+      return { fm, sections: sections.map((s) => ({ ...s, text: s.text.join('\n').replace(/^\n+/, '').replace(/\s+$/, '') })) }
+    }
+    function adminJoinAgentBody(split) {
+      const parts = []
+      if (split.fm) parts.push(split.fm)
+      for (const s of split.sections || []) parts.push(`## ${s.title}\n${String(s.text || '').trim()}`)
+      return parts.join('\n\n') + '\n'
+    }
+    // 行级 diff（'='/'+'/'-' 三色；LCS——≤5KB 文本规模可承受，超阈值退化整块替换防内存放大）
+    function adminDiffLines(oldText, newText) {
+      const a = String(oldText || '').replace(/\r\n/g, '\n').split('\n')
+      const b = String(newText || '').replace(/\r\n/g, '\n').split('\n')
+      const n = a.length, m = b.length
+      const out = []
+      if (n * m > 4000000) { // 降级：前缀/后缀公共行提取，中段整块替换
+        let p = 0
+        while (p < n && p < m && a[p] === b[p]) { out.push({ t: '=', s: a[p] }); p++ }
+        let s0 = 0
+        while (s0 < n - p && s0 < m - p && a[n - 1 - s0] === b[m - 1 - s0]) s0++
+        for (let k = p; k < n - s0; k++) out.push({ t: '-', s: a[k] })
+        for (let k = p; k < m - s0; k++) out.push({ t: '+', s: b[k] })
+        for (let k = n - s0; k < n; k++) out.push({ t: '=', s: a[k] })
+        return out
+      }
+      const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1))
+      for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
+      let i = 0, j = 0
+      while (i < n && j < m) {
+        if (a[i] === b[j]) { out.push({ t: '=', s: a[i] }); i++; j++ }
+        else if (dp[i + 1][j] >= dp[i][j + 1]) { out.push({ t: '-', s: a[i] }); i++ }
+        else { out.push({ t: '+', s: b[j] }); j++ }
+      }
+      while (i < n) out.push({ t: '-', s: a[i++] })
+      while (j < m) out.push({ t: '+', s: b[j++] })
+      return out
+    }
+    // diff 紧凑：连续同段超 5 行折叠为「… n 行未变 …」（确认模态可读性）
+    function adminDiffCompact(lines) {
+      const out = []
+      let run = []
+      const flush = () => {
+        if (!run.length) return
+        if (run.length > 5) out.push({ t: '=', s: `… ${run.length} 行未变 …` })
+        else for (const x of run) out.push(x)
+        run = []
+      }
+      for (const x of lines) { if (x.t === '=') run.push(x); else { flush(); out.push(x) } }
+      flush()
+      return out
+    }
+    /* —— 流水线 yaml（契约缺口 D-n①：无 yaml 读端点——E4 steps/roles 重建草稿，UI 显著警示非原文）—— */
+    function adminSquadYamlDraft(squad) {
+      const s = squad || {}
+      const lines = ['# 前端重构草稿（E4 steps/roles 重建——契约暂无 yaml 读端点，可能缺未透出键；保存 = 整文件覆盖，请核对全文）', 'steps:']
+      for (const st of s.steps || []) lines.push(`  - ${st}`)
+      lines.push('roles:')
+      for (const r of s.roles || []) lines.push(`  - ${r}`)
+      if (Array.isArray(s.stepHints) && s.stepHints.length) {
+        lines.push('stepHints:')
+        for (const hint of s.stepHints) lines.push(`  - ${JSON.stringify(hint)}`)
+      }
+      return lines.join('\n') + '\n'
+    }
+    function adminSquadPreflight(content) {
+      const c = String(content || '')
+      const errors = []
+      if (new TextEncoder().encode(c).length > 5120) errors.push({ code: 'size', msg: '超 5KB 上限' })
+      if (!/^steps:[ \t]*(?:#.*)?$/m.test(c)) errors.push({ code: 'steps', msg: '缺 steps: 键' })
+      if (!/^roles:[ \t]*(?:#.*)?$/m.test(c)) errors.push({ code: 'roles', msg: '缺 roles: 键' })
+      return { ok: errors.length === 0, errors }
+    }
+    function adminParseYamlListBlock(content, key) {
+      const km = new RegExp(`^${key}:[ \\t]*(?:#.*)?$`, 'm').exec(String(content || ''))
+      if (!km) return null
+      const out = []
+      for (const line of String(content).slice(km.index + km[0].length).split('\n')) {
+        if (!line.trim()) { if (out.length) break; continue }
+        const li = /^ {2}- (.+)$/.exec(line)
+        if (!li) break
+        out.push(li[1].replace(/^"([\s\S]*)"$/, '$1'))
+      }
+      return out
+    }
+    /* —— 合成写 stub（镜像 backend 0010 语义：备份先行/骨架校验/冲突检测/结构校验；突变 SYNTH_* 可被 adminSynthReset 复位）—— */
+    /* 合成写 stub（镜像 backend agents-write/squads-write/workspace-config 定稿语义：校验拒写在前→
+     * 备份先行→原子写→生效提示；无 409 冲突流——baseMtimeMs 兼容忽略；突变 SYNTH_* 可被 adminSynthReset 复位） */
+    const SYNTH_BUILTIN_SQUADS = ['solo', 'dev-review', 'standard', 'fullchain'] // 同名对账 backend BUILTIN_SQUADS（E4 无 builtin 清单字段，D-n②）
+    function adminSyntheticPutAgent(path, body) {
+      const m = /[?&]id=([^&]+)/.exec(path)
+      const id = m ? decodeURIComponent(m[1]) : ''
+      if (!id) throw new Error('ERR_BAD_PARAMS: id required')
+      if (!ADMIN_AGENT_ID_RE.test(id)) throw new Error(`ERR_AGENT_BAD_ID: 角色 id 不合法：${id}`)
+      const a = SYNTH_AGENTS.agents.find((x) => x.id === id)
+      if (!a) throw new Error(`ERR_AGENT_NOT_FOUND: 角色不存在：${id}（GET /agents 看清单）`)
+      const content = body ? body.content : undefined
+      if (typeof content !== 'string' || !content.trim()) throw new Error('ERR_AGENT_BAD_BODY: content required（PUT /agent body 需非空字符串 content）')
+      if (new TextEncoder().encode(content).length > 5120) throw new Error(`ERR_AGENT_BAD_BODY: 角色文件超 5KB 红线（契约 §0 overLimit 口径）`)
+      const v = adminValidateAgentContent(content, id) // 骨架镜像：fm 键齐含 id + fm.id=目标 id + 五段标题齐
+      const skel = v.errors.filter((e) => e.code === 'frontmatter' || e.code === 'sections')
+      if (skel.length) throw new Error(`ERR_SKELETON_INVALID: ${skel.map((e) => e.msg).join('；')}`)
+      const sm = /^status:[ \t]*([a-z]+)/m.exec(content)
+      if (sm && ['active', 'retired', 'disabled'].includes(sm[1])) a.status = sm[1]
+      return { ok: true, id, path: a.path || `.agents/roles/${a.id}.md`, backupPath: `${a.path || `.agents/roles/${a.id}.md`}.bak`, effectiveAfterRestart: true }
+    }
+    function adminSyntheticPutSquad(path, body) {
+      const m = /[?&]id=([^&]+)/.exec(path)
+      const id = m ? decodeURIComponent(m[1]) : ''
+      if (!/^[a-z][a-z0-9-]*$/.test(id)) throw new Error(`ERR_SQUAD_BAD_ID: 流水线 id 不合法：${id}（应为 ^[a-z][a-z0-9-]*$，loadSquads 同口径）`)
+      const content = body ? body.content : undefined
+      if (typeof content !== 'string' || !content.trim()) throw new Error('ERR_BAD_PARAMS: content required（PUT /squad body 需非空字符串 content）')
+      if (SYNTH_BUILTIN_SQUADS.includes(id)) throw new Error(`ERR_SQUAD_BUILTIN_READONLY: 内置流水线真源只读：${id}（PUT /squad 仅 file 源可编辑，契约 §3.2）`)
+      // yaml 校验（镜像 squads-write：steps 非空字符串数组；roles/stepHints 可选字符串数组）
+      const steps = adminParseYamlListBlock(content, 'steps')
+      const roles = adminParseYamlListBlock(content, 'roles')
+      const hints = adminParseYamlListBlock(content, 'stepHints')
+      if (!Array.isArray(steps) || steps.length === 0 || !steps.every((x) => typeof x === 'string' && x.trim())) throw new Error('ERR_YAML_INVALID: steps 必须是非空字符串数组（loadSquads 读侧同语义）')
+      if (roles !== null && !roles.every((x) => typeof x === 'string')) throw new Error('ERR_YAML_INVALID: roles 必须是字符串数组（可选，缺省不写）')
+      if (hints !== null && !hints.every((x) => typeof x === 'string')) throw new Error('ERR_YAML_INVALID: stepHints 必须是字符串数组（可选，缺省不写）')
+      const sq = SYNTH_SQUADS.squads.find((x) => x.id === id)
+      if (!sq) {
+        // backend：新建允许（id 非 builtin 且无同名文件）——stub 追加合成条目
+        SYNTH_SQUADS.squads.push({ id, source: 'file', file: `squads/${id}.yaml`, steps, roles: roles || [], stepHints: hints, referencedModes: [] })
+        return { ok: true, id, file: `squads/${id}.yaml`, backupPath: null, effectiveAfterRestart: true }
+      }
+      sq.steps = steps
+      sq.roles = roles || sq.roles
+      if (hints !== null) sq.stepHints = hints
+      return { ok: true, id, file: sq.file || `squads/${id}.yaml`, backupPath: `${sq.file || `squads/${id}.yaml`}.bak`, effectiveAfterRestart: true }
+    }
+    function adminSyntheticPutWorkspaceConfig(path, body) {
+      const ws = adminWorkspaceFromPath(path)
+      const w = SYNTH_WORKSPACES.workspaces.find((x) => x.path === ws)
+      if (!w) throw new Error(`ERR_WORKSPACE_MISSING: 工作区不存在：${ws}`)
+      const c = body ? body.concurrency : undefined
+      if (c === undefined) throw new Error('ERR_BAD_PARAMS: concurrency required')
+      if (!Number.isInteger(c) || c < 1 || c > 99) throw new Error(`ERR_CONFIG_BAD_CONCURRENCY: 并发覆盖值须为 1..99 整数（收到 ${JSON.stringify(c)}）`)
+      w.override = { concurrency: c }
+      w.effectiveConcurrency = c
+      return { ok: true, effectiveAfterRestart: false } // 配置类即时生效（契约 §3 尾注，backend 同）
+    }
+    function adminWriteSynthetic(path, body) {
+      if (/\/agent\?/.test(path)) return adminSyntheticPutAgent(path, body)
+      if (/\/squad\?/.test(path)) return adminSyntheticPutSquad(path, body)
+      if (/\/workspace-config(\?|$)/.test(path)) return adminSyntheticPutWorkspaceConfig(path, body)
+      throw new Error(`ERR_ADMIN_SYNTH_NO_FIXTURE: 合成写面无该端点 stub：${path}`)
+    }
+    /* 写面调用层唯一入口：{ body, via } 信封（via='synthetic' → UI 必须如实标注未落盘） */
+    async function adminWriteModeApi(path, opts = {}) {
+      const method = opts.method || 'GET'
+      const synth = () => ({ body: method === 'GET' ? adminSynthetic(path) : adminWriteSynthetic(path, opts.body), via: 'synthetic' })
+      if (ADMIN_WRITE_MODE === 'synthetic') return synth()
+      try {
+        const init = { method, credentials: 'same-origin' }
+        if (opts.body != null) { init.headers = { 'content-type': 'application/json' }; init.body = JSON.stringify(opts.body) }
+        const res = await fetch(path.startsWith('/autowonder') ? path : `autowonder${path}`, init)
+        if (res.status === 404 && ADMIN_WRITE_MODE === 'auto') return synth() // 契约 §0：404 仅=路由不存在/行域关（backend 票合入前窗口）
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+        return { body: data, via: 'live' }
+      } catch (e) {
+        if (ADMIN_WRITE_MODE === 'auto' && isRouteNotFound(e)) return synth() // 兜底：异常路径携带 404 语义仍回落；其余照实抛
+        throw e
+      }
+    }
+    // 写面保存 toast 文案（备份路径 + 生效节奏 + 合成演示如实注记）
+    function adminWriteSavedText(t, result) {
+      const body = (result && result.body) || {}
+      const via = result && result.via
+      const restart = body.effectiveAfterRestart === false ? t('admin.write.effectiveNow') : t('admin.write.effectiveRestart')
+      const backup = body.backupPath ? ` · ${t('admin.write.backup')}: ${body.backupPath}` : ''
+      const core = `${t('admin.write.saved')}${backup}`
+      return via === 'synthetic' ? `${core}（${t('admin.write.syntheticNote')}）· ${restart}` : `${core} · ${restart}`
     }
 
     /* ───────── detail drawer ───────── */
@@ -2010,11 +2388,17 @@ const ADMIN_STYLES = `
         confirmSkill && h(AdminConfirmModal, { skill: confirmSkill, tr: t, onCancel: () => setConfirmSkill(null), onConfirm: () => { setConfirmSkill(null); toast(t('admin.skill.switchPending')) } }))
     }
 
-    /* 角色详情抽屉（E2：frontmatter / 五段锚点+全文 / 软引用 / delegationTargets / 被引用模式） */
+    /* 角色详情抽屉（E2：frontmatter / 五段锚点+全文 / 软引用 / delegationTargets / 被引用模式）
+     * WI-2027-0011 接真①②：启停开关（active⇄disabled，PUT /agent §3.1——全局影响确认模态+需重启 toast+
+     * 错误态）+ 编辑按钮激活（AdminAgentEditModal 五段表单）。retired=档案语义开关锁死（admin.toggle.retiredHint）；
+     * 技能启停开关维持一期占位回弹（契约 §3.5 待 Q-2 勿消费，本票不做清单保留）。 */
     function AdminAgentDrawer({ id, tr, toast, onClose }) {
       const t = tr
       const [d, setD] = useState(null)
       const [err, setErr] = useState(null)
+      const [confirmToggle, setConfirmToggle] = useState(null) // { nextStatus }——接真① 确认流
+      const [toggling, setToggling] = useState(false)
+      const [editing, setEditing] = useState(false) // 接真② 编辑表单
       const load = useCallback(() => loadWithRecovery(() => adminApi(`/autowonder/agent?id=${encodeURIComponent(id)}`), { setErr, setData: setD }), [id])
       useLoadRetry(err, load)
       useEffect(() => { setD(null); setErr(null); load() }, [load])
@@ -2023,13 +2407,36 @@ const ADMIN_STYLES = `
       const agent = d ? d.agent : null
       const st = adminStatusCls(agent ? agent.status : 'active')
       const sm = adminSizeMeta(agent ? agent.sizeBytes : NaN)
+      const toggleable = !!agent && ['active', 'disabled'].includes(agent.status || 'active') // retired 锁死
+      const doToggle = async () => {
+        if (!confirmToggle || toggling) return
+        setToggling(true)
+        try {
+          const file = adminAgentWithStatus(adminAgentBuildFile(agent), confirmToggle.nextStatus)
+          const r = await adminWriteModeApi(`/autowonder/agent?id=${encodeURIComponent(id)}`, { method: 'PUT', body: { content: file, baseMtimeMs: Date.parse(agent.mtime) } }) // baseMtimeMs 兼容忽略（backend 0010 冲突流裁剪）
+          toast(adminWriteSavedText(t, r))
+          setConfirmToggle(null); load() // 重载详情：写→读回（合成 stub 落夹具 / live 落盘），状态实时反映
+        } catch (e) {
+          toast(adminWriteErrorText(t, e)) // 校验拒写/备份失败/网络错——逐码文案（lead 变更②）
+          setConfirmToggle(null)
+        } finally { setToggling(false) }
+      }
       const sec = (title, ...kids) => h('div', { className: 'aw-sec' }, h('h4', null, title), ...kids)
       const chips = (list) => h('div', { className: 'aw-chips' }, (list || []).length === 0 ? h('span', { className: 'aw-chip' }, t('admin.none')) : (list || []).map((x, i) => h('span', { key: `${x}:${i}`, className: 'aw-chip' }, x)))
       const modesChips = ((agent && agent.referencedModes) || []).map((m, i) => h('span', { key: `md${i}`, className: 'aw-chip', style: { color: 'var(--accent)', borderColor: 'var(--accent-32)' } }, m.binding ? `${m.modeId} · roleBindings.${m.binding}` : m.modeId))
+      const nextStatus = agent && (agent.status || 'active') === 'disabled' ? 'active' : 'disabled'
+      const toggleSec = agent ? sec(t('admin.toggle.title'),
+        h('div', { className: 'aw-togglerow' },
+          h('span', null, t('admin.skill.state')),
+          h('span', { className: 'aw-sp', style: { flex: 1 } }),
+          h('span', { className: 'aw-pill ' + st }, h('i'), t('admin.status.' + (agent.status || 'active'))),
+          h('i', { className: 'aw-sw lg' + (st === 'off' ? '' : ' on'), role: 'switch', 'aria-checked': String(st !== 'off'), 'aria-label': `${t('admin.toggle.title')} ${id}`, title: toggleable ? undefined : t('admin.toggle.retiredHint'), tabIndex: 0, onClick: () => { if (toggleable && !toggling) setConfirmToggle({ nextStatus }) }, onKeyDown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && toggleable && !toggling) { e.preventDefault(); setConfirmToggle({ nextStatus }) } } })),
+        h('p', { className: 'aw-warn-note' }, t('admin.toggle.hint'))) : null
       let body
       if (err && !d) body = h('div', { className: 'aw-state-error' }, h('div', { className: 't' }, t('page.error')), h('div', { className: 's' }, err), h('button', { type: 'button', className: 'aw-btn', onClick: load }, t('page.retry')))
       else if (!d) body = h('div', { className: 'aw-empty' }, t('admin.agent.loading'))
       else body = h(React.Fragment, null,
+        toggleSec,
         sec('frontmatter', h('dl', { className: 'aw-kv' },
           h('dt', null, 'name'), h('dd', null, agent.name || '—'),
           h('dt', null, 'title'), h('dd', null, agent.title || '—'),
@@ -2060,7 +2467,16 @@ const ADMIN_STYLES = `
           h('div', { className: 'aw-badge-body' }, staleBanner, body),
           h('div', { className: 'aw-badge-foot' },
             h('button', { type: 'button', className: 'aw-btn', onClick: () => toast(t('admin.agent.viewSourceToast')) }, t('admin.agent.viewSource')),
-            h('button', { type: 'button', className: 'aw-btn', disabled: true, title: t('admin.editLaterHint') }, t('admin.agent.editLater')))))
+            h('button', { type: 'button', className: 'aw-btn aw-edit-open', disabled: !agent || !!err, title: t('admin.agent.editHint'), onClick: () => setEditing(true) }, t('admin.agent.edit')))),
+        editing && agent && h(AdminAgentEditModal, { agent, tr: t, toast, onClose: () => setEditing(false), onSaved: load }),
+        confirmToggle && agent && h(AdminWriteConfirmModal, {
+          title: nextStatus === 'disabled' ? t('admin.modal.agentOff') : t('admin.modal.agentOn'),
+          hint: t('admin.modal.writeHint'), confirmLabel: nextStatus === 'disabled' ? t('admin.modal.confirm') : t('admin.edit.saveShort'), busy: toggling, tr: t,
+          onCancel: () => { if (!toggling) setConfirmToggle(null) },
+          onConfirm: doToggle,
+        }, h(React.Fragment, null,
+          h('div', null, (nextStatus === 'disabled' ? t('admin.modal.agentOffBody') : t('admin.modal.agentOnBody')).replace('{n}', id)),
+          h('div', null, `${t('admin.write.effectiveRestart')}`))))
     }
 
     /* 技能详情抽屉（E3：frontmatter / 注入机制 / 软引用 / 启停占位行） */
@@ -2116,6 +2532,149 @@ const ADMIN_STYLES = `
           h('div', { style: { display: 'flex', gap: 8, justifyContent: 'flex-end' } },
             h('button', { type: 'button', className: 'aw-btn', onClick: onCancel }, t('detail.cancel')),
             h('button', { type: 'button', className: 'aw-btn danger', onClick: onConfirm }, t('admin.modal.confirm')))))
+    }
+
+    /* WI-2027-0011 — 写面确认模态（prototype-hifi 全局影响确认模态交互基座复用：
+     * ⚠ 图标 + err 边框 + 影响文案 + 恢复说明；confirmLabel/内容全参数化，供角色启停/编辑表单/yaml 保存复用） */
+    function AdminWriteConfirmModal({ title, children, hint, confirmLabel, busy, tr, onCancel, onConfirm }) {
+      const t = tr
+      return h('div', { className: 'aw-modal', onClick: (e) => { if (e.target === e.currentTarget && !busy) onCancel() } },
+        h('div', { className: 'aw-modal-box', role: 'dialog', 'aria-modal': true, style: { borderColor: 'var(--err-35)', width: 'min(560px, 100%)' } },
+          h('h3', { style: { display: 'flex', alignItems: 'center', gap: 10, margin: 0 } }, h('span', { className: 'aw-modal-ic', 'aria-hidden': true }, '⚠'), title),
+          h('div', { className: 'aw-md' }, children),
+          hint ? h('div', { className: 'aw-hint' }, hint) : null,
+          h('div', { style: { display: 'flex', gap: 8, justifyContent: 'flex-end' } },
+            h('button', { type: 'button', className: 'aw-btn', onClick: onCancel }, t('detail.cancel')),
+            h('button', { type: 'button', className: 'aw-btn danger', disabled: !!busy, onClick: onConfirm }, busy ? '…' : confirmLabel))))
+    }
+
+    /* WI-2027-0011 接真② — 角色编辑表单（契约 §3.1：frontmatter 字段 + 五段逐段 textarea；
+     * 其余段（skills / delegationTargets）原样保留重组零丢失；diff 预览（§3.1 guardrails 前端 diff）+
+     * 5KB/frontmatter/五段骨架镜像预检（超限/缺键/缺段禁保存并内联报错）→ 确认模态（备份+重启提示）
+     * → PUT /agent?id= {content, baseMtimeMs}；409 冲突/400 拒写/网络错 → toast 错误态。 */
+    function AdminAgentEditModal({ agent, tr, toast, onClose, onSaved }) {
+      const t = tr
+      const original = useMemo(() => adminAgentBuildFile(agent), [agent])
+      const split0 = useMemo(() => adminSplitAgentBody(original), [original])
+      const [fmFields, setFmFields] = useState(() => {
+        const get = (k) => { const m = new RegExp(`^${k}:[ \\t]*(.*)$`, 'm').exec(split0.fm || ''); return m ? m[1] : '' }
+        return { id: get('id'), name: get('name'), title: get('title'), description: get('description'), model: get('model') }
+      })
+      const [secText, setSecText] = useState(() => Object.fromEntries(split0.sections.filter((s) => ADMIN_SECTION_ANCHORS.includes(s.anchor)).map((s) => [s.anchor, s.text])))
+      const [showDiff, setShowDiff] = useState(false)
+      const [confirming, setConfirming] = useState(false)
+      const [busy, setBusy] = useState(false)
+      const setField = (k) => (e) => setFmFields((v) => ({ ...v, [k]: e.target.value }))
+      const setSec = (k) => (e) => setSecText((v) => ({ ...v, [k]: e.target.value }))
+      const content = useMemo(() => adminJoinAgentBody({ fm: adminFmWithFields(split0.fm, fmFields), sections: split0.sections.map((s) => (ADMIN_SECTION_ANCHORS.includes(s.anchor) && s.anchor in secText ? { ...s, text: secText[s.anchor] } : s)) }), [split0, fmFields, secText])
+      const bytes = new TextEncoder().encode(content).length
+      const sizeMeta = adminSizeMeta(bytes)
+      const v = useMemo(() => adminValidateAgentContent(content, agent.id), [content, agent]) // 骨架镜像含 fm.id=目标 id（backend ERR_SKELETON_INVALID 语义）
+      const diff = useMemo(() => (showDiff ? adminDiffCompact(adminDiffLines(original, content)) : null), [showDiff, original, content])
+      const changed = content !== original
+      const fmMissing = (v.errors.find((e) => e.code === 'frontmatter') || {}).msg
+      const secMissing = (v.errors.find((e) => e.code === 'sections') || {}).msg
+      const save = async () => {
+        if (busy) return
+        setBusy(true)
+        try {
+          const r = await adminWriteModeApi(`/autowonder/agent?id=${encodeURIComponent(agent.id)}`, { method: 'PUT', body: { content, baseMtimeMs: Date.parse(agent.mtime) } }) // baseMtimeMs 兼容忽略（backend 冲突流裁剪）
+          toast(adminWriteSavedText(t, r))
+          setConfirming(false); onSaved && onSaved(); onClose()
+        } catch (e) {
+          toast(adminWriteErrorText(t, e)) // 骨架拒写/备份失败/网络错——逐码文案
+        } finally { setBusy(false) }
+      }
+      if (confirming) return h(AdminWriteConfirmModal, {
+        title: t('admin.edit.title').replace('{n}', agent.id), busy,
+        tr: t,
+        confirmLabel: t('admin.edit.saveShort'),
+        hint: t('admin.modal.writeHint'),
+        onCancel: () => { if (!busy) setConfirming(false) },
+        onConfirm: save,
+      }, h(React.Fragment, null,
+        h('div', null, `${t('admin.edit.preserved')}`),
+        diff ? h('div', { className: 'aw-diff' }, diff.map((x, i) => h('div', { key: i, className: x.t === '+' ? 'add' : x.t === '-' ? 'del' : 'same' }, x.s))) : null))
+      return h('div', { className: 'aw-modal', onClick: (e) => { if (e.target === e.currentTarget && !busy) onClose() } },
+        h('div', { className: 'aw-modal-box aw-editform', role: 'dialog', 'aria-modal': true, style: { width: 'min(760px, 100%)' } },
+          h('h3', { style: { display: 'flex', alignItems: 'center', gap: 10, margin: 0 } },
+            h('span', { className: 'aw-modal-ic', 'aria-hidden': true }, '✎'),
+            t('admin.edit.title').replace('{n}', agent.id),
+            h('span', { className: 'aw-tag' + (changed ? ' acc' : '') }, changed ? t('admin.edit.changedLabel') : t('admin.edit.unchangedLabel')),
+            h('span', { className: 'aw-sp', style: { flex: 1 } }),
+            h('span', { className: 'aw-tag' + (sizeMeta.cls === 'e' ? ' err' : sizeMeta.cls === 'w' ? ' warn' : '') }, t('admin.edit.bytes').replace('{n}', `${(bytes / 1024).toFixed(1)}KB`))),
+          h('div', { className: 'aw-sec', style: { margin: 0 } },
+            h('h4', null, t('admin.edit.fm')),
+            h('div', { className: 'aw-fm-grid' },
+              ADMIN_FM_KEYS.map((k) => h(React.Fragment, { key: k },
+                h('label', { htmlFor: `aw-fm-${k}` }, k),
+                k === 'id'
+                  ? h('input', { id: `aw-fm-${k}`, className: 'aw-input', style: { width: '100%' }, value: fmFields[k] || agent.id, disabled: true, title: '身份键：须与文件名一致（fm.id 漂移将拒写 ERR_SKELETON_INVALID）' })
+                  : k === 'description' || k === 'title'
+                    ? h('textarea', { id: `aw-fm-${k}`, className: 'aw-textarea', style: { minHeight: k === 'description' ? 64 : 40 }, value: fmFields[k], onChange: setField(k) })
+                    : h('input', { id: `aw-fm-${k}`, className: 'aw-input', style: { width: '100%' }, value: fmFields[k], onChange: setField(k) })))),
+            fmMissing ? h('p', { className: 'aw-rowerr' }, fmMissing) : null),
+          h('div', { className: 'aw-sec', style: { margin: 0 } },
+            h('h4', null, t('admin.edit.sections')),
+            ADMIN_SECTION_ANCHORS.map((k) => {
+              const sec = split0.sections.find((s) => s.anchor === k)
+              return h('div', { key: k, style: { marginBottom: 10 } },
+                h('label', { htmlFor: `aw-sec-${k}`, style: { display: 'block', fontSize: 'var(--fs-2)', color: 'var(--lb-s)', margin: '0 0 4px' } }, `## ${k}`),
+                h('textarea', { id: `aw-sec-${k}`, className: 'aw-textarea', value: secText[k] ?? (sec ? sec.text : ''), onChange: setSec(k) }))
+            }),
+            secMissing ? h('p', { className: 'aw-rowerr' }, secMissing) : null,
+            h('p', { className: 'aw-hint', style: { marginTop: 6 } }, t('admin.edit.preserved'))),
+          sizeMeta.over ? h('p', { className: 'aw-rowerr' }, t('admin.edit.errSize')) : null,
+          showDiff && diff ? h('div', { className: 'aw-diff' }, diff.map((x, i) => h('div', { key: i, className: x.t === '+' ? 'add' : x.t === '-' ? 'del' : 'same' }, x.s))) : null,
+          h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+            h('button', { type: 'button', className: 'aw-btn sm', onClick: () => setShowDiff((x) => !x) }, showDiff ? t('admin.edit.diffHide') : t('admin.edit.diff')),
+            changed && !v.ok ? h('span', { className: 'aw-rowerr' }, [fmMissing, secMissing, sizeMeta.over ? t('admin.edit.errSize') : null].filter(Boolean).join(' · ')) : null,
+            h('span', { className: 'aw-sp', style: { flex: 1 } }),
+            h('button', { type: 'button', className: 'aw-btn', onClick: onClose }, t('detail.cancel')),
+            h('button', { type: 'button', className: 'aw-btn primary', disabled: !changed || !v.ok || busy, onClick: () => setConfirming(true) }, busy ? '…' : t('admin.edit.save')))))
+    }
+
+    /* WI-2027-0011 接真② — 流水线 yaml 编辑区（契约 §3.2：仅文件源；草稿=E4 重构（D-n 无 yaml 读端点，
+     * 显著警示）；steps/roles 键+≤5KB 镜像预检 → 确认模态（整文件覆盖警示+备份+重启提示）→
+     * PUT /squad?id= {content, baseMtimeMs:null（D-n①：读侧无 mtime，跳过冲突检测）}。 */
+    function AdminSquadYamlModal({ squad, tr, toast, onClose, onSaved }) {
+      const t = tr
+      const draft = useMemo(() => adminSquadYamlDraft(squad), [squad])
+      const [yaml, setYaml] = useState(draft)
+      const [confirming, setConfirming] = useState(false)
+      const [busy, setBusy] = useState(false)
+      const pf = useMemo(() => adminSquadPreflight(yaml), [yaml])
+      const changed = yaml !== draft
+      const save = async () => {
+        if (busy) return
+        setBusy(true)
+        try {
+          const r = await adminWriteModeApi(`/autowonder/squad?id=${encodeURIComponent(squad.id)}`, { method: 'PUT', body: { content: yaml } }) // 契约裁剪后无冲突检测字段（D-n①：E4 无 mtime 读面）
+          toast(adminWriteSavedText(t, r))
+          setConfirming(false); onSaved && onSaved(); onClose()
+        } catch (e) { toast(adminWriteErrorText(t, e)) } finally { setBusy(false) } // ERR_YAML_INVALID/ERR_BACKUP_FAIL/ERR_SQUAD_BAD_TARGET 逐码文案
+      }
+      if (confirming) return h(AdminWriteConfirmModal, {
+        title: t('admin.squad.confirmTitle'), busy, confirmLabel: t('admin.edit.saveShort'),
+        tr: t,
+        hint: t('admin.modal.writeHint'),
+        onCancel: () => { if (!busy) setConfirming(false) },
+        onConfirm: save,
+      }, h(React.Fragment, null,
+        h('div', null, t('admin.squad.confirmBody').replace(/\{n\}/g, squad.id)),
+        h('div', { className: 'aw-diff' }, adminDiffCompact(adminDiffLines(draft, yaml)).map((x, i) => h('div', { key: i, className: x.t === '+' ? 'add' : x.t === '-' ? 'del' : 'same' }, x.s)))))
+      return h('div', { className: 'aw-modal', onClick: (e) => { if (e.target === e.currentTarget && !busy) onClose() } },
+        h('div', { className: 'aw-modal-box aw-yamlform', role: 'dialog', 'aria-modal': true, style: { width: 'min(720px, 100%)' } },
+          h('h3', { style: { display: 'flex', alignItems: 'center', gap: 10, margin: 0 } },
+            h('span', { className: 'aw-modal-ic', 'aria-hidden': true }, '✎'),
+            t('admin.squad.editTitle').replace('{n}', squad.id),
+            h('span', { className: 'aw-tag acc', style: { flex: 'none' } }, squad.file || '')),
+          h('p', { className: 'aw-warn-note', style: { margin: 0 } }, t('admin.squad.yamlDraftNote')),
+          h('textarea', { className: 'aw-textarea', style: { minHeight: 260 }, 'aria-label': t('admin.squad.editTitle').replace('{n}', squad.id), value: yaml, onChange: (e) => setYaml(e.target.value) }),
+          !pf.ok ? h('p', { className: 'aw-rowerr' }, t('admin.squad.yamlBad').replace('{n}', pf.errors.map((e) => e.msg).join('；'))) : null,
+          h('div', { style: { display: 'flex', gap: 8, justifyContent: 'flex-end' } },
+            h('button', { type: 'button', className: 'aw-btn', onClick: onClose }, t('detail.cancel')),
+            h('button', { type: 'button', className: 'aw-btn primary', disabled: !changed || !pf.ok || busy, onClick: () => setConfirming(true) }, busy ? '…' : t('admin.edit.save')))))
     }
 
     /* 流水线配置页（E4）：9 卡 stepper + 内置/文件来源徽章 + 在用高亮（board-all 在途票推导）。 */
@@ -2203,8 +2762,12 @@ const ADMIN_STYLES = `
     }
 
     /* 流水线抽屉（E4 静态渲染：steps 时间线（stepHints 对齐）/ 角色 / 被引用模式；编辑=二期占位） */
+    /* 流水线抽屉（E4 静态渲染：steps 时间线（stepHints 对齐）/ 角色 / 被引用模式）
+     * WI-2027-0011 接真②：文件源 → 编辑 yaml 写面（AdminSquadYamlModal：重构草稿警示+预检+确认模态
+     * →PUT /squad §3.2）；内置 → 永久只读保持置灰（ERR_SQUAD_BUILTIN_READONLY 前置拦截）。 */
     function AdminSquadDrawer({ squad, tr, toast, onClose }) {
       const t = tr
+      const [editing, setEditing] = useState(false)
       useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [onClose])
       const steps = squad.steps || []
       const hints = Array.isArray(squad.stepHints) ? squad.stepHints : null
@@ -2233,13 +2796,22 @@ const ADMIN_STYLES = `
             h('div', { className: 'aw-banner', style: { margin: 0 } }, h('span', { className: 'em' }, 'ℹ'), h('span', null, t('admin.squad.restartBanner')))),
           h('div', { className: 'aw-badge-foot' },
             h('button', { type: 'button', className: 'aw-btn', onClick: () => toast(t('admin.squad.viewYamlToast')) }, t('admin.squad.viewYaml')),
-            h('button', { type: 'button', className: 'aw-btn', disabled: true, title: squad.source === 'file' ? t('admin.squad.fileHint') : t('admin.squad.builtinHint') }, t('admin.squad.editLater')))))
+            squad.source === 'file'
+              ? h('button', { type: 'button', className: 'aw-btn aw-squad-edit-open', title: t('admin.squad.fileHint'), onClick: () => setEditing(true) }, t('admin.squad.edit'))
+              : h('button', { type: 'button', className: 'aw-btn', disabled: true, title: t('admin.squad.builtinHint') }, t('admin.squad.edit')))),
+        editing && h(AdminSquadYamlModal, { squad, tr: t, toast, onClose: () => setEditing(false) }))
     }
 
     /* 工作空间配置页（E5 + 复用端点混合）：并发三层视图 + 项目清单（消费既有 /projects 数据）。
      * 全局默认值优先取真实 GET /config 回显（live 端点今天就绪），E5 载荷兜底；
      * 「编辑全局值」= 既有 POST /config 通道平移（1..99 客户端预检+服务端兜底）；
      * 覆盖行置灰（一期只读待后端 workspace-config，契约 §3.3）。 */
+    /* 工作空间配置页（E5 + 复用端点混合）：并发三层视图 + 项目清单（消费既有 /projects 数据）。
+     * 全局默认值优先取真实 GET /config 回显（live 端点今天就绪），E5 载荷兜底；
+     * 「编辑全局值」= 既有 POST /config 通道平移（1..99 客户端预检+服务端兜底）；
+     * WI-2027-0011 接真③：覆盖行激活（契约 §3.3 PUT /workspace-config 1..99 严格）——行内编辑+
+     * 生效条实时刷新（①保存即本地 resolved 预览 override??global 语义 ②GET /config/resolved 端点
+     * 回显（§3.4，seam auto 回落合成）③E5 重载）。错误态：行内非法值提示 + 服务端错误行内+toast。 */
     function WorkspacesAdminPanel({ workspace, globalConcurrency, onGlobalSaved, tr, toast }) {
       const t = tr
       const [data, setData] = useState(null) // E5
@@ -2249,6 +2821,11 @@ const ADMIN_STYLES = `
       const [editing, setEditing] = useState(false)
       const [input, setInput] = useState(null)
       const [saving, setSaving] = useState(false)
+      const [editingWs, setEditingWs] = useState(null) // 接真③：行内编辑的 workspace path
+      const [inputWs, setInputWs] = useState(null) // 行内输入草稿
+      const [savingWs, setSavingWs] = useState(false)
+      const [resolvedPreview, setResolvedPreview] = useState(null) // { value, via } §3.4 端点回显
+      const [rowErr, setRowErr] = useState(null) // { path, text }
       const loadWs = useCallback(() => {
         if (!workspace) { setErr(null); setData(null); return Promise.resolve() }
         return loadWithRecovery(() => adminApi('/autowonder/workspaces'), { setErr, setData })
@@ -2257,11 +2834,20 @@ const ADMIN_STYLES = `
         if (!workspace) { setPErr(null); setProjects(null); return Promise.resolve() }
         return loadWithRecovery(() => api(`/autowonder/projects?workspace=${encodeURIComponent(workspace)}`), { setErr: setPErr, setData: setProjects })
       }, [workspace])
+      // §3.4 resolved 回显（backend 0010 定稿形态：global/override 读链块 + resolved={concurrency}；
+      // backend 票合入前 404 → seam auto 回落合成；失败静默降级 E5/本地公式）。生效层=前端 override??global 本地推导。
+      const loadResolved = useCallback(() => {
+        if (!workspace) return Promise.resolve()
+        return adminWriteModeApi(`/autowonder/config/resolved?workspace=${encodeURIComponent(workspace)}`, { method: 'GET' })
+          .then((r) => { const b = r && r.body; if (b && (resolvedGlobalOf(b) != null || payloadOverrideOf(b))) setResolvedPreview({ global: resolvedGlobalOf(b), override: payloadOverrideOf(b), via: r.via }) })
+          .catch(() => { /* 静默降级：生效条保持 E5/本地公式，不遮数据 */ })
+      }, [workspace])
       useLoadRetry(err, loadWs)
       useLoadRetry(pErr, loadProjects)
       useEffect(() => registerPanelLoader(loadWs), [loadWs])
       useEffect(() => registerPanelLoader(loadProjects), [loadProjects])
-      useEffect(() => { loadWs(); loadProjects() }, [loadWs, loadProjects])
+      useEffect(() => registerPanelLoader(loadResolved), [loadResolved])
+      useEffect(() => { loadWs(); loadProjects(); loadResolved() }, [loadWs, loadProjects, loadResolved])
       const wsList = data && Array.isArray(data.workspaces) ? data.workspaces.filter((w) => w && w.path) : []
       const gConc = Number.isFinite(globalConcurrency) ? globalConcurrency : (data && data.global && Number.isFinite(data.global.concurrency) ? data.global.concurrency : null)
       const cur = wsList.find((w) => w.path === workspace)
@@ -2272,24 +2858,59 @@ const ADMIN_STYLES = `
       const concParsed = Number(String(concValue).trim())
       const concValid = Number.isInteger(concParsed) && concParsed >= 1 && concParsed <= 99
       const gText = Number.isFinite(gConc) ? String(gConc) : '—'
+      // 接真③：覆盖行保存（§3.3 PUT {concurrency} 1..99；成功 → toast + 本地 resolved 预览 +
+      // resolved 端点回显 + E5 重载；错误 → 行内错误行 + toast）
+      const saveWsRow = async (w) => {
+        const parsed = Number(String(inputWs ?? '').trim())
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 99 || savingWs) return
+        setSavingWs(true)
+        try {
+          const r = await adminWriteModeApi(`/autowonder/workspace-config?workspace=${encodeURIComponent(w.path)}`, { method: 'PUT', body: { concurrency: parsed } })
+          toast(adminWriteSavedText(t, r))
+          setEditingWs(null); setInputWs(null); setRowErr(null)
+          if (w.path === workspace) {
+            // 生效条实时刷新（lead 变更③）：①保存即本地 override??global 预览 ②resolved 端点回显（同一语义）
+            setResolvedPreview({ global: resolvedGlobalOf(r.body) ?? gConc, override: { concurrency: parsed }, via: 'local' })
+            const rd = await adminWriteModeApi(`/autowonder/config/resolved?workspace=${encodeURIComponent(w.path)}`, { method: 'GET' }).catch(() => null)
+            const rb = rd && rd.body
+            if (rb && (resolvedGlobalOf(rb) != null || payloadOverrideOf(rb))) setResolvedPreview({ global: resolvedGlobalOf(rb), override: payloadOverrideOf(rb), via: rd.via })
+          }
+          loadWs()
+        } catch (e) {
+          setRowErr({ path: w.path, text: adminWriteErrorText(t, e) })
+          toast(`${t('admin.ws.rowSavedErr')}: ${adminWriteErrorText(t, e)}`)
+        } finally { setSavingWs(false) }
+      }
       const saveGlobal = async () => {
         if (!concValid || saving || !workspace) return
         setSaving(true)
         try {
           await post('/autowonder/config', { workspace, concurrency: concParsed })
           toast(t('msg.saved')); setEditing(false); setInput(null)
-          loadWs(); if (onGlobalSaved) onGlobalSaved()
+          loadWs(); loadResolved(); if (onGlobalSaved) onGlobalSaved()
         } catch (e) { toast(String(e.message || e)) } finally { setSaving(false) }
       }
       const view = !workspace ? 'waiting' : adminViewState(data, err, !!data && wsList.length === 0 && data.dirMissing === true)
-      const wsRows = wsList.map((w) => h('div', { key: w.path, className: 'aw-wsrow' },
-        h('span', { className: 'nm' }, w.title || w.path, w.path === workspace ? h('span', { className: 'aw-tag', style: { marginLeft: 6 } }, t('admin.ws.currentTag')) : null),
-        h('span', { className: 'aw-sp' }),
-        w.override ? h('span', { className: 'aw-tag warn' }, t('admin.ws.overrideBadge')) : h('span', { className: 'aw-pill off' }, h('i'), t('admin.ws.inherit')),
-        h('span', { className: 'val' },
-          w.override ? String(resolvedConcurrency(gConc, w.override)) : `${gText} `,
-          !w.override && h('span', { className: 'mut' }, `（${t('admin.ws.inherit')}）`)),
-        h('button', { type: 'button', className: 'aw-btn sm', disabled: true, title: t('admin.ws.overrideHint') }, w.override ? t('admin.ws.editOverride') : t('admin.ws.setOverride'))))
+      const rowParsed = Number(String(inputWs ?? '').trim())
+      const rowValid = Number.isInteger(rowParsed) && rowParsed >= 1 && rowParsed <= 99
+      const wsRows = wsList.map((w) => h('div', { key: w.path, className: 'aw-wsrow', style: { flexDirection: 'column', alignItems: 'stretch', gap: 6 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+          h('span', { className: 'nm' }, w.title || w.path, w.path === workspace ? h('span', { className: 'aw-tag', style: { marginLeft: 6 } }, t('admin.ws.currentTag')) : null),
+          h('span', { className: 'aw-sp' }),
+          w.override ? h('span', { className: 'aw-tag warn' }, t('admin.ws.overrideBadge')) : h('span', { className: 'aw-pill off' }, h('i'), t('admin.ws.inherit')),
+          h('span', { className: 'val' },
+            w.override ? String(resolvedConcurrency(gConc, w.override)) : `${gText} `,
+            !w.override && h('span', { className: 'mut' }, `（${t('admin.ws.inherit')}）`))),
+        editingWs === w.path
+          ? h('div', { className: 'aw-inline' },
+              h('input', { className: 'aw-input', type: 'number', min: 1, max: 99, step: 1, 'aria-label': `${t('admin.ws.overrideActive')} · ${w.title || w.path}`, value: inputWs ?? '', onChange: (e) => setInputWs(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter' && rowValid) saveWsRow(w); if (e.key === 'Escape') { setEditingWs(null); setInputWs(null) } } }),
+              h('button', { type: 'button', className: 'aw-btn sm primary', disabled: !rowValid || savingWs, title: rowValid ? undefined : t('admin.ws.badConc'), onClick: () => saveWsRow(w) }, savingWs ? '…' : t('settings.conc.save')),
+              h('button', { type: 'button', className: 'aw-btn sm', onClick: () => { setEditingWs(null); setInputWs(null); setRowErr(null) } }, t('detail.cancel')),
+              !rowValid && h('span', { className: 'aw-rowerr' }, t('admin.ws.badConc')),
+              rowErr && rowErr.path === w.path ? h('span', { className: 'aw-rowerr' }, rowErr.text) : null)
+          : h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+              h('button', { type: 'button', className: 'aw-btn sm aw-override-open', title: t('admin.ws.overrideActive'), onClick: () => { setEditingWs(w.path); setInputWs(w.override ? String(w.override.concurrency) : ''); setRowErr(null) } }, w.override ? t('admin.ws.editOverride') : t('admin.ws.setOverride')),
+              rowErr && rowErr.path === w.path ? h('span', { className: 'aw-rowerr' }, rowErr.text) : null)))
       const projCard = (p) => {
         const preview = p.preview || {}
         const modes = Array.isArray(p.modeIds) ? p.modeIds : []
@@ -2338,8 +2959,17 @@ const ADMIN_STYLES = `
             wsRows.length === 0 ? h('div', { className: 'aw-hint' }, '—') : wsRows)),
         h('div', { className: 'aw-resolved', role: 'status' },
           h('span', null, t('admin.ws.resolved')),
-          h('b', null, String(Number.isFinite(eff) ? eff : '—')),
-          h('span', { style: { color: 'var(--lb-s)' } }, cur && cur.override ? t('admin.ws.resolvedOverride') : t('admin.ws.resolvedInherit'))),
+          (() => {
+            // 生效层=前端 override??global 本地推导（lead 变更③：与后端 resolved 端点语义一致）；
+            // resolvedPreview（§3.4 端点/保存预览）在场优先，E5 生效公式兜底。
+            const pv = resolvedPreview && (resolvedPreview.override != null || Number.isFinite(resolvedPreview.global)) ? resolvedConcurrency(resolvedPreview.global, resolvedPreview.override) : null
+            const shown = Number.isFinite(pv) ? pv : (Number.isFinite(eff) ? eff : null)
+            const srcTag = resolvedPreview ? (resolvedPreview.via === 'live' ? t('admin.ws.resolvedLive') : t('admin.ws.resolvedLocal')) : ''
+            const layerTag = (resolvedPreview && resolvedPreview.override != null) || (cur && cur.override) ? t('admin.ws.resolvedOverride') : t('admin.ws.resolvedInherit')
+            return h(React.Fragment, null,
+              h('b', null, String(Number.isFinite(shown) ? shown : '—')),
+              h('span', { style: { color: 'var(--lb-s)' } }, `${srcTag ? `${srcTag} · ` : ''}${layerTag}`))
+          })()),
         h('div', { className: 'aw-group', style: { marginTop: 16 } }, t('admin.ws.projects'), h('code', null, t('admin.ws.projectsSub')), h('span', { className: 'aw-rule' }), h('button', { type: 'button', className: 'aw-btn sm primary', onClick: () => toast(t('admin.ws.newProjectToast')) }, t('admin.ws.newProject'))),
         pErr && projects ? h('div', { className: 'aw-state-banner', role: 'status' }, `${t('page.error')}: ${pErr}`) : null,
         pErr && !projects ? h('div', { className: 'aw-errline' }, h('span', { className: 'em' }, '✕'), h('span', null, pErr), h('span', { className: 'aw-sp' }), h('button', { type: 'button', className: 'aw-btn sm', onClick: loadProjects }, t('page.retry'))) : null,
@@ -2857,7 +3487,9 @@ const ADMIN_STYLES = `
       // resolveSortPref（排序读侧优先级，DR-6）——test/board-tabs.test.js 消费。
       // WI-2026-0073：追加 projectSummaryOf/modesSummaryOf/ticketOnlyBadges（汇总行+徽章收编）。
         // WI-2027-0004：追加 admin 三页纯函数面 + 合成夹具（契约 E1–E5 字段结构；test/admin-client.test.js 消费）。
-        __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf, SORT_DIMS, SORT_DIRS, DEFAULT_SORT_DIM, DEFAULT_SORT_DIR, DEFAULT_SORT_PREF, normalizeSortPref, ticketIdSuffix, compareTicketIds, compareTicketsByDim, sortGroupedTicketsDimDir, LANE_DEFS, FILTER_ALL, FILTER_ENUMS, normalizeFilter, groupedLanesOf, projectSummaryOf, projectGroupsOf, modesSummaryOf, ticketOnlyBadges, TABS, TAB_IDS, normalizeTab, sortPrefFromConfig, resolveSortPref, ADMIN_DATA_MODE, ADMIN_AGENT_ID_RE, ADMIN_GROUP_CLS, ADMIN_STATUS_CLS, ADMIN_TABS, ADMIN_TAB_IDS, normalizeAdminTab, adminStatusCls, adminAvatarChar, adminSizeMeta, adminAgentsView, adminCounts, adminSkillsByCategory, resolvedConcurrency, squadUseOf, adminViewState, isRouteNotFound, SYNTH_AGENTS, SYNTH_SKILLS, SYNTH_SQUADS, SYNTH_WORKSPACES, adminSynthetic, adminSyntheticAgentDetail },
+        __pure: { SORT_MODES, DEFAULT_SORT_MODE, normalizeSortMode, compareTickets, sortGroupedTickets, buildUsageMap, abbrevTokens, openGapTotalOf, SORT_DIMS, SORT_DIRS, DEFAULT_SORT_DIM, DEFAULT_SORT_DIR, DEFAULT_SORT_PREF, normalizeSortPref, ticketIdSuffix, compareTicketIds, compareTicketsByDim, sortGroupedTicketsDimDir, LANE_DEFS, FILTER_ALL, FILTER_ENUMS, normalizeFilter, groupedLanesOf, projectSummaryOf, projectGroupsOf, modesSummaryOf, ticketOnlyBadges, TABS, TAB_IDS, normalizeTab, sortPrefFromConfig, resolveSortPref, ADMIN_DATA_MODE, ADMIN_AGENT_ID_RE, ADMIN_GROUP_CLS, ADMIN_STATUS_CLS, ADMIN_TABS, ADMIN_TAB_IDS, normalizeAdminTab, adminStatusCls, adminAvatarChar, adminSizeMeta, adminAgentsView, adminCounts, adminSkillsByCategory, resolvedConcurrency, squadUseOf, adminViewState, isRouteNotFound, SYNTH_AGENTS, SYNTH_SKILLS, SYNTH_SQUADS, SYNTH_WORKSPACES, adminSynthetic, adminSyntheticAgentDetail,
+        // WI-2027-0011：追加二期写面（契约 §3.1–3.4 seam + 合成写 stub + 五段表单化纯函数；test/admin-write.test.js 消费）。
+        ADMIN_WRITE_MODE, adminWriteModeApi, adminWriteSynthetic, adminSynthReset, SYNTH_MTIME, SYNTH_BUILTIN_SQUADS, adminWorkspaceFromPath, resolvedGlobalOf, payloadOverrideOf, resolvedValueOf, adminWriteErrorText, ADMIN_FM_KEYS, ADMIN_SECTION_ANCHORS, adminAgentBuildFile, adminAgentWithStatus, adminFmWithFields, adminValidateAgentContent, adminSplitAgentBody, adminJoinAgentBody, adminDiffLines, adminDiffCompact, adminSquadYamlDraft, adminSquadPreflight, adminParseYamlListBlock },
     }
   },
 })

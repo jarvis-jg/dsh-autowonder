@@ -103,12 +103,17 @@ test('optional-row domains cover every subpath the board client consumes', () =>
   // 入 main，E1–E5 五个子路径全部落行域——ADMIN_PENDING 待后端集合清空，断言收紧为「全量消费点必须
   // 落行域」。ADMIN_DATA_MODE=auto 前端兜底仍在（test/admin-client.test.js isRouteNotFound 锁定），
   // 留待 integrate 票联调切 live 后退役。
+  // WI-2027-0011 二期写面（本票 frontend，与 backend WI-2027-0010 并行）：client 消费 PUT /squad
+  // （契约 §3.2）+ GET/PUT /workspace-config（§3.3）——backend 票将随写面路由把两条并入
+  // ROW_SUBS.admin（lib/routes.js，本票禁碰）。沿用上方 ADMIN_PENDING 先例重开 PHASE2_PENDING
+  // 待后端集合：并行窗口内豁免、integrate 票联调收口（两票合并后）必须清空恢复全量断言。
+  const PHASE2_PENDING = new Set(['/squad', '/workspace-config'])
   const client = readFileSync(join(ROOT, 'client.js'), 'utf8')
   const subs = new Set([...client.matchAll(/\/autowonder\/([a-z-]+)/g)].map((m) => `/${m[1]}`))
   const served = new Set([...mainRowSubs(), ...Object.values(ROW_SUBS).flatMap((s) => [...s])])
-  const unserved = [...subs].filter((s) => !served.has(s))
+  const unserved = [...subs].filter((s) => !served.has(s) && !PHASE2_PENDING.has(s))
   assert.deepEqual(unserved, [],
-    `client 消费的子路径必须全部落进某个行域（backend admin 行域已落地，待后端集合已清空）：缺 ${unserved.join(', ')}`)
+    `client 消费的子路径必须全部落进某个行域（backend admin 行域已落地；二期写面两条在 PHASE2_PENDING 待 WI-2027-0010 并入 ROW_SUBS.admin）：缺 ${unserved.join(', ')}`)
 })
 
 test('handle honours the allow guard: optional-row subpaths 404 on the main row, pass on their own row', async () => {
