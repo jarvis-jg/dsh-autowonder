@@ -232,7 +232,7 @@ const get = (sub, query = '', deps, allow = ROW_SUBS.admin) =>
 /* ───────────── 行域（无假开关） ───────────── */
 
 test('ROW_SUBS.admin covers exactly the five read-only + three write admin subpaths; main row never serves them', () => {
-  assert.deepEqual([...ROW_SUBS.admin].sort(), ['/agent', '/agents', '/config/resolved', '/skills', '/squad', '/squads', '/workspaces', '/workspace-config'])
+  assert.deepEqual([...ROW_SUBS.admin].sort(), ['/agent', '/agents', '/config/resolved', '/skills', '/squad', '/squads', '/workspace-config', '/workspaces'])
   for (const sub of ROW_SUBS.admin) assert.ok(!mainRowSubs().has(sub), `主行不得兜底 admin 域：${sub}`)
 })
 

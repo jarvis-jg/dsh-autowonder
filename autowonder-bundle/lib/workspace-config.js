@@ -10,12 +10,19 @@
  *   （拒显不清，0014 纪律绝不静默清空）；normalize 只认 concurrency（1..99，autowonder-config
  *   同口径），缺失/无字段/越界 → override=null → 生效=全局。
  * - 生效计算 resolvedConcurrency(global, override)=override?.concurrency ?? global（纯函数，
- *   一期只读展示；写链=二期契约占位不实施）。
+ *   两面单测）。
+ * - WI-2027-0010 写半 saveWorkspaceOverride（PUT /workspace-config，契约 §3.3）：withLock +
+ *   部分覆盖 merge（只写提供的键，文件其余键原样保留；**全局 config.json 恒不动**——分层写链
+ *   只碰覆盖层）。先读后写：既有文件损坏/顶层非对象 → ERR_CONFIG_CORRUPT 拒覆盖（绝不静默
+ *   清空）；并发值写侧严格复用 validateConfigPatch（ERR_CONFIG_BAD_CONCURRENCY，1..99），
+ *   concurrency 缺失 → ERR_BAD_PARAMS（契约 §4 必缺参）。响应带 effectiveAfterRestart:false
+ *   ——配置类即时生效（契约 §3 注「配置类即时生效」如实呈现，角色/流水线才重启生效）。
  */
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { CONCURRENCY_MIN, CONCURRENCY_MAX } from './autowonder-config.js'
+import { withLock, atomicWrite } from './ticket-store.js'
+import { CONCURRENCY_MIN, CONCURRENCY_MAX, validateConfigPatch } from './autowonder-config.js'
 
 /** 工作空间覆盖层文件名（新文件，避开旧迁移链 autowonder.json）。 */
 export const WORKSPACE_CONFIG_FILENAME = 'autowonder.workspace.json'
@@ -47,4 +54,35 @@ export async function readWorkspaceOverride(ws) {
   const c = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw.concurrency : undefined
   const override = Number.isInteger(c) && c >= CONCURRENCY_MIN && c <= CONCURRENCY_MAX ? { concurrency: c } : null
   return { file, fileMissing: false, override }
+}
+
+/**
+ * 覆盖写半（契约 §3.3）：响应 { ok:true, workspace, file, fileMissing:false,
+ * override:{concurrency}, effectiveAfterRestart:false }。
+ */
+export async function saveWorkspaceOverride(ws, patch, io = {}) {
+  const src = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {}
+  if (src.concurrency === undefined) {
+    throw new Error('ERR_BAD_PARAMS: concurrency required（PUT /workspace-config body 需 {concurrency}，契约 §3.3）')
+  }
+  const { concurrency } = validateConfigPatch({ concurrency: src.concurrency }) // 1..99 严格 → ERR_CONFIG_BAD_CONCURRENCY
+  return withLock(`config:ws-override:${ws}`, async () => {
+    const file = workspaceConfigPath(ws)
+    let cur = {}
+    if (existsSync(file)) {
+      let raw
+      try {
+        raw = JSON.parse(await readFile(file, 'utf8'))
+      } catch (e) {
+        throw new Error(`ERR_CONFIG_CORRUPT: 工作空间覆盖配置 ${WORKSPACE_CONFIG_FILENAME} 解析失败：${e.message}（请人工修复后再写，避免静默清空数据）`)
+      }
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new Error(`ERR_CONFIG_CORRUPT: 工作空间覆盖配置 ${WORKSPACE_CONFIG_FILENAME} 顶层应为对象`)
+      }
+      cur = raw
+    }
+    const next = { ...cur, concurrency } // 部分覆盖 merge：只写提供的键，其余原样保留（全局默认不动）
+    await atomicWrite(file, `${JSON.stringify(next, null, 2)}\n`, io)
+    return { ok: true, workspace: ws, file, fileMissing: false, override: { concurrency }, effectiveAfterRestart: false }
+  })
 }

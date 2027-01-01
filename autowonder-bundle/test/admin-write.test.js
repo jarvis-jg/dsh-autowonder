@@ -125,7 +125,7 @@ test('writeAgent 备份失败即停 → ERR_BACKUP_FAIL（.bak 目录占位；�
     const before = await readFile(file, 'utf8')
     await mkdir(`${file}.bak`) // 备份目标被目录占位 → copyFileSync 必败
     await assert.rejects(() => writeAgent(ws, 'backend-dev', { content: VALID_PERSONA.replace('精准。', '新。') }), errStartsWith('ERR_BACKUP_FAIL'))
-    await noSideEffect(ws, file, before)
+    assert.equal(await readFile(file, 'utf8'), before, '备份失败即停=文件字节不变（绝不无备份改写）')
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
 
@@ -389,12 +389,15 @@ test('row-mount 解析 PUT body（契约 PUT 端点带 JSON body）：body 到�
     const handler = ctx.__spec.handler
     const chunks = []
     const res = { statusCode: 0, headers: {}, setHeader() {}, end(b) { chunks.push(b) } }
-    const bodyText = JSON.stringify({ content: VALID_PERSONA })
+    const marked = VALID_PERSONA.replace('插件服务端文件面', 'mount-put-marker')
+    const bodyText = JSON.stringify({ content: marked })
     const req = { method: 'PUT', url: `/autowonder/agent?id=backend-dev&workspace=${encodeURIComponent(ws)}`, [Symbol.asyncIterator]: async function* () { yield Buffer.from(bodyText) } }
     await handler(req, res, { principal: { kind: 'owner' } })
     const body = JSON.parse(chunks[0])
-    // body 已解析 → content 过形态校验 → 走到「目标文件不存在」判别（tmp 夹具无该角色名）；
-    // 若 PUT body 未解析 → content=undefined → ERR_AGENT_BAD_BODY。
-    assert.ok(body.error.startsWith('ERR_AGENT_NOT_FOUND'), `PUT body 必须被 row-mount 解析（实得：${body.error}）`)
+    // body 已解析 → writeAgent 成功（夹具存在 backend-dev.md）→ 200 ok + 文件落 marker；
+    // 若 PUT body 未解析 → content=undefined → 400 ERR_AGENT_BAD_BODY。
+    assert.equal(res.statusCode, 200, `PUT body 必须被 row-mount 解析（未解析则 400 BAD_BODY；实得 ${res.statusCode}）`)
+    assert.equal(body.ok, true)
+    assert.ok((await readFile(join(ws, '.agents', 'roles', 'backend-dev.md'), 'utf8')).includes('mount-put-marker'), '写面经挂载端到端落地')
   } finally { await rm(ws, { recursive: true, force: true }) }
 })

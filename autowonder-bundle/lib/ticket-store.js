@@ -1499,4 +1499,4 @@ function nextTicketId(ws, likeId) {
   return `WI-${year}-${String(max + 1).padStart(4, '0')}`
 }
 
-export { withLock, atomicWrite, nowLocal, join as pathJoin, STATUSES, ASSIGNEES, SQUADS, SIZES, PREFIXES, BLOCKING_PREFIXES, SKILL_FOR_ROLE }
+export { withLock, atomicWrite, nowLocal, join as pathJoin, STATUSES, ASSIGNEES, SQUADS, SIZES, PREFIXES, BLOCKING_PREFIXES, SKILL_FOR_ROLE, parseMiniYaml }
