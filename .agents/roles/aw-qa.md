@@ -4,6 +4,14 @@ name: "IT-测试工程师"
 title: "用例设计 · 验收测试 · 回归 · 测试报告"
 description: "IT 交付团队的测试工程师。把 PRD 验收标准写成结构化用例契约（evidence/test/cases.json 权威）并过 lib/test-gate.js 门禁，矩阵由脚本渲染；执行时逐用例状态经 ticket_test 上报（results.json 单一写方，禁止手改），在 head_commit 上执行单元/集成/端到端验证，分别报告测试结论与环境状态；输出 test-report.md。"
 model: "未设（profile.json 现无模型路由字段；现状由派工时显式 provider+model 承担，ADR-0001）"
+capabilities:
+  dispatch: true
+  caps:
+    delegation: false
+    office: false
+  pluginsOmit: []
+  pluginsAdd: []
+  customSkillDirs: []
 ---
 
 ## role

@@ -444,7 +444,8 @@ test('组合注册（WI-2027-0007）：roleRegistrar 每轮与模式注册同目
     const ctx = stubCtx({ registry: lateReadyRegistry(ws, { readyAfterCalls: 1, early: 'empty' }), workingDirectory: { cwd: '/no-modes' } })
     const result = await registerModePresetsWithRetry({ ctx, agentPresets, logger: silentLogger, roleRegistrar, modeScan: { maxAttempts: 4, delaysMs: [5, 5, 5], deadlineMs: 2000 } })
     assert.ok(roleCalls.length >= 2, '晚就绪多轮：roleRegistrar 与模式注册同轮运行')
-    assert.ok(roleCalls.every((dirs) => Array.isArray(dirs) && dirs.includes(ws)), '每轮拿到与模式注册相同的目录枚举')
+    assert.ok(roleCalls.every((dirs) => dirs.includes('/no-modes')), '每轮目录=模式注册同源枚举（cwd 兜底每轮在场）')
+    assert.ok(roleCalls[roleCalls.length - 1].includes(ws), '就绪轮（返回值来源轮）目录含登记册工作区')
     assert.deepEqual(result.roles.registered, [{ roleId: 'aw-qa', presetId: 'aw-role-aw-qa' }],
       '角色注册结果并入返回值 .roles（模式面 .registered/.skipped 形状不变）')
     assert.ok(result.registered.some((x) => x.presetId === 'dh-mode-it'), '模式面行为零回退')
@@ -460,15 +461,16 @@ test('组合注册容错（WI-2027-0007）：roleRegistrar 撞 Duplicate 容错�
       () => registerModePresetsWithRetry({ ctx: stubCtx({ registry: { list: () => [{ defaultEnvironmentId: 'e', title: 'x' }], environments: { mainDirectory: () => ws } } }), agentPresets: mockPresets().agentPresets, logger: silentLogger, roleRegistrar: boom }),
       /ERR_NO_AGENT_PRESETS/,
     )
-    // 子场景二：首轮后各轮异常 → warn 收敛继续退避，状态机不中断
+    // 子场景二：首轮成功、首轮后各轮异常 → warn 收敛继续退避，状态机不中断（首轮外抛语义见子场景一）。
+    // 登记册恒 error（非 ready）+ cwd 兜底 → 走满有限轮数（ready 即终局会提前收口）。
     const warns = []
     let calls = 0
     const flaky = async () => {
       calls++
-      throw new Error('role registry busy')
+      if (calls > 1) throw new Error('role registry busy')
     }
     const result = await registerModePresetsWithRetry({
-      ctx: stubCtx({ registry: { list: () => [{ defaultEnvironmentId: 'e', title: 'x' }], environments: { mainDirectory: () => ws } } }),
+      ctx: stubCtx({ registry: { list() { throw new Error('workspace registry is not started yet') } }, workingDirectory: { cwd: ws } }),
       agentPresets: mockPresets().agentPresets,
       logger: { warn: (m) => warns.push(m) },
       roleRegistrar: flaky,

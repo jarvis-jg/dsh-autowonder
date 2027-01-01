@@ -138,16 +138,18 @@ test('parseRoleCapabilities：嵌套声明解析 + 缺省全开（减法式缺�
   assert.equal(bare.dispatch, false, '无声明 → 不注册（显式加入制）')
   assert.deepEqual(bare.caps, { delegation: true, planning: true, schedule: true, webSearch: true, office: true })
 
-  // 部分裁剪：只声明 office:false → 其余全开
-  const partial = parseRoleCapabilities('---\nid: y\n---\ncapabilities:\n  dispatch: true\n  caps:\n    office: false\n')
+  // 部分裁剪：只声明 office:false → 其余全开（声明必须在 frontmatter 内——闭合 --- 之后的正文声明不认）
+  const partial = parseRoleCapabilities('---\nid: y\ncapabilities:\n  dispatch: true\n  caps:\n    office: false\n---\n')
   assert.deepEqual(partial.caps, { delegation: true, planning: true, schedule: true, webSearch: true, office: false })
+  const inBody = parseRoleCapabilities('---\nid: y2\n---\ncapabilities:\n  dispatch: true\n  caps:\n    office: false\n')
+  assert.equal(inBody.dispatch, false, 'frontmatter 外的正文声明不认（声明随角色文件 frontmatter 走）')
 
   // 非法字面量忽略回缺省（只有精确 true/false 计数）
-  const junk = parseRoleCapabilities('---\nid: z\n---\ncapabilities:\n  dispatch: true\n  caps:\n    delegation: "no"\n')
+  const junk = parseRoleCapabilities('---\nid: z\ncapabilities:\n  dispatch: true\n  caps:\n    delegation: "no"\n---\n')
   assert.equal(junk.caps.delegation, true)
 
   // 非 dispatch 值（如 dispatch: false / 缺键）→ 不注册
-  const off = parseRoleCapabilities('---\nid: w\n---\ncapabilities:\n  dispatch: false\n')
+  const off = parseRoleCapabilities('---\nid: w\ncapabilities:\n  dispatch: false\n---\n')
   assert.equal(off.dispatch, false)
 
   // 非字符串/空文本不抛
@@ -156,13 +158,13 @@ test('parseRoleCapabilities：嵌套声明解析 + 缺省全开（减法式缺�
 })
 
 test('parseRoleCapabilities：pluginsOmit 内联数组解析 + 非法 slug 元素剔除 + pluginsAdd 解析在场', () => {
-  const text = '---\nid: p\n---\ncapabilities:\n  dispatch: true\n  pluginsOmit: [tool-web, "tool-document"]\n  pluginsAdd: [future-plugin]\n  customSkillDirs: [/tmp/skills-a]\n'
+  const text = '---\nid: p\ncapabilities:\n  dispatch: true\n  pluginsOmit: [tool-web, "tool-document"]\n  pluginsAdd: [future-plugin]\n  customSkillDirs: [/tmp/skills-a]\n---\n'
   const decl = parseRoleCapabilities(text)
   assert.deepEqual(decl.pluginsOmit, ['tool-web', 'tool-document'])
   assert.deepEqual(decl.pluginsAdd, ['future-plugin'])
   assert.deepEqual(decl.customSkillDirs, ['/tmp/skills-a'])
   // 非法 slug 剔除（pluginsOmit 必须是合法插件 id 式样）
-  const junk = parseRoleCapabilities('---\nid: q\n---\ncapabilities:\n  dispatch: true\n  pluginsOmit: [ok-id, "bad id!"]\n')
+  const junk = parseRoleCapabilities('---\nid: q\ncapabilities:\n  dispatch: true\n  pluginsOmit: [ok-id, "bad id!"]\n---\n')
   assert.deepEqual(junk.pluginsOmit, ['ok-id'])
 })
 
