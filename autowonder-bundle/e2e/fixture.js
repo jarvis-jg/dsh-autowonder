@@ -9,10 +9,58 @@
  * - projects.json / modes.json            各 1 条（面板列表非空断言）
  * - squads/standard.json                  看板分组需要 squads 可加载
  * - autowonder.json                       配置页分区②③回显（并发度 7）
+ * - WI-2027-0005 — admin 真源树只读拷贝（联调后 E1-E5 吃真实数据）：.agents/roles/*.md（14 角色）、
+ *   .dsh/skills/<dir>/SKILL.md（24 包；references 无 SKILL.md → resource 口径保留）、squads/*.yaml
+ *   （5 文件真源）——拷贝源=bundle 所在工作区根（本仓 layout），只读不触碰真实数据；真源树在场时
+ *   撤 fixture 自建 standard.json（避免文件源 6/内置 3 破坏 4 内置+5 文件=9 的 AC-9 对账）。
  */
-import { mkdir, writeFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { copyFile, mkdir, readdir, writeFile, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
+
+/** bundle 所在工作区根（e2e/ 的上一级再上一级）——admin 真源树锚点。 */
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+/**
+ * WI-2027-0005 — admin 三真源树只读拷贝进 fixture（逐字节副本，sizeBytes 与真源一致）。
+ * 真源树缺席（外来环境）时静默跳过 → 回落 0004 合成锚点语义，既有断言面不炸。
+ * @returns {Promise<number>} 拷贝文件数（诊断用，0=真源缺席走合成回落）。
+ */
+async function enrichAdminTrees(ws) {
+  let copied = 0
+  for (const [rel, filter] of [
+    ['.agents/roles', (f) => f.endsWith('.md')],
+    ['squads', (f) => /\.(ya?ml)$/i.test(f)],
+  ]) {
+    const srcDir = join(REPO_ROOT, rel)
+    if (!existsSync(srcDir)) continue
+    await mkdir(join(ws, rel), { recursive: true })
+    for (const f of await readdir(srcDir)) {
+      if (!filter(f)) continue
+      await copyFile(join(srcDir, f), join(ws, rel, f))
+      copied += 1
+    }
+  }
+  // 技能树：每目录只拷 SKILL.md（skills-store 只读 SKILL.md）；references 无 → resource 口径保留
+  const skillsSrc = join(REPO_ROOT, '.dsh/skills')
+  if (existsSync(skillsSrc)) {
+    const dstRoot = join(ws, '.dsh/skills')
+    await mkdir(dstRoot, { recursive: true })
+    for (const d of await readdir(skillsSrc, { withFileTypes: true })) {
+      if (!d.isDirectory()) continue
+      await mkdir(join(dstRoot, d.name), { recursive: true })
+      const entry = join(skillsSrc, d.name, 'SKILL.md')
+      if (existsSync(entry)) { await copyFile(entry, join(dstRoot, d.name, 'SKILL.md')); copied += 1 }
+    }
+  }
+  // 真源 squads yaml 已落位 → 撤 fixture 自建 standard.json（AC-9 对账：4 内置+5 文件=9）
+  if (copied > 0 && existsSync(join(ws, 'squads', 'standard.json'))) {
+    await rm(join(ws, 'squads', 'standard.json'))
+  }
+  return copied
+}
 
 const NOW = '2026-12-29T12:00:00+08:00'
 
@@ -122,6 +170,7 @@ export async function makeFixtureWorkspace(root) {
       steps: ['clarifying', 'design+plan', 'implement', 'reviewing', 'testing', 'releasing'],
       roles: ['pm', 'dev', 'reviewer', 'qa', 'release'],
     }, null, 1))
+    await enrichAdminTrees(ws) // WI-2027-0005：admin 真源树（真源缺席静默跳过，回落合成锚点语义）
     return ws
   } catch (err) {
     await rm(ws, { recursive: true, force: true }) // 半建即焚（AC5：失败路径也不残留 tmp）

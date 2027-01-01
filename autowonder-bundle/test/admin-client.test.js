@@ -59,8 +59,8 @@ test('F1/A-2 挂载：ADMIN_TABS 四页签 + normalizeAdminTab 白名单守卫',
   assert.deepEqual(rowsOff.map((x) => x.id), ['settings'])
 })
 
-test('F1 合成数据模式：auto = 404 回落合成（404 识别纯函数）', () => {
-  assert.equal(pure.ADMIN_DATA_MODE, 'auto')
+test('WI-2027-0005 联调收口：live = 只走真实端点（404 识别保留为 auto 回落纯函数面）', () => {
+  assert.equal(pure.ADMIN_DATA_MODE, 'live')
   assert.equal(pure.isRouteNotFound(new Error('HTTP 404')), true)
   assert.equal(pure.isRouteNotFound(new Error('not found')), true) // routes.js:529/836 wire 串（实读）
   assert.equal(pure.isRouteNotFound(new Error('ERR_X: 400')), false)

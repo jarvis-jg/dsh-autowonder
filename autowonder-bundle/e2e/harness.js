@@ -2,7 +2,7 @@
  * WI-2026-0106 — 本地 E2E harness：仿真宿主 webServer + 浏览器侧 ModuleLoader/slots/locale 仿真。
  *
  * 原则：测的是**真的 bundle 代码**——
- * - 服务端：lib/routes.js 的 handleSafe/defaultDeps + 四个可选行 rows/*.js 真链路，只把
+ * - 服务端：lib/routes.js 的 handleSafe/defaultDeps + 五个可选行 rows/*.js 真链路，只把
  *   ctx.get('workspaceRegistry') 锚到 tmp fixture（workspace 参数透传先例：routes.js
  *   defaultWorkspace/listWorkspaces 读 v3 注册表，WI-2026-0074 注释实读）。
  * - 客户端：bundle/client.js 原样加载（Node 与浏览器两侧都只 provide 'react'，取自
@@ -18,6 +18,9 @@ import { apply as applyProjects } from '../rows/projects.js'
 import { apply as applyModes } from '../rows/modes.js'
 import { apply as applyBacklog } from '../rows/backlog.js'
 import { apply as applySettings } from '../rows/settings.js'
+// WI-2027-0005 — admin 行域挂载（0003 QA D-1 遗留测试基建缺口收口：此前 harness 未挂
+// autowonder-admin，admin 三页冒烟只能吃前端合成回落；补挂后 E2E 直吃真实 E1-E5 生产链路）
+import { apply as applyAgents } from '../rows/agents.js'
 
 const E2E_DIR = dirname(fileURLToPath(import.meta.url))
 const BUNDLE_DIR = dirname(E2E_DIR)
@@ -36,6 +39,24 @@ function withWindowStub() {
   return captured
 }
 
+/* WI-2027-0005 — 模块级捕获缓存：ESM import 缓存使 client.js/react chunks 只在进程内
+ * 执行一次，原实现二次 startHarness 捕获为空（「window 桩失灵？」）——同进程多 harness
+ * 实例是联调探针（0005 tmp mini-harness 多场景）的刚需。首捕获后复用同一 bundleSpec/
+ * reactAgg 元数据；factory 仍每实例重执行（插件实例互相独立，chunkCache 每实例新建）。 */
+let bundleSpecs = null
+async function captureBundleSpecs() {
+  if (bundleSpecs) return bundleSpecs
+  const captured = withWindowStub()
+  await import(pathToFileURL(join(BUNDLE_DIR, 'client.js')).href)
+  for (const chunk of REACT_CHUNKS) await import(pathToFileURL(join(REACT_DIR, chunk)).href)
+  bundleSpecs = {
+    captured,
+    bundleSpec: captured.find((s) => s && s.id === BUNDLE_ID),
+    reactAgg: captured.find((s) => s && s.id === UI_REACT_ID && s.provides),
+  }
+  return bundleSpecs
+}
+
 /**
  * 起 harness 服务。返回 { url, panels, deps, close }。
  * @param {{ workspace: string, port?: number, registry?: object }} opts workspace=tmp fixture 工作区绝对路径。
@@ -45,12 +66,8 @@ function withWindowStub() {
 export async function startHarness({ workspace, port = 0, registry } = {}) {
   if (!workspace) throw new Error('startHarness: workspace required')
 
-  // ── 1) Node 侧加载 chunk（先装 window 桩，再 import；factory 按 require 语义手动执行）──
-  const captured = withWindowStub()
-  await import(pathToFileURL(join(BUNDLE_DIR, 'client.js')).href)
-  for (const chunk of REACT_CHUNKS) await import(pathToFileURL(join(REACT_DIR, chunk)).href)
-  const bundleSpec = captured.find((s) => s && s.id === BUNDLE_ID)
-  const reactAgg = captured.find((s) => s && s.id === UI_REACT_ID && s.provides)
+  // ── 1) Node 侧加载 chunk（window 桩捕获一次模块级缓存；factory 按 require 语义手动执行）──
+  const { captured, bundleSpec, reactAgg } = await captureBundleSpecs()
   if (!bundleSpec || typeof bundleSpec.factory !== 'function') throw new Error('harness: bundle client.js 未捕获（window 桩失灵？）')
   if (!reactAgg) throw new Error('harness: react aggregator 未捕获')
 
@@ -133,10 +150,10 @@ export async function startHarness({ workspace, port = 0, registry } = {}) {
   }
   routes.push({ path: '/autowonder', handler: mainHandler })
 
-  // 真模块 apply：bundle 主行（面板注册）+ 四个可选行（路由前缀注册）
+  // 真模块 apply：bundle 主行（面板注册）+ 五个可选行（路由前缀注册）
   const mod = bundleSpec.factory(requireFor(REACT_DIR))
   mod.apply(ctx)
-  applyProjects(ctx); applyModes(ctx); applyBacklog(ctx); applySettings(ctx)
+  applyProjects(ctx); applyModes(ctx); applyBacklog(ctx); applySettings(ctx); applyAgents(ctx)
 
   // ── 3) node:http 服务：静态 harness 页 + 路由表分发 ──
   const sockets = new Set()

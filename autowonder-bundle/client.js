@@ -1033,7 +1033,7 @@ const ADMIN_STYLES = `
      * 24+1 技能 / 9 流水线；软引用=角色文件 grep 实测；全局并发读真实 GET /config）。
      * ADMIN_DATA_MODE：'live'=只走真实端点；'synthetic'=只走合成；'auto'=端点 404（行域未上/
      * 关行，契约 §0）回落合成，其余错误照实抛——integrate 票联调后切 'live'。 */
-    const ADMIN_DATA_MODE = 'auto'
+    const ADMIN_DATA_MODE = 'live' // WI-2027-0005 联调收口：autowonder-admin 行域已合入 main，切 live 只走真实 E1-E5；合成层（SYNTH_*/adminSynthetic）保留为测试面与历史回落代码
     const ADMIN_AGENT_ID_RE = /^[a-z][a-z0-9-]*$/
     const ADMIN_GROUP_CLS = { it: 'it', dental: 'dt', common: 'cm' }
     const ADMIN_STATUS_CLS = { active: 'run', retired: 'ret', disabled: 'off' }
