@@ -429,3 +429,53 @@ test('卸载即止（0136 禁常驻）：effect 清理后不再产生重试轮�
     assert.equal(registerCalls.length, after, '卸载后无新重试轮（定时器已清，无常驻）')
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
+
+/* ───────────── WI-2027-0007 — 角色预设注册组合（roleRegistrar 复用同一重试状态机） ───────────── */
+
+test('组合注册（WI-2027-0007）：roleRegistrar 每轮与模式注册同目录运行，结果并入 lastResult.roles', async () => {
+  const ws = await tmpModeWs([IT_MODE_0136, NURSE_MODE_0136], ROLES_0136)
+  try {
+    const { agentPresets } = mockPresets()
+    const roleCalls = []
+    const roleRegistrar = async (deps) => {
+      roleCalls.push(deps.workspaces)
+      return { registered: [{ roleId: 'aw-qa', presetId: 'aw-role-aw-qa' }], skipped: [] }
+    }
+    const ctx = stubCtx({ registry: lateReadyRegistry(ws, { readyAfterCalls: 1, early: 'empty' }), workingDirectory: { cwd: '/no-modes' } })
+    const result = await registerModePresetsWithRetry({ ctx, agentPresets, logger: silentLogger, roleRegistrar, modeScan: { maxAttempts: 4, delaysMs: [5, 5, 5], deadlineMs: 2000 } })
+    assert.ok(roleCalls.length >= 2, '晚就绪多轮：roleRegistrar 与模式注册同轮运行')
+    assert.ok(roleCalls.every((dirs) => Array.isArray(dirs) && dirs.includes(ws)), '每轮拿到与模式注册相同的目录枚举')
+    assert.deepEqual(result.roles.registered, [{ roleId: 'aw-qa', presetId: 'aw-role-aw-qa' }],
+      '角色注册结果并入返回值 .roles（模式面 .registered/.skipped 形状不变）')
+    assert.ok(result.registered.some((x) => x.presetId === 'dh-mode-it'), '模式面行为零回退')
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
+
+test('组合注册容错（WI-2027-0007）：roleRegistrar 撞 Duplicate 容错对齐——首轮异常外抛、后台轮 warn 不中断', async () => {
+  const ws = await tmpModeWs([IT_MODE_0136], ROLES_0136)
+  try {
+    // 子场景一：首轮 roleRegistrar 异常 → 外抛（与模式注册首轮语义对称）
+    const boom = async () => { throw new Error('ERR_NO_AGENT_PRESETS: mock') }
+    await assert.rejects(
+      () => registerModePresetsWithRetry({ ctx: stubCtx({ registry: { list: () => [{ defaultEnvironmentId: 'e', title: 'x' }], environments: { mainDirectory: () => ws } } }), agentPresets: mockPresets().agentPresets, logger: silentLogger, roleRegistrar: boom }),
+      /ERR_NO_AGENT_PRESETS/,
+    )
+    // 子场景二：首轮后各轮异常 → warn 收敛继续退避，状态机不中断
+    const warns = []
+    let calls = 0
+    const flaky = async () => {
+      calls++
+      throw new Error('role registry busy')
+    }
+    const result = await registerModePresetsWithRetry({
+      ctx: stubCtx({ registry: { list: () => [{ defaultEnvironmentId: 'e', title: 'x' }], environments: { mainDirectory: () => ws } } }),
+      agentPresets: mockPresets().agentPresets,
+      logger: { warn: (m) => warns.push(m) },
+      roleRegistrar: flaky,
+      modeScan: { maxAttempts: 3, delaysMs: [5, 5], deadlineMs: 2000 },
+    })
+    assert.equal(calls, 3, '异常轮仍走满有限轮数')
+    assert.match(warns.join('\n'), /角色预设注册轮失败/, '后台轮异常显式 warn')
+    assert.ok(result && Array.isArray(result.registered), '状态机不中断（模式面结果仍返回）')
+  } finally { await rm(ws, { recursive: true, force: true }) }
+})
