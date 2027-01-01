@@ -101,19 +101,17 @@ test('optional-row domains cover every subpath the board client consumes', () =>
   // client.js 的全部 /autowonder/<sub> 消费点（grep 口径）：漏一条 = 关对应行后主行 404 而页签仍在调它。
   // WI-2027-0004 收口（release 合并树，按本测试原注释预定执行）：backend ROW_SUBS.admin 已随 43e9c65
   // 入 main，E1–E5 五个子路径全部落行域——ADMIN_PENDING 待后端集合清空，断言收紧为「全量消费点必须
-  // 落行域」。ADMIN_DATA_MODE=auto 前端兜底仍在（test/admin-client.test.js isRouteNotFound 锁定），
-  // 留待 integrate 票联调切 live 后退役。
-  // WI-2027-0011 二期写面（本票 frontend，与 backend WI-2027-0010 并行）：client 消费 PUT /squad
-  // （契约 §3.2）+ GET/PUT /workspace-config（§3.3）——backend 票将随写面路由把两条并入
-  // ROW_SUBS.admin（lib/routes.js，本票禁碰）。沿用上方 ADMIN_PENDING 先例重开 PHASE2_PENDING
-  // 待后端集合：并行窗口内豁免、integrate 票联调收口（两票合并后）必须清空恢复全量断言。
-  const PHASE2_PENDING = new Set(['/squad', '/workspace-config'])
+  // 落行域」。ADMIN_DATA_MODE=live（0005 联调切 live 收口），合成兜底仅存测试面（admin-client.test.js）。
+  // WI-2027-0011 二期写面窗口曾重开 PHASE2_PENDING（/squad、/workspace-config 待 backend 0010 并入）。
+  // WI-2027-0012 integrate 收口：backend 0010 已并入 main（ROW_SUBS.admin 三写面子路径在场）+
+  // ADMIN_WRITE_MODE 切 live + e2e harness 替身退役 → PHASE2_PENDING 豁免集清空退役，
+  // 恢复 ADMIN_PENDING 同款全量断言（此后 client 新消费点必须同步落行域，无豁免窗口）。
   const client = readFileSync(join(ROOT, 'client.js'), 'utf8')
   const subs = new Set([...client.matchAll(/\/autowonder\/([a-z-]+)/g)].map((m) => `/${m[1]}`))
   const served = new Set([...mainRowSubs(), ...Object.values(ROW_SUBS).flatMap((s) => [...s])])
-  const unserved = [...subs].filter((s) => !served.has(s) && !PHASE2_PENDING.has(s))
+  const unserved = [...subs].filter((s) => !served.has(s))
   assert.deepEqual(unserved, [],
-    `client 消费的子路径必须全部落进某个行域（backend admin 行域已落地；二期写面两条在 PHASE2_PENDING 待 WI-2027-0010 并入 ROW_SUBS.admin）：缺 ${unserved.join(', ')}`)
+    `client 消费的子路径必须全部落进某个行域（backend admin 行域八前缀全量在——写面三条已并入，无豁免集）：缺 ${unserved.join(', ')}`)
 })
 
 test('handle honours the allow guard: optional-row subpaths 404 on the main row, pass on their own row', async () => {
