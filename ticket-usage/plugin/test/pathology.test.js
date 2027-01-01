@@ -180,7 +180,7 @@ async function loadSummary(config, root) {
     logger: { warn() {} },
   }
   const mod = await import('../index.js')
-  await mod.apply(ctx, { workspacePath: join(root, 'ws'), stateDir: join(root, 'state'), ...config })
+  await mod.apply(ctx, { home: root, workspacePath: join(root, 'ws'), stateDir: join(root, 'state'), ...config })
   const route = handlers.find((d) => d.path === '/ticket-usage')
   assert.ok(route, 'apply 必须注册 /ticket-usage 前缀路由')
   const res = makeRes()
@@ -193,6 +193,7 @@ test('接线：/summary 顶层 pathology 块——病理会话命中且特征数
   const root = await mkdtemp(join(tmpdir(), 'tu-patho-'))
   try {
     const cfg = { minCalls: 2, maxOutputPerCall: 10, mode: 'warning' }
+    await buildCase(root, { pathology: cfg })
     const data = await loadSummary({ pathology: cfg }, root)
     const p = data.pathology
     assert.ok(p, '/summary 必须带顶层 pathology 块')
@@ -213,6 +214,7 @@ test('接线：/summary 顶层 pathology 块——病理会话命中且特征数
 test('接线：mode=off 时检测数据仍在（count 如实上报）但告警面静音（bannerView null）', async () => {
   const root = await mkdtemp(join(tmpdir(), 'tu-patho-off-'))
   try {
+    await buildCase(root, { pathology: { minCalls: 2, maxOutputPerCall: 10, mode: 'off' } })
     const data = await loadSummary({ pathology: { minCalls: 2, maxOutputPerCall: 10, mode: 'off' } }, root)
     assert.equal(data.pathology.count, 1, 'off 只静音告警面，检测数据如实保留')
     assert.equal(pathologyBannerView(data.pathology), null)
