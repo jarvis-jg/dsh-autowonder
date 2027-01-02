@@ -8,11 +8,13 @@
  *   · 裁剪式样（preset-builder「caps.x !== false 即挂载」同语义）：基座默认集全开，角色声明减法——
  *     试点 3 角色（aw-reviewer/aw-qa/aw-release）共同=delegation 裁剪（物理无 subagent 工具——防棒内再生棒），
  *     差异化=reviewer 裁写入类插件组（office/planning/schedule）/qa 裁产物写（office）/release 全量但 delegation 裁。
+ *   · 全量断言（WI-2027-0015 扩全量）：真实 .agents/roles 14 文件 → 恰注册 10（3 试点+7 新增）+ skip 分类逐角色
+ *     + 裁剪面逐角色 + 声明格式（文末「全量断言」组；clinic-dispatcher=modes.json nurse 模式入口同构 aw-dispatcher 不注册）。
  * Run: node --test test/role-preset-registrar.test.js   (from autowonder-bundle/)
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -348,7 +350,7 @@ test('非法 id / 无 frontmatter 文件跳过 + 角色目录缺失软降级 + �
 
 /* ───────────── 真实数据冒烟（对工作副本真实角色文件，禁真写宿主） ───────────── */
 
-test('真实数据冒烟：试点 3 角色声明文件在场 → 恰注册 3 个 aw-role-* 预设且裁剪面逐角色成立', async () => {
+test('真实数据冒烟：试点 3 角色声明文件在场 → 均注册 aw-role-* 预设且裁剪面逐角色成立（注册总数由全量断言组精确断言）', async () => {
   // 工作副本根（tickets/WI-<id>/code）或主仓根：含 .agents/roles 即可（不要求 modes.json）
   // DEF-1（QA 返工）修复：原 '../../../' 从 test/ 多退一级落到 tickets/WI-2027-0007（无 .agents/roles）
   // → 冒烟恒软跳过计 pass 假绿。'../../' = 工作副本根 tickets/WI-2027-0007/code（含 .agents/roles）。
@@ -373,8 +375,139 @@ test('真实数据冒烟：试点 3 角色声明文件在场 → 恰注册 3 个
     'reviewer 裁写入类插件组')
   assert.ok(!IDS(byId['aw-role-aw-qa']).includes('tool-document'), 'qa 裁产物写')
   assert.ok(IDS(byId['aw-role-aw-release']).includes('tool-document'), 'release 全量（减 delegation）')
-  assert.deepEqual(r.registered.map((x) => x.roleId), ['aw-qa', 'aw-release', 'aw-reviewer'])
+  for (const roleId of ['aw-qa', 'aw-release', 'aw-reviewer']) {
+    assert.ok(r.registered.some((x) => x.roleId === roleId), `试点 ${roleId} 在注册清单`)
+  }
   const src = await (await import('node:fs/promises')).readFile(
     new URL('../lib/role-preset-registrar.js', import.meta.url), 'utf8')
   assert.ok(!/from\s+['"][^'"]*digital-humans/.test(src), '零跨插件 import（0037 P-1 纪律）')
+})
+
+/* ───────────── 全量断言（WI-2027-0015 扩全量：真实角色目录 14 文件 → 恰注册 10 + skip 分类 + 裁剪面 + 声明格式） ───────────── */
+
+/** 注册预期（readdir 排序确定性）：3 试点（0007）+ 7 新增（0015）=10。 */
+const FULL_REGISTERED = [
+  'aw-architect', 'aw-pm', 'aw-qa', 'aw-release', 'aw-reviewer',
+  'backend-dev', 'dental-director', 'frontend-dev', 'head-nurse', 'ui-designer',
+]
+/** skip 分类预期：aw-dispatcher=dh-mode-it 入口 / clinic-dispatcher=dh-mode-nurse 入口（0015 裁定：modes.json
+ *  nurse.dispatcher 同构 it.dispatcher，模式入口人格不重复注册 aw-role-）→ 无声明 dispatch-off；aw-dev 退役；dns 停用。 */
+const FULL_SKIPPED = {
+  'aw-dispatcher': 'dispatch-off',
+  'aw-dev': 'retired',
+  'clinic-dispatcher': 'dispatch-off',
+  'dental-nurse-supervisor': 'disabled',
+}
+/** 裁剪表预期：全员 delegation 裁；值为除 delegation 外另裁的 caps 键（减法式：未列键=缺省全开，声明只写 false）。 */
+const FULL_TRIMMED = {
+  'aw-architect': ['planning', 'schedule', 'office'],
+  'aw-pm': ['planning', 'schedule', 'office'],
+  'aw-qa': ['office'],
+  'aw-release': [],
+  'aw-reviewer': ['planning', 'schedule', 'office'],
+  'backend-dev': ['schedule'],
+  'dental-director': ['schedule'],
+  'frontend-dev': ['schedule'],
+  'head-nurse': ['schedule'],
+  'ui-designer': ['schedule'],
+}
+/** caps 开关 → 组合行受控插件 id（与 buildRolePlugins 条件挂载一一对应；期望值独立可推导，不照抄实现）。 */
+const CAP_PLUGIN_IDS = {
+  delegation: ['delegation', 'tool-subagent-control', 'tool-subagent', 'tool-subagent-fork'],
+  planning: ['planning', 'command-goal', 'tool-goal', 'tool-todo'],
+  schedule: ['tool-schedule'],
+  webSearch: ['tool-web'],
+  office: ['tool-document'],
+}
+
+/** 真实工作副本根（含 .agents/roles）；缺失即硬失败（全量断言不许软跳过假绿——0007 DEF-1 教训）。 */
+function realWsRoot() {
+  const wsRoot = fileURLToPath(new URL('../../', import.meta.url))
+  assert.ok(existsSync(join(wsRoot, '.agents', 'roles')), `工作副本根 ${wsRoot} 须含 .agents/roles（全量断言不软跳过）`)
+  return wsRoot
+}
+
+async function readRoleFiles(wsRoot) {
+  const files = (await readdir(join(wsRoot, '.agents', 'roles'))).filter((f) => f.endsWith('.md')).sort()
+  const texts = {}
+  for (const f of files) texts[f.slice(0, -3)] = await readFile(join(wsRoot, '.agents', 'roles', f), 'utf8')
+  return { files, texts }
+}
+
+test('全量断言（0015）：真实 .agents/roles 14 文件 → 恰注册 10（3 试点+7 新增）+ skip 分类逐角色 + dispatch:true 文件数=10', async () => {
+  const wsRoot = realWsRoot()
+  const { files, texts } = await readRoleFiles(wsRoot)
+  assert.equal(files.length, 14, '角色目录恰 14 文件（0006 标准化全集）')
+  const { defs, agentPresets } = mockPresets()
+  const r = await registerRolePresets({ workspaces: [wsRoot], agentPresets, logger: silentLogger })
+  assert.deepEqual(r.registered.map((x) => x.roleId), FULL_REGISTERED, '注册数恰等预期 10（clinic-dispatcher 不注册裁定）')
+  assert.deepEqual(r.registered.map((x) => x.presetId), FULL_REGISTERED.map(rolePresetId), '预设 id=aw-role-<id> 命名空间')
+  assert.deepEqual(Object.fromEntries(r.skipped.map((s) => [s.roleId, s.reason])), FULL_SKIPPED, 'skip 原因分类逐角色成立')
+  assert.equal(defs.length, 10, 'register 只发生在注入 mock 且恰 10 次（禁真写宿主）')
+  // AC1 口径（grep "dispatch: true" 等价）：声明 dispatch 精确 true 的角色文件恰 10 个
+  const dispatchTrue = Object.values(texts).filter((t) => parseRoleCapabilities(t).dispatch === true).length
+  assert.equal(dispatchTrue, 10, 'dispatch:true 文件数=10（AC1，按 clinic-dispatcher 不注册裁定）')
+  // 裁定旁证（modes.json 在场才断言，不在场不影响上方硬断言）：nurse.dispatcher=clinic-dispatcher 与 it.dispatcher=aw-dispatcher 同构
+  for (const cand of [join(wsRoot, 'modes.json'), join(wsRoot, '..', '..', 'modes.json')]) {
+    if (!existsSync(cand)) continue
+    const by = Object.fromEntries(JSON.parse(await readFile(cand, 'utf8')).map((m) => [m.id, m.dispatcher]))
+    assert.equal(by.nurse, 'clinic-dispatcher', 'nurse 模式入口人格=clinic-dispatcher（dh-mode-nurse 已承载其 persona，aw-role- 不重复注册）')
+    assert.equal(by.it, 'aw-dispatcher', 'it 模式入口人格=aw-dispatcher（同构旁证：aw-dispatcher 同样不注册）')
+    break
+  }
+})
+
+test('全量断言（0015）：10 角色裁剪面逐角色成立——全员 delegation 裁；pm/architect 裁 planning/schedule/office；dev 双岗/ui-designer/dental-director/head-nurse 裁 schedule 保留 planning/office/webSearch', async () => {
+  const wsRoot = realWsRoot()
+  const { defs, agentPresets } = mockPresets()
+  await registerRolePresets({ workspaces: [wsRoot], agentPresets, logger: silentLogger })
+  assert.equal(defs.length, FULL_REGISTERED.length, '裁剪面断言覆盖全部 10 注册角色')
+  assert.deepEqual(Object.keys(FULL_TRIMMED).sort(), [...FULL_REGISTERED].sort(), '裁剪表与注册清单一一对应')
+  for (const def of defs) {
+    const roleId = def.id.slice(ROLE_PRESET_PREFIX.length)
+    const ids = IDS(def)
+    const trimmed = ['delegation', ...FULL_TRIMMED[roleId]]
+    for (const [cap, pluginIds] of Object.entries(CAP_PLUGIN_IDS)) {
+      const cut = trimmed.includes(cap)
+      for (const pid of pluginIds) {
+        assert.equal(ids.includes(pid), !cut, `${roleId}：caps.${cap} 应为 ${!cut} → ${pid} 须${cut ? '缺席' : '在场'}`)
+      }
+    }
+    assert.ok(!ids.some((id) => /subagent/.test(id)), `${roleId} 物理无 subagent 工具（全员 delegation 裁，防棒内再生棒）`)
+    for (const must of ['persona', 'agent-instructions', 'compaction', 'tool-fs', 'tool-bash', 'present']) {
+      assert.ok(ids.includes(must), `${roleId} 骨架保护集与基座保留 ${must}`)
+    }
+    assert.deepEqual(def.plugins.find((p) => p.id === 'skill-filesystem').config.customSkillDirs, [], `${roleId} 技能面零注入`)
+    assert.ok(def.plugins.find((p) => p.id === 'persona').config.prefix.includes('## guardrails'), `${roleId} persona 含五段正文`)
+  }
+})
+
+test('全量断言（0015）：10 声明文件格式=0007 定稿（dispatch 精确 true / caps 只声明 false 减法式且条数=裁剪表 / 三数组内联空）；4 不注册文件无声明或 dispatch 非 true', async () => {
+  const wsRoot = realWsRoot()
+  const { files, texts } = await readRoleFiles(wsRoot)
+  for (const roleId of files.map((f) => f.slice(0, -3))) {
+    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(texts[roleId])?.[1] ?? ''
+    const lines = fm.split(/\r?\n/)
+    const hasCap = lines.includes('capabilities:')
+    if (FULL_REGISTERED.includes(roleId)) {
+      assert.ok(hasCap, `${roleId} capabilities 节在场（AC1）`)
+      assert.ok(lines.includes('  dispatch: true'), `${roleId} dispatch 精确 true（显式加入制）`)
+      for (const k of ['pluginsOmit', 'pluginsAdd', 'customSkillDirs']) {
+        assert.ok(lines.includes(`  ${k}: []`), `${roleId} ${k} 内联空数组（0007 定稿格式）`)
+      }
+      const capsAt = lines.indexOf('  caps:')
+      const capsLines = lines.slice(capsAt + 1).filter((l) => /^ {4}\w/.test(l))
+      assert.ok(capsAt > 0 && capsLines.length >= 1, `${roleId} caps 子块在场`)
+      for (const l of capsLines) {
+        const [, k, v] = /^    ([\w-]+): (.+)$/.exec(l)
+        assert.ok(ROLE_CAP_KEYS.includes(k), `${roleId} caps 键 ${k} 在五开关键集内`)
+        assert.equal(v, 'false', `${roleId} caps.${k} 只声明 false（减法式：未声明键回缺省全开，不写冗余 true）`)
+        assert.ok(k === 'delegation' || FULL_TRIMMED[roleId].includes(k), `${roleId} caps.${k} 与裁剪表一致`)
+      }
+      assert.equal(capsLines.length, 1 + FULL_TRIMMED[roleId].length, `${roleId} caps 声明条数=1（delegation）+裁剪表条数`)
+    } else {
+      assert.ok(!hasCap || !lines.includes('  dispatch: true'),
+        `${roleId} 不注册（${FULL_SKIPPED[roleId]}）：无 capabilities 节或 dispatch 非 true`)
+    }
+  }
 })
