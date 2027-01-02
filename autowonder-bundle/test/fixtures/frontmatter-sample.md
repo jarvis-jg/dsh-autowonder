@@ -4,6 +4,9 @@ title: "契约锁样例: WI-2026-0042 frontmatter 中文"
 type: task
 squad: standard
 mode: it
+scopes:
+  - autowonder-bundle/lib/
+  - .agents/roles/
 size: M
 status: implementing
 assignee: dev

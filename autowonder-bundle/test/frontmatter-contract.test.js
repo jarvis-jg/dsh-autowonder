@@ -24,6 +24,7 @@ const SAMPLE_FM = {
   type: 'task',
   squad: 'standard',
   mode: 'it',
+  scopes: ['autowonder-bundle/lib/', '.agents/roles/'], // WI-2027-0019：唯一列表值键（frontmatter 块列表 → string[]）
   size: 'M',
   status: 'implementing',
   assignee: 'dev',
@@ -44,7 +45,7 @@ const SAMPLE_FM = {
   updated: '2026-12-26T21:30:00+08:00',
 }
 
-test('③ parseFrontmatter(样例) 输出快照：全字段、引号剥离、空串、中文、值恒为字符串', async () => {
+test('③ parseFrontmatter(样例) 输出快照：全字段、引号剥离、空串、中文、值恒为字符串（scopes 为唯一列表键，WI-2027-0019）', async () => {
   const text = await readFile(SAMPLE, 'utf8')
   const parsed = parseFrontmatter(text)
   assert.ok(parsed, '样例文件必须可解析出 frontmatter')
@@ -56,6 +57,9 @@ test('③ parseFrontmatter(样例) 输出快照：全字段、引号剥离、空
   assert.equal(parsed.fm.title, SAMPLE_FM.title)
   // 空串写成 "" 再读回还是 ''
   assert.equal(parsed.fm.blocked_reason, '')
+  // WI-2027-0019：块列表读回为字符串数组（唯一非 string 值键；ticket-usage fold.js 不消费该键，其扁平解析器跳过 `- ` 行）
+  assert.deepEqual(parsed.fm.scopes, ['autowonder-bundle/lib/', '.agents/roles/'])
+  assert.equal(parsed.fm.scopes.every((s) => typeof s === 'string'), true)
 })
 
 test('③ 字段顺序锁：样例的 order 与 FM_ORDER 完全一致（无乱序/无缺漏）', async () => {

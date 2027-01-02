@@ -48,6 +48,11 @@ const S = {
     type: 'object', additionalProperties: false, required: ['status', 'step', 'assignee'],
     properties: { status: { type: 'string' }, step: { type: 'string' }, assignee: { type: 'string' } },
   },
+  /** WI-2027-0019 — 跨票互斥冲突对 {a, b, paths}：board 顶层 scopeConflicts 与 transition warning.scopeConflicts 共用。 */
+  scopeConflict: {
+    type: 'object', additionalProperties: false, required: ['a', 'b', 'paths'],
+    properties: { a: { type: 'string' }, b: { type: 'string' }, paths: { type: 'array', items: { type: 'string' } } },
+  },
 }
 
 const BOARD_ROW = {
@@ -56,6 +61,8 @@ const BOARD_ROW = {
   properties: {
     id: S.str, title: S.str, squad: S.str, size: S.str, status: S.str, step: S.str,
     assignee: S.str, priority: S.str, repo: S.str, project: S.str, branch: S.str,
+    // WI-2027-0019：scopes=frontmatter 跨票互斥声明（无声明 → []）；minutes 等时间字段可空
+    scopes: S.strArr,
     minutes: S.numOrNull, createdAt: S.numOrNull, stepMinutes: S.numOrNull, lastActivity: S.numOrNull,
     openItems: S.num, blockingOpen: S.num, evidence: S.num,
     // 条件字段（board 行按工单状态追加）
@@ -69,7 +76,11 @@ const BOARD_ERROR_ROW = {
 }
 const BOARD_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['workspace', 'tickets'],
-  properties: { workspace: S.str, tickets: { type: 'array', items: { oneOf: [BOARD_ROW, BOARD_ERROR_ROW] } } },
+  // WI-2027-0019：scopeConflicts=在途票两两 scopes 前缀交集 [{a,b,paths}]（恒在场，无冲突 → []；advisory 不拦）
+  properties: {
+    workspace: S.str, tickets: { type: 'array', items: { oneOf: [BOARD_ROW, BOARD_ERROR_ROW] } },
+    scopeConflicts: { type: 'array', items: S.scopeConflict },
+  },
 }
 
 const TRANSITION_SCHEMA = {
@@ -87,6 +98,12 @@ const TRANSITION_SCHEMA = {
     // WI-2026-0095：nextHint=0051 的目标步 stepHints 回传（squads yaml 带提示时；ticket-store.js 补写）——
     // decision 等带提示载体漏声明即炸 transition 输出校验（0094 同族实证）。
     nextHint: S.str,
+    // WI-2027-0019：warning=进 implementing 时与在途票 scopes 冲突的 advisory 告警（不拦，canProceed 不变；
+    // ticket-store.js 补写）——漏声明即炸 transition 输出校验（0049 同族）。
+    warning: {
+      type: 'object', additionalProperties: false, required: ['level', 'scopeConflicts'],
+      properties: { level: S.str, scopeConflicts: { type: 'array', items: S.scopeConflict }, hint: S.str },
+    },
   },
 }
 
@@ -111,10 +128,12 @@ const HANDOFF_SCHEMA = {
 }
 
 // fm 键集 = initTicket 落盘的 frontmatter（reset 分支是旧 fm 拷贝，同键集）；全 string，optional（分支间有差异）。
+// WI-2027-0019：scopes 为唯一列表值键（frontmatter `scopes:` 块列表 → fm.scopes string[]；缺省不写键）。
 const FM_SCHEMA = {
   type: 'object', additionalProperties: false,
   properties: {
     id: S.str, title: S.str, type: S.str, squad: S.str, mode: S.str, size: S.str,
+    scopes: S.strArr,
     status: S.str, assignee: S.str, step: S.str, priority: S.str, repo: S.str,
     project: S.str, branch: S.str, deploy_target: S.str, created: S.str, updated: S.str,
   },
@@ -401,7 +420,7 @@ export function apply(ctx, config) {
 
 ctx.tools.register(defineTool({
     name: 'ticket_board',
-    description: '列出工作区 tickets/ 下所有工单：ID、标题、squad 模式、规模、status、当前 step、assignee、已用时间、阻塞原因、未核销编号数。用于查看进度或选择下一张要处理的工单。只读。',
+    description: '列出工作区 tickets/ 下所有工单：ID、标题、squad 模式、规模、status、当前 step、assignee、已用时间、阻塞原因、未核销编号数。用于查看进度或选择下一张要处理的工单。只读。WI-2027-0019：行带 scopes（frontmatter 互斥声明，无声明 → []）；顶层 scopeConflicts=在途票（implementing/testing/releasing/blocked）两两 scopes 前缀交集 [{a,b,paths}]（同文件必冲突/父子目录算冲突/兄弟目录不冲突；advisory 只报不拦，无冲突 → []）。',
     parameters: { workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' } },
     output: { schema: BOARD_SCHEMA, render: (_a, v) => JSON_OUT(v) },
     isConcurrencySafe: () => true,
@@ -431,6 +450,7 @@ ctx.tools.register(defineTool({
       judgement: { type: 'string', description: '可选。需求特性判定表（markdown）：五行维度表+判定结论+置信+推翻约定——模板见调度员 SKILL「intake 必填判定表」段' },
       currentState: { type: 'string', description: '现状确认（intake 第零步）：exists | absent | partial（会写进 TICKET.md 的「## 现状确认」）' },
       outOfScope: { type: 'array', items: { type: 'string' }, description: '不做清单（out_of_scope），每条附一句理由；写成「## 不做清单」' },
+      scopes: { type: 'array', items: { type: 'string' }, description: '可选。跨票互斥声明（WI-2027-0019）：本票实改文件/目录前缀数组（相对 repo，如 ["autowonder-bundle/lib/", ".agents/roles/"]）→ frontmatter scopes: 块列表；board 对在途票两两前缀交集检测、transition 进 implementing 时 advisory 告警。缺省/空=不参与互斥（旧票零变化）；非字符串数组 → ERR_BAD_SCOPES' },
       decisions: { type: 'array', items: { type: 'string' }, description: '待决策（decisions）清单，写成「## 待决策」' },
       reset: { type: 'boolean', description: 'true = 重置已存在的工单从头重跑' },
       reason: { type: 'string', description: '可选。仅 reset:true 时用：重置归因（格式「错在①~⑤：<说明>」）' },
@@ -453,7 +473,7 @@ ctx.tools.register(defineTool({
 
   ctx.tools.register(defineTool({
     name: 'ticket_transition',
-    description: `推进工单状态：更新 frontmatter（status/step/assignee/rounds/commits/blocked_reason），追加 history 条目，并在 LOG.md 追加一行。合法迁移由 squads 序列 + 调度员决定；本工具只负责原子写入和记录，不做流程判断。每次派工前（to: 进行中）和每步核验后（to: 本步结论）各调用一次。`,
+    description: `推进工单状态：更新 frontmatter（status/step/assignee/rounds/commits/blocked_reason），追加 history 条目，并在 LOG.md 追加一行。合法迁移由 squads 序列 + 调度员决定；本工具只负责原子写入和记录，不做流程判断。每次派工前（to: 进行中）和每步核验后（to: 本步结论）各调用一次。WI-2027-0019：进 implementing 时若与在途票 scopes 前缀冲突 → 返回 warning{level:'advisory', scopeConflicts:[{a:本票,b:他票,paths}]} 并记 LOG「scope 冲突告警（advisory）」；不拦截，canProceed 语义不变。`,
     parameters: {
       workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' },
       id: { type: 'string', required: true, description: '工单 ID' },
