@@ -8,6 +8,12 @@
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.31.0（WI-2027-0019）：跨票互斥三层 T-3（design 0017 §2.6，advisory 级——需求方拍板全量专票后升为必要前置，minor）——
+#     ticket_init +scopes（文件/目录前缀数组 → frontmatter scopes: 块列表；parseFrontmatter 列表感知+serializeFrontmatter 数组回写对称；
+#     FM_ORDER 插 mode 后 24 键；缺省空不写键旧票字节不变；ERR_BAD_SCOPES 独立码）；ticket_board 行 scopes + 顶层 scopeConflicts[{a,b,paths}]
+#     （在途 implementing/testing/releasing/blocked 两两前缀交集，段边界：同文件/父子冲突、兄弟不冲突、空不参与）；transition 进 implementing
+#     → warning{level:advisory,scopeConflicts,hint} + LOG「scope 冲突告警（advisory）」（不拦，canProceed 不变）；release-finish SKILL 常见坑补
+#     0007 K-2 作用域 stash 纪律行。lib/ 改动，需宿主重启生效。
 #   · 版本 v3.30.1（WI-2027-0016）：抽屉壳令牌双通道回退（需求方截图实证：Agent 详情抽屉背景透明/边框丢失/阴影异常，patch quickfix）——
 #     client.js 基座 .aw-badge（看板详情+admin 三抽屉共用壳）三处裸引用 --dsw-alias-* 改 var(--dsw-alias-*, 回退)，回退色与 .aw-admin
 #     令牌定义同色（--bg-l1 #1a1c21/--border-l2 #3a3e47/--idle #6b7280），宿主令牌缺席时 background/border/box-shadow 不再整条失效；
