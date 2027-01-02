@@ -167,6 +167,9 @@ test('② 前缀边界四例（纯函数 scopeIntersection，DR-5 段边界）�
   // 兄弟：不同目录不冲突；段边界而非裸字符串前缀（lib/ 与 libx/ 不冲突）；同目录不同文件不冲突
   assert.equal(scopeIntersection('a/x', 'b/y'), null)
   assert.equal(scopeIntersection('lib/', 'libx/a.js'), null, '段边界：libx/ 不是 lib/ 的子路径')
+  // DEF-1 返工 ②（QA 突变 A 存活=强度缺口）：无尾斜杠目录声明同样按段边界，不得退化为裸字符串前缀
+  assert.equal(scopeIntersection('lib', 'libx/a.js'), null, 'lib ≢ libx/：无尾斜杠形态也是段边界')
+  assert.equal(scopeIntersection('libx/a.js', 'lib'), null, '参数顺序无关')
   assert.equal(scopeIntersection('lib/a.js', 'lib/b.js'), null)
   // 空
   assert.equal(scopeIntersection('', 'lib/'), null)
@@ -303,6 +306,36 @@ test('③ index.js TRANSITION_SCHEMA 声明 warning{level, scopeConflicts[{a,b,p
   assert.deepEqual(w?.properties?.scopeConflicts?.items?.required, ['a', 'b', 'paths'])
   assert.equal(w?.properties?.level?.type, 'string')
   assert.equal(w?.properties?.hint?.type, 'string')
+})
+
+test('③ DEF-1 返工 ①：他票间冲突对不报给无关票——在途 0007×0015 重叠时，无 scopes / 不重叠票进 implementing 零 warning 键、LOG 无告警行；第三张重叠票只收本票参与的对', async () => {
+  const ws = await tmpWs()
+  try {
+    const squads = await squadsOf(ws)
+    const go = (id, over) => initTicket(ws, squads, INIT(ws, { id, ...over }))
+      .then(() => transition(ws, { id, status: 'implementing', step: 'implement', assignee: 'dev', summary: 's' }))
+    await go('WI-2027-0007', { scopes: ['.agents/roles/'] })
+    const r15 = await go('WI-2027-0015', { scopes: ['.agents/roles/'] })
+    assert.deepEqual(r15.warning?.scopeConflicts, [{ a: 'WI-2027-0015', b: 'WI-2027-0007', paths: ['.agents/roles/'] }], '前置自检：他票冲突对 0007×0015 在途成立（否则本测空转）')
+    // 无 scopes 的无关票进 implementing：不得收到他票对
+    const r100 = await go('WI-2099-0100', {})
+    assert.ok(!('warning' in r100), 'DEF-1：无 scopes 票不得收到 warning（他票对 0007×0015 与本票无关）')
+    // 不重叠的无关票进 implementing：同上
+    const r101 = await go('WI-2099-0101', { scopes: ['digital-humans/src/'] })
+    assert.ok(!('warning' in r101), 'DEF-1：不重叠票不得收到 warning')
+    for (const id of ['WI-2099-0100', 'WI-2099-0101']) {
+      assert.ok(!/scope 冲突告警/.test(await readFile(join(ws, 'tickets', id, 'LOG.md'), 'utf8')), `${id} LOG 无不实告警行`)
+    }
+    // 第三张重叠票：warning 只含本票参与的对（a=本票），他票对 0007×0015 不得混入
+    const r102 = await go('WI-2099-0102', { scopes: ['.agents/roles/'] })
+    assert.deepEqual(r102.warning?.scopeConflicts, [
+      { a: 'WI-2099-0102', b: 'WI-2027-0007', paths: ['.agents/roles/'] },
+      { a: 'WI-2099-0102', b: 'WI-2027-0015', paths: ['.agents/roles/'] },
+    ], '只含本票参与的对（a/b 任一为本票），他票对不混入')
+    // board 语义不受影响：两两全列（含他票对）
+    const pairs = (await board(ws)).scopeConflicts.map((c) => `${c.a}×${c.b}`).sort()
+    assert.deepEqual(pairs, ['WI-2027-0007×WI-2027-0015', 'WI-2027-0007×WI-2099-0102', 'WI-2027-0015×WI-2099-0102'], 'board 仍全量两两（他票对在场）')
+  } finally { await rm(ws, { recursive: true, force: true }) }
 })
 
 /* ─────────────── ④ release SKILL K-2 纪律成文 ─────────────── */
