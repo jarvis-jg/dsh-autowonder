@@ -108,8 +108,9 @@ test('tools stay on ctx scope; effect list holds exactly the board routes plus b
   apply(ctx, {})
   // WI-2026-0088：新增 ticket_test（用例级结果总账）→ 七个工具；WI-2026-0120：新增 ticket_lessons_health
   // （lessons 只读体检）→ 八个工具；WI-2026-0121：新增 ticket_resume（只读恢复摘要）→ 九个工具，
-  // 全部仍在 ctx scope。
-  assert.equal(calls.tools.length, 9, 'nine tools.register calls (ctx scope, die with the context)')
+  // WI-2027-0021：新增 ticket_spawn（专票会话排程，根会话专用）→ 十个工具，全部仍在 ctx scope。
+  assert.equal(calls.tools.length, 10, 'ten tools.register calls (ctx scope, die with the context)')
+  assert.ok(calls.tools.some((t) => /ticket_spawn/.test(t)), 'ticket_spawn 已注册（label autowonder: ticket_spawn）')
   // WI-2026-0065（ADR-0004 D1）：主行 = 工单核心。mode change bus 随 autowonder-modes 可选行走
   // （关 modes row ⇒ 桥静默，D5）——主行 effect 列表收敛为 ticket change bus + self-reload +
   // board routes 三项，全部 ctx.effect（死随上下文）。
