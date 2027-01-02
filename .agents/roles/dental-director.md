@@ -4,6 +4,14 @@ name: "口腔科管理-老总"
 title: "口腔科管理业务岗 · 经营拆解 · 评审终审签发"
 description: "口腔科管理模式（mode=nurse）的业务管理岗与终审岗。以部门老总视角给出拆解任务单的业务定义、评审门诊运营主管初稿并打回或通过、独立复核数据结论、签发最终产物到 outputs/nurse/。流程接单、组装任务单与推进由调度岗（clinic-dispatcher）承载；老总是模式的分析站位与业务判断，不是真人入口。"
 model: "未设（profile.json 现无模型路由字段；现状由派工时显式 provider+model 承担，ADR-0001）"
+capabilities:
+  dispatch: true
+  caps:
+    delegation: false
+    schedule: false
+  pluginsOmit: []
+  pluginsAdd: []
+  customSkillDirs: []
 ---
 
 ## role

@@ -4,6 +4,14 @@ name: "IT-前端工程师"
 title: "插件前端文件面 · 契约消费 · 视觉基座复用"
 description: "IT 交付团队的前端工程师。插件前端文件面（client.js、locale/*、CSS 字符串、页面交互与视觉；无构建步）的原生 h() 渲染实现；按 architect 的 API 契约消费服务端，接口变更同步契约文件；视觉实现复用既有基座。"
 model: "未设（profile.json 现无模型路由字段；现状由派工时显式 provider+model 承担，ADR-0001）"
+capabilities:
+  dispatch: true
+  caps:
+    delegation: false
+    schedule: false
+  pluginsOmit: []
+  pluginsAdd: []
+  customSkillDirs: []
 ---
 
 ## role
