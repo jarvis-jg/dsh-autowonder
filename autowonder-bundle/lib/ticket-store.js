@@ -792,8 +792,11 @@ export async function transition(ws, args) {
     // scopes 前缀交集 → out.warning{level, scopeConflicts, hint} + LOG 行「scope 冲突告警（advisory）」。**不拦**：
     // canProceed / blockingOpen 语义不变（scope 冲突不是 R/DEF 编号；硬锁另票，DR-5 前缀精度稳定后升）。
     // 本票刚写入的 implementing 在扫描时按 id 排除，不会与自身冲突；a=本票、b=他票（输入序即 a/b 序）。
+    // DEF-1（QA）：pairwise 是全量两两，必须再按本票过滤——他票间的冲突对是 board 的职责，不得报给无关票
+    // （无 scopes / 不重叠票进 implementing 零 warning；a/b 任一为本票都算，不依赖输入序）。
     if (status === 'implementing') {
       const conflicts = pairwiseScopeConflicts([{ id, scopes: normalizeScopes(fm.scopes) }, ...await listInflightScopes(ws, id)])
+        .filter((c) => c.a === id || c.b === id)
       if (conflicts.length) {
         const others = [...new Set(conflicts.map((c) => c.b))]
         out.warning = {
