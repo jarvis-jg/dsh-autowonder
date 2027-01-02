@@ -26,6 +26,8 @@
 - 收口前自检（opens 完整性自检）：本棒产出的编号（D-n/R-n/DEF-n/DR-n/A-n）逐条列入「未决问题」不漏登；每个 D-n 写明接收方（QA 或 release）；结论/版本/证据字段齐备后再交接。
 ```
 
+> 附注（WI-2027-0006）：角色文件 `.agents/roles/*.md` guardrails 段「工具面约束」行属**软约束**（任务包纪律层——派工时照抄进任务包「禁止」段）；宿主 subagent per-dispatch 参数（tools/disallowedTools/skills/maxTurns）到位后逐行映射机检，上游提案文稿见 `tickets/WI-2026-0138/evidence/host-proposal.md` 提案二。
+
 ## intake（调度员自己核对，非派工）
 
 - repo 工作区干净、有可用测试命令；根目录有 `CLAUDE.md`/`AGENTS.md` 则记下其硬约束；判断规模（S≤2 文件/≤50 行；M 50–300 行；L 更大/跨模块）。
