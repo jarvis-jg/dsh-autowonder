@@ -111,19 +111,17 @@ const bareId = (v) => {
 }
 
 /**
- * Default DR-1 probe: `<HOME>/.dsh/digital-humans/<id>/profile.json` — the digital-humans
- * plugin's default dataDir is `<HOME>/.dsh/digital-humans` (cordis.patch.yml
- * `dataDir: dshHomePath('digital-humans')`; lib/store.js listProfiles/getProfile read that
- * same level). WI-2026-0053 T3 fixed the legacy `profiles/` sub-layer: the probe used to look
- * one level too deep, degrade to 'unknown' forever, and ERR_UNKNOWN_PROFILE never fired.
- * If the digital-humans dataDir ever moves, BOTH sides must change together (DR-4).
- * HOME unset or dataDir unreadable → 'unknown' (existence check
- * degrades to a warning, never a hard error). Injected via deps.profileExists in tests.
+ * Default DR-1 probe — WI-2027-0021 真源切换（ADR-0007 迁移漏项，0020 D-2 实锤）：
+ * `<ws>/.agents/roles/<id>.md`（0133 起数字人真源=工作区角色文件：模式预设 persona / 角色预设 / 管理面扫描均读它）。
+ * 旧探测 `~/.dsh/digital-humans/<id>/profile.json`（0053 T3 修正层级）是 profile.json 时代真源——新角色文件
+ * （0020 aw-forwarder）在 ~/.dsh 下无 profile → 看板「模式」保存抛 ERR_UNKNOWN_PROFILE。probe 不剥 dh- 前缀
+ * （归一在 validateMode bareId）。ws 缺失或 .agents/roles 不可读 → 'unknown'（存在性检查降级 warning，绝不硬错，
+ * DR-1 契约不变）。Injected via deps.profileExists in tests（注入只证结构——真源测试用真实默认 probe，0021 P-2）。
  */
-export function defaultProfileProbe() {
-  const dir = process.env.HOME ? join(process.env.HOME, '.dsh', 'digital-humans') : null
+export function defaultProfileProbe(ws) {
+  const dir = ws ? join(String(ws), '.agents', 'roles') : null
   if (!dir || !existsSync(dir)) return () => 'unknown'
-  return (id) => (existsSync(join(dir, String(id), 'profile.json')) ? true : false)
+  return (id) => (existsSync(join(dir, `${String(id)}.md`)) ? true : false)
 }
 
 /**
@@ -172,12 +170,12 @@ export async function validateMode(ws, input, deps = {}) {
   if (badBindings.length) {
     throw new Error(`ERR_BINDING_NOT_IN_ROLES: roleBindings 引用的数字人不在角色池 roles 里：${badBindings.map(([k, v]) => `${k}→${v}`).join('、')}`)
   }
-  // 数字人存在性：探测可用 → 硬错；不可用 → 降级 warning（DR-1，不阻塞保存）
-  const probe = deps.profileExists ?? defaultProfileProbe()
+  // 数字人存在性：探测可用 → 硬错；不可用 → 降级 warning（DR-1，不阻塞保存）。默认 probe 按本工作区角色目录（0021）。
+  const probe = deps.profileExists ?? defaultProfileProbe(ws)
   for (const pid of [...new Set([dispatcher, ...roles])]) {
     const r = probe(pid)
-    if (r === false) throw new Error(`ERR_UNKNOWN_PROFILE: 数字人不存在：${pid}（digital-humans profiles 里没有这个 id）`)
-    if (r !== true) warnings.push(`数字人存在性未校验（profiles 目录不可读），跳过：${pid}`)
+    if (r === false) throw new Error(`ERR_UNKNOWN_PROFILE: 数字人不存在：${pid}（工作区 .agents/roles/${pid}.md 不存在——ADR-0007 角色文件为数字人真源）`)
+    if (r !== true) warnings.push(`数字人存在性未校验（.agents/roles 目录不可读），跳过：${pid}`)
   }
   // 告警：所选 squad 的角色无绑定 / 绑定键未被任何所选 squad 使用
   const usedRoles = new Set(squads.flatMap((s) => (Array.isArray(squadMap[s]?.roles) ? squadMap[s].roles : [])))

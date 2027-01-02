@@ -77,7 +77,8 @@ export function defaultDeps(ctx) {
     listProjects, saveProject, deleteProject, readProject,
     prepareWorkspace, previewStart, previewStop, previewStatus,
     // WI-2026-0030 injection points: modes registry. `profileProbe` overrides the digital-human
-    // existence probe (DR-1) for tests; production leaves it unset → the default ~/.dsh probe.
+    // existence probe (DR-1) for tests; production leaves it unset → the default probe reads
+    // `<ws>/.agents/roles/<id>.md` (WI-2027-0021 真源切换，旧 ~/.dsh profile.json 探测退役).
     loadModes, saveMode, deleteMode, validateMode,
     // WI-2026-0067 injection points: 工单配置 store（workspace 根 autowonder.json，契约见该票
     // evidence/api-contract.md §1-2；WI-2026-0110 起绑定全局单源 lib/global-config.js）。Tests
