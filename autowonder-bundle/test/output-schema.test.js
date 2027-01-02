@@ -374,3 +374,43 @@ test('0121: ticket_resume 返回（在途五要素 + ended 两分支）符合 sc
     assert.ok(d.endedNote)
   } finally { await rm(ws, { recursive: true, force: true }) }
 })
+
+/* ── WI-2027-0019: 跨票互斥三层新字段面（init fm.scopes 列表键 / board scopeConflicts / transition warning）契约 ── */
+
+test('0019 ①: ticket_init created（带 scopes）返回符合 schema——fm.scopes 为 FM_SCHEMA 声明的列表键（不再是全 string）', async () => {
+  const defs = toolDefs()
+  const { ws, root, cleanup } = await world('aw-osc-scopes-in-')
+  try {
+    const r = await executeConforms(defs, 'ticket_init', { workspace: ws, id: 'WI-2099-0519', title: 't', squad: 'solo', repo: root, scopes: ['autowonder-bundle/lib/', '.agents/roles/'] })
+    assert.deepEqual(r.fm.scopes, ['autowonder-bundle/lib/', '.agents/roles/'], '前置自检：fm.scopes 数组真实出现在返回里（否则本测空转）')
+    const e = await executeConforms(defs, 'ticket_init', { workspace: ws, id: 'WI-2099-0519' }) // exists 分支不带 fm
+    assert.equal(e.action, 'exists')
+  } finally { await cleanup() }
+})
+
+test('0019 ②: ticket_board 返回（含 scopeConflicts 冲突对与行 scopes）符合 schema', async () => {
+  const defs = toolDefs()
+  const { ws, open, cleanup } = await world('aw-osc-scopes-board-')
+  try {
+    await open('WI-2099-0520', { scopes: ['.agents/roles/'] })
+    await open('WI-2099-0521', { scopes: ['.agents/roles/'] })
+    await transition(ws, { id: 'WI-2099-0520', status: 'implementing', step: 'implement', assignee: 'dev', summary: 's' })
+    await transition(ws, { id: 'WI-2099-0521', status: 'implementing', step: 'implement', assignee: 'dev', summary: 's' })
+    const b = await executeConforms(defs, 'ticket_board', { workspace: ws })
+    assert.deepEqual(b.scopeConflicts, [{ a: 'WI-2099-0520', b: 'WI-2099-0521', paths: ['.agents/roles/'] }], '前置自检：冲突对真实出现在返回里')
+  } finally { await cleanup() }
+})
+
+test('0019 ③: ticket_transition 返回（含 warning.scopeConflicts advisory 分支）符合 schema', async () => {
+  const defs = toolDefs()
+  const { ws, open, cleanup } = await world('aw-osc-scopes-tr-')
+  try {
+    await open('WI-2099-0522', { scopes: ['autowonder-bundle/lib/'] })
+    await transition(ws, { id: 'WI-2099-0522', status: 'implementing', step: 'implement', assignee: 'dev', summary: 's' })
+    await open('WI-2099-0523', { scopes: ['autowonder-bundle/lib/ticket-store.js'] })
+    const r = await executeConforms(defs, 'ticket_transition', { workspace: ws, id: 'WI-2099-0523', status: 'implementing', step: 'implement', assignee: 'dev', summary: 's' })
+    assert.equal(r.warning?.level, 'advisory', '前置自检：warning 分支真实出现在返回里（否则本测空转）')
+    assert.deepEqual(r.warning.scopeConflicts, [{ a: 'WI-2099-0523', b: 'WI-2099-0522', paths: ['autowonder-bundle/lib/ticket-store.js'] }])
+    assert.equal(r.canProceed, true, 'advisory：canProceed 语义不变')
+  } finally { await cleanup() }
+})
