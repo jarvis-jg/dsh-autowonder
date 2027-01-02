@@ -20,7 +20,9 @@ test('FM_ORDER places project/code_root between branch and base_commit', () => {
   assert.equal(FM_ORDER.indexOf('project'), i + 1)
   assert.equal(FM_ORDER.indexOf('code_root'), i + 2)
   assert.equal(FM_ORDER.indexOf('base_commit'), i + 3)
-  assert.equal(FM_ORDER.length, 23, '20 old keys + project/code_root (0014) + mode (0030, after squad), nothing dropped')
+  // WI-2027-0019：+ scopes（after mode，design §3 0014/0030 式样；缺省不写键，旧票字节不变——下方回归锁同证）
+  assert.equal(FM_ORDER.length, 24, '20 old keys + project/code_root (0014) + mode (0030, after squad) + scopes (0019, after mode), nothing dropped')
+  assert.equal(FM_ORDER.indexOf('scopes'), FM_ORDER.indexOf('mode') + 1, 'scopes 插在 mode 之后（WI-2027-0019）')
 })
 
 test('REGRESSION LOCK: an old ticket (no project/code_root) serializes byte-for-byte unchanged', () => {

@@ -107,6 +107,7 @@ description: "分支收尾与发布：核对测试通过的 head_commit，合并
 - 回滚预案写在 release.md（一句就够，未触发也写）。
 - 多会话并行仓库：merge/tag 前**必先** `git fetch origin` + `git log main..origin/main` 比对（缓存 origin/main 判断会在 push 时才暴露分叉，WI-2026-0030 踩坑）；版本撞车顺延本票 minor、不动他人已发布 tag；origin 非 bare 的 main 落地走 origin 本地 `merge --ff-only`（0037/0023/0039/0030 惯例），落地前查 reflog 先例 + origin untracked 零相交。
 - save_skill 带 references 时数组元素 **name 键在前**（宿主校验拒否则整个技能未落盘——静默丢失；来源 WI-2026-0091 K-2）。
+- 合并前查 `ticket_board.scopeConflicts`——与他票 `scopes` 冲突时**作用域 stash**（仅重叠文件：`git stash push -- <paths>`）→ merge → `stash pop`，**禁 `add -A`**（0007 K-2 纪律成文，WI-2027-0019）。
 
 ## 四档授权矩阵（宪法 #6 × 公约 §7 × ADR-0002/0003）
 

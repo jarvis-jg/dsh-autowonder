@@ -123,44 +123,151 @@ async function atomicWrite(file, content, io = {}) {
 
 /* ───────────────────────── frontmatter ───────────────────────── */
 
-/** Parse simple YAML frontmatter: flat scalars only. Returns ordered map. */
+/**
+ * Parse simple YAML frontmatter: flat scalars + block lists. Returns ordered map.
+ * WI-2027-0019 — 块列表承接：键值为空且其后紧跟 `- item` 行时该键转为数组（`scopes:` 式样）；空值键未被列表
+ * 跟随时仍是 ''（frontmatter-contract 契约：`blocked_reason: ""` → ''），任何非列表行清空承接键防串键。
+ */
 export function parseFrontmatter(text) {
   const m = text.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/)
   if (!m) return null
   const fm = {}
   const order = []
+  let listKey = null
   for (const line of m[1].split('\n')) {
     if (!line.trim() || line.trim().startsWith('#')) continue
     const kv = line.match(/^([A-Za-z_][\w-]*):\s*(.*)$/)
-    if (!kv) continue
-    let v = kv[2].trim()
-    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1)
-    fm[kv[1]] = v
-    order.push(kv[1])
+    if (kv) {
+      const v = fmUnquote(kv[2].trim())
+      fm[kv[1]] = v
+      order.push(kv[1])
+      listKey = v === '' ? kv[1] : null
+      continue
+    }
+    const li = line.match(/^\s*-\s+(.*?)\s*$/)
+    if (li && listKey) {
+      if (!Array.isArray(fm[listKey])) fm[listKey] = []
+      fm[listKey].push(fmUnquote(li[1]))
+      continue
+    }
+    listKey = null
   }
   return { fm, order, body: m[2].replace(/^\n+/, '') }
 }
 
+const fmUnquote = (v) => ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) ? v.slice(1, -1) : v
 const fmNeedsQuote = (v) => /[:#]\s|^\s|\s$|^["']|^[|>&*!%@`]|^(true|false|null|~|\d+(\.\d+)?)$/.test(v) || v === ''
 const fmScalar = (v) => {
   const s = String(v)
   return fmNeedsQuote(s) ? JSON.stringify(s) : s
 }
+/** 数组值 → YAML 块列表（两空格缩进）；其余走标量。空数组退化为 "" （读侧 normalizeScopes 归 []）。 */
+const fmLine = (k, v) => (Array.isArray(v) && v.length
+  ? `${k}:\n${v.map((x) => `  - ${fmScalar(x)}`).join('\n')}`
+  : `${k}: ${fmScalar(v)}`)
 
 export function serializeFrontmatter(fm, order, body) {
   const seen = new Set()
   const lines = []
-  for (const k of order) { if (k in fm && !seen.has(k)) { seen.add(k); lines.push(`${k}: ${fmScalar(fm[k])}`) } }
-  for (const k of Object.keys(fm)) { if (!seen.has(k)) { seen.add(k); lines.push(`${k}: ${fmScalar(fm[k])}`) } }
+  for (const k of order) { if (k in fm && !seen.has(k)) { seen.add(k); lines.push(fmLine(k, fm[k])) } }
+  for (const k of Object.keys(fm)) { if (!seen.has(k)) { seen.add(k); lines.push(fmLine(k, fm[k])) } }
   return `---\n${lines.join('\n')}\n---\n\n${body.replace(/^\n+/, '')}`
 }
 
 // WI-2026-0014: `project`/`code_root` slot in right after `branch` (design §4.2). serializeFrontmatter
 // only emits keys present in fm, so old tickets without them serialize byte-for-byte unchanged.
 // WI-2026-0030: `mode` slots in right after `squad` — same mechanism, same byte-compat guarantee.
-export const FM_ORDER = ['id', 'title', 'type', 'squad', 'mode', 'size', 'status', 'assignee', 'step', 'priority', 'repo', 'branch',
+// WI-2027-0019: `scopes` slots in right after `mode`（design §3：0014/0030 式样；缺省空不写键，旧票字节不变）。
+export const FM_ORDER = ['id', 'title', 'type', 'squad', 'mode', 'scopes', 'size', 'status', 'assignee', 'step', 'priority', 'repo', 'branch',
   'project', 'code_root', 'base_commit', 'head_commit', 'review_round', 'test_round', 'deploy_target', 'blocked_reason',
   'blocked_from', 'created', 'updated']
+
+/* ───────────────────────── scopes（WI-2027-0019 跨票互斥三层，advisory 级） ───────────────────────── */
+
+/** 在途票口径（需求方拍板③）：持有未合入改动面的状态才参与两两 scopes 检测；intake/reviewing/done 不参与。 */
+export const SCOPE_INFLIGHT_STATUSES = ['implementing', 'testing', 'releasing', 'blocked']
+
+/**
+ * scopes 单一归一口径（声明层 initTicket / 读侧 board·transition 共用）：非字符串项丢弃；逐项 trim、剥 `./` 与 `/`
+ * 前缀（scopes 恒相对 repo）、去重保序。initTicket 的硬校验（ERR_BAD_SCOPES）发生在归一之前——归一只负责
+ * 「读回来可用」，不替调用方掩盖类型错误。字符串形态容忍：JSON 流式 `["a/"]` 解析；裸字符串视为单项。
+ */
+export function normalizeScopes(v) {
+  if (Array.isArray(v)) {
+    const out = []
+    for (const raw of v) {
+      if (typeof raw !== 'string') continue
+      const s = raw.trim().replace(/^(?:\.\/|\/)+/, '')
+      if (s && !out.includes(s)) out.push(s)
+    }
+    return out
+  }
+  if (typeof v === 'string') {
+    const s = v.trim()
+    if (!s) return []
+    if (s.startsWith('[')) { try { return normalizeScopes(JSON.parse(s)) } catch { return [] } }
+    return normalizeScopes([s])
+  }
+  return []
+}
+
+/**
+ * 两个 scope 的前缀交集（DR-5：前缀语义，按路径段边界而非裸字符串前缀）：同文件 → 该文件；父子目录 → 更深者；
+ * 兄弟目录 / 任一为空 → null。无尾斜杠的目录声明按目录处理（`lib` ≡ `lib/`），故 `lib/` 与 `libx/` 不冲突。
+ */
+export function scopeIntersection(x, y) {
+  if (!x || !y) return null
+  if (x === y) return x
+  const under = (child, parent) => child.startsWith(parent.endsWith('/') ? parent : `${parent}/`)
+  if (under(y, x)) return y
+  if (under(x, y)) return x
+  return null
+}
+
+/**
+ * 两两检测：entries = [{id, scopes}]（调用方已按在途口径与目标票过滤；输入序即 a/b 序——board 传票号升序，
+ * transition 传 [本票, ...他票]），输出 [{a, b, paths}]：paths = 该票对全部 scopes 交集中的更深路径，去重保序。
+ * 无声明（空 scopes）的票不参与；无冲突 → []。
+ */
+export function pairwiseScopeConflicts(entries) {
+  const list = entries.map((e) => ({ id: e.id, scopes: normalizeScopes(e.scopes) })).filter((e) => e.scopes.length)
+  const out = []
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      const paths = []
+      for (const sx of list[i].scopes) {
+        for (const sy of list[j].scopes) {
+          const hit = scopeIntersection(sx, sy)
+          if (hit && !paths.includes(hit)) paths.push(hit)
+        }
+      }
+      if (paths.length) out.push({ a: list[i].id, b: list[j].id, paths })
+    }
+  }
+  return out
+}
+
+/**
+ * 读侧轻量扫描（transition 用）：只解析各票 TICKET.md frontmatter，取在途票的 scopes；excludeId 排除迁移中的本票
+ * （其 implementing 状态刚写入，不得与自身冲突）。单票不可读跳过——告警面不拖累状态机。
+ */
+async function listInflightScopes(ws, excludeId) {
+  const root = ticketsDir(ws)
+  if (!existsSync(root)) return []
+  const ids = (await readdir(root, { withFileTypes: true })).filter((e) => e.isDirectory() && WID_RE.test(e.name)).map((e) => e.name).sort()
+  const out = []
+  for (const id of ids) {
+    if (id === excludeId) continue
+    try {
+      const file = join(root, id, 'TICKET.md')
+      if (!existsSync(file)) continue
+      const parsed = parseFrontmatter(await readFile(file, 'utf8'))
+      if (!parsed || !SCOPE_INFLIGHT_STATUSES.includes(parsed.fm.status || '')) continue
+      out.push({ id, scopes: normalizeScopes(parsed.fm.scopes) })
+    } catch { /* 单票不可读：跳过 */ }
+  }
+  return out
+}
 
 /* ───────────────────────── read ───────────────────────── */
 
@@ -260,7 +367,7 @@ async function lastActivityAt(dir) {
 
 export async function board(ws) {
   const root = ticketsDir(ws)
-  if (!existsSync(root)) return { workspace: ws, tickets: [] }
+  if (!existsSync(root)) return { workspace: ws, tickets: [], scopeConflicts: [] }
   const ids = (await readdir(root, { withFileTypes: true }))
     .filter((e) => e.isDirectory() && WID_RE.test(e.name))
     .map((e) => e.name).sort()
@@ -277,6 +384,7 @@ export async function board(ws) {
         status: t.fm.status || '', step: t.fm.step || '', assignee: t.fm.assignee || '',
         priority: t.fm.priority || '', repo: t.fm.repo || '',
         project: t.fm.project || '', branch: t.fm.branch || '', // WI-2026-0014; '' on old tickets, client hides empty
+        scopes: normalizeScopes(t.fm.scopes), // WI-2027-0019: 跨票互斥声明（无声明 → []，lossless）
         minutes: Number.isFinite(created) && Number.isFinite(updated) ? Math.round((updated - created) / 60000) : null,
         // WI-2026-0021 V-a — creation instant (Date.parse ms) for the board sort selector;
         // null when `created` is missing/unparseable (client sinks those tickets last).
@@ -308,7 +416,10 @@ export async function board(ws) {
       tickets.push({ id, error: err instanceof Error ? err.message : String(err) })
     }
   }
-  return { workspace: ws, tickets }
+  // WI-2027-0019 — 检测层：在途票（implementing/testing/releasing/blocked）两两 scopes 前缀交集 → [{a,b,paths}]，
+  // a/b 按票号升序（ids 已 sort）；无声明/无冲突 → []（字段恒在场）。advisory：只报不拦。
+  const scopeConflicts = pairwiseScopeConflicts(tickets.filter((r) => SCOPE_INFLIGHT_STATUSES.includes(r.status)))
+  return { workspace: ws, tickets, scopeConflicts }
 }
 
 /** Strip keys whose value is undefined so every tool result is lossless JSON. */
@@ -521,6 +632,13 @@ export async function initTicket(ws, squads, args, modes) {
         if (modeId !== 'it') fmMode = modeId
       }
     }
+    // WI-2027-0019 — scopes 声明层：文件/目录前缀数组（相对 repo）→ frontmatter `scopes:` 块列表（FM_ORDER 插 mode 后）；
+    // 缺省/空数组不写键（旧票字节不变，0014/0030 式样）。类型错误在 intake 硬拦（独立 ERR_BAD_SCOPES）——不让
+    // 「看起来声明了」的伪声明进票后静默漏检。reset 传 scopes 则覆盖（空数组=撤销声明）。
+    if (args.scopes !== undefined && (!Array.isArray(args.scopes) || args.scopes.some((s) => typeof s !== 'string' || !s.trim()))) {
+      throw new Error('ERR_BAD_SCOPES: scopes 不合法：须为非空字符串数组（文件/目录前缀，相对 repo，如 ["autowonder-bundle/lib/", ".agents/roles/"]）')
+    }
+    const fmScopes = normalizeScopes(args.scopes)
     const ts = nowLocal()
     let fm, body
     const warnings = []
@@ -540,6 +658,7 @@ export async function initTicket(ws, squads, args, modes) {
       }
       Object.assign(fm, { status: 'intake', step: 'intake', assignee: 'dispatcher', updated: ts })
       for (const k of ['base_commit', 'head_commit', 'review_round', 'test_round', 'blocked_reason', 'blocked_from']) delete fm[k]
+      if (args.scopes !== undefined) { if (fmScopes.length) fm.scopes = fmScopes; else delete fm.scopes }
       await writeRegistry(dir, [])
       // WI-2026-0025 — reason（错在①~⑤：<说明>）随重置行入 LOG，判断错误可按维度归因；
       // 无 reason 时重置行与既有格式逐字一致（行为不变）。表格安全：竖线转义、截断 300 字。
@@ -549,6 +668,7 @@ export async function initTicket(ws, squads, args, modes) {
       fm = {
         id, title: args.title, type: args.type || 'feature', squad: args.squad,
         ...(fmMode ? { mode: fmMode } : {}),
+        ...(fmScopes.length ? { scopes: fmScopes } : {}),
         ...(args.size ? { size: args.size } : {}),
         status: 'intake', assignee: 'dispatcher', step: 'intake',
         priority: args.priority || 'P2', repo: resolve(args.repo),
@@ -667,6 +787,22 @@ export async function transition(ws, args) {
       const sqNow = await squadOf(ws, t.fm.squad).catch(() => null)
       const hi = sqNow?.steps ? sqNow.steps.indexOf(step) : -1
       if (Array.isArray(sqNow?.stepHints) && hi >= 0 && sqNow.stepHints[hi]) out.nextHint = sqNow.stepHints[hi]
+    }
+    // WI-2027-0019 — transition 告警层（advisory）：进 implementing 时与在途票（implementing/testing/releasing/blocked）
+    // scopes 前缀交集 → out.warning{level, scopeConflicts, hint} + LOG 行「scope 冲突告警（advisory）」。**不拦**：
+    // canProceed / blockingOpen 语义不变（scope 冲突不是 R/DEF 编号；硬锁另票，DR-5 前缀精度稳定后升）。
+    // 本票刚写入的 implementing 在扫描时按 id 排除，不会与自身冲突；a=本票、b=他票（输入序即 a/b 序）。
+    if (status === 'implementing') {
+      const conflicts = pairwiseScopeConflicts([{ id, scopes: normalizeScopes(fm.scopes) }, ...await listInflightScopes(ws, id)])
+      if (conflicts.length) {
+        const others = [...new Set(conflicts.map((c) => c.b))]
+        out.warning = {
+          level: 'advisory',
+          scopeConflicts: conflicts,
+          hint: `与在途票 scopes 重叠：合并前查 ticket_board.scopeConflicts，按 release-finish K-2 作用域 stash（仅重叠文件）→merge→pop，禁 add -A；或在任务包注明「等 ${others.join('、')} 合入」（WI-2027-0019）`,
+        }
+        await appendLog(dir, `| ${ts.slice(11, 19)} | ${assignee} | scope 冲突告警（advisory） | ${clean(conflicts.map((c) => `与 ${c.b} 重叠：${c.paths.join('、')}`).join('；'))}（不拦截；合并前按 release-finish K-2 作用域 stash） |`)
+      }
     }
     // On close, fold this ticket's lessons.md into the workspace-wide index.
     notifyTicketChanged({ kind: 'transition', id, status, step })
