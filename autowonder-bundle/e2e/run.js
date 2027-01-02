@@ -221,6 +221,17 @@ async function main() {
       return anchors.length >= 5 && [...anchors].some((a) => a.textContent === 'role') && [...anchors].some((a) => a.textContent === 'delegationTargets')
     }, undefined, { timeout: 15000 })
     ok('角色详情抽屉：五段锚点在场（E2 sections）')
+    /* WI-2027-0016（AC1 浏览器级护栏）：抽屉打开态计算样式——背景不透明（alpha=1，背后卡片不透出）、左边框在场、
+     * 阴影≠none（基座 box-shadow 内 color-mix 的 var() 无回退时整条声明被丢弃→none，harness 宿主令牌缺席可复现）。 */
+    const drawerStyle = await page.evaluate(() => {
+      const cs = getComputedStyle(document.querySelector('#panel-autowonder-settings .aw-badge'))
+      return { bg: cs.backgroundColor, borderW: parseFloat(cs.borderLeftWidth), shadow: cs.boxShadow }
+    })
+    assert.match(drawerStyle.bg, /^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(,\s*1\s*)?\)$/, `抽屉背景不透明（alpha=1），实得 ${drawerStyle.bg}`)
+    assert.ok(drawerStyle.borderW >= 1, `抽屉左边框在场（≥1px），实得 ${drawerStyle.borderW}px`)
+    ok('WI-2027-0016：抽屉背景不透明 + 左边框在场（宿主令牌缺席下双通道回退兜底）')
+    assert.notEqual(drawerStyle.shadow, 'none', `抽屉阴影在场（原型 --sh-2），实得 ${drawerStyle.shadow}`)
+    ok('WI-2027-0016：抽屉阴影≠none（.aw-admin .aw-badge box-shadow:var(--sh-2) 对齐原型）')
     await page.keyboard.press('Escape')
     // AC-6 一期口径：确认流存在，确认动作占位回弹不落盘
     await page.click('#panel-autowonder-settings .aw-chip.skl .aw-sw')
