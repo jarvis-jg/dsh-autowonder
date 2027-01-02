@@ -8,6 +8,19 @@
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.32.0（WI-2027-0021）：T-2 spawn 接线（入口无状态模型第二步，design 0017 §2.2/§2.3/§2.4，minor）——
+#     新工具 ticket_spawn（根会话专用，主行 10 工具）：读工单 frontmatter（mode 缺省 it）→ modes.json 当前模式 roleBindings.dispatcher
+#     让位目标（勿写死：it→aw-dispatcher / nurse→clinic-dispatcher，角色名取角色文件 frontmatter name、技能指路取 skills 段首条）→
+#     组装专票启动模板六行（首行「【专票会话】WI-<id> · 入口排程于 <本地时间>」/次行「你的角色：…调度员。先读 <ws>/.agents/roles/
+#     <dispatcher>.md」逐字匹配 aw-forwarder 让位条款两触发形；含 ticket_resume 第一步+以上述调度员角色文件为人格+回报协议只落盘
+#     evidence 结论一行不在会话外展开）→ schedule_create target=new（now+2min、COUNT=1、title「<id> 专票会话」）；幂等 schedule_list(active)
+#     跨页查同票 active→spawned:false/reason exists 不重复 create；子代理态 ERR_ROOT_ONLY（research K-1）、排程工具缺席 ERR_SCHEDULE_UNAVAILABLE、
+#     宿主错误码透传 ERR_SCHEDULE_LIST/ERR_SCHEDULE_CREATE；生产 io 经 ctx.tools.getRegistration('schedule_*').execute 同一 exec（调用方根 Agent+signal）；
+#     SPAWN_SCHEMA 0049 系精确声明；DR-1 修复：mode-store defaultProfileProbe(ws) 真源 ~/.dsh/digital-humans/<id>/profile.json→<ws>/.agents/roles/<id>.md
+#     （ADR-0007 迁移漏项——看板「模式」保存不再抛 ERR_UNKNOWN_PROFILE: aw-forwarder；注入式样保留，测试用真实默认 probe）；收编 0020 三落点
+#     （.agents/roles/aw-forwarder.md + modes.json 首次纳入 git〔.gitignore 无忽略规则零改动〕+ MODES.md，L50 改「原入口=…现入口=转发器」）；
+#     role-preset-registrar 计数锁 14→15/FULL_SKIPPED +aw-forwarder:dispatch-off/旁证改读 roleBindings.dispatcher；测试 13 新增（ticket-spawn 11 +
+#     mode-profile-probe +1 + output-schema 1），bundle 全量 713/713 两轮绿（基线 700+13）；lib/ 改动，需宿主重启生效。
 #   · 版本 v3.31.0（WI-2027-0019）：跨票互斥三层 T-3（design 0017 §2.6，advisory 级——需求方拍板全量专票后升为必要前置，minor）——
 #     ticket_init +scopes（文件/目录前缀数组 → frontmatter scopes: 块列表；parseFrontmatter 列表感知+serializeFrontmatter 数组回写对称；
 #     FM_ORDER 插 mode 后 24 键；缺省空不写键旧票字节不变；ERR_BAD_SCOPES 独立码）；ticket_board 行 scopes + 顶层 scopeConflicts[{a,b,paths}]
