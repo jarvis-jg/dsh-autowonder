@@ -25,12 +25,12 @@
 | 构成要素 | 配置 |
 |---|---|
 | mode 字段 | `it`（缺省值——工单 frontmatter 不写 mode 即本模式） |
-| 调度人格 | `dh-aw-dispatcher`（引用项——modes.json `it.dispatcher` 字段，存裸 id `aw-dispatcher`） |
+| 调度人格 | **入口=转发器 `aw-forwarder`（只分派，不执行流程；modes.json `it.dispatcher` 字段，存裸 id，WI-2027-0020）**；调度员角色由 `roleBindings.dispatcher` 指定 → `aw-dispatcher`（专票会话让位目标，模式预设 dh-mode-it 的 persona 即转发器） |
 | 角色池 | `aw-*` 七岗（dispatcher / pm / architect / dev / reviewer / qa / release——architect 为治理角色，design+plan 棒归属，WI-2026-0037 落地）+ 前后端双角色（frontend-dev / backend-dev，WI-2026-0039 落地）+ ui-designer（prototype 棒视觉职责，WI-2026-0038 落地——由 dispatcher 按 squad roles 点名派工，未入 it.roles 机器池）+ 池子全员（并列 preset 均可裁量点名）——**纯角色池，不承担模式入口语义** |
 | 流水线库 | squads 全部 8 条：standard / fullchain / solo / quickfix / dev-review / greenfield / decision / standard-ui（UI 重度需求线，WI-2026-0038：clarifying → prototype → design+plan → implement → reviewing → testing → releasing，prototype 棒 ui-designer 出高保真 HTML 原型） |
 | roleBindings（说明） | design+plan → `aw-architect`：STEP_ROLE 已改绑，legalTransition 守卫对含设计棒的票强制 assignee=architect；IT 模式 roleBindings 数据模型待 WI-2026-0030 落地后进 modes 数据 |
 | 产物载体 | ticket（TICKET / HANDOFF / LOG / evidence）+ ADR（decisions/） |
-| 入口 | 看板或会话直呼调度员 |
+| 入口 | 看板或会话直呼入口——**入口=转发器 `aw-forwarder`（只分派），调度员角色由 `roleBindings.dispatcher` 指定（→ `aw-dispatcher`）**；每件事一个独立专票会话，入口只路由不执行 |
 | 机器真源 | modes.json `it` 条目（缺省种子自定义模式，`builtin:false` 同待遇可改删；文件缺失 / 无 it 条目时由代码常量兜底补种） |
 
 质量关键路径走预编排小队（状态机 + 审计 + 经验飞轮兜底）；探索 / 轻量 / 一次性任务走池子自由点名（调度员裁量）。
@@ -47,19 +47,19 @@
 > **沿革注记（ADR-0005 D4）**：`mode=nurse` 系历史沿革（0029 试点期定名），语义=口腔科管理模式——显示名已更名，id 与产物目录 `outputs/nurse/` 随 id 保留（工单 frontmatter / 历史票 / 预设 id 全部引用，内部稳定标识不动）。
 > **主场景 = 管理运营助手**（需求方 v2 定义）：排班、培训文档、院感质控、耗材台账、运营数据分析与汇报 PPT；v1 的临床病例载体设想降级为未来扩展（V-G）。
 > **两层迭代**（向上管理架构）：一句话需求 → 调度员接需求/开票 → 老总业务拆解 → 门诊运营主管产出初稿 → 老总消化（打回回初稿或通过，打回迭代缺省 ≤ 2 轮，超限升级人工，V-B）→ 老总签发产物到 `outputs/nurse/`。
-> **入口人格（ADR-0005 A-10 / DR-8）**：模式会话入口=口腔科管理-调度员（纯流程：接需求 / 开票 / 派工 / 催办，不做业务判断）；业务判断归老总（拆解 / 评审 / 签发）；老总可经 `dh-dental-director` preset 直呼兜底。IT 调度员收到临床问题按转介话术移交（见技能「场景路由」段）。nurse 票不进值守自动派工（缺口见 §4 演进）。
+> **入口人格（ADR-0005 A-10 / DR-8）**：原入口=口腔科管理-调度员（纯流程：接需求 / 开票 / 派工 / 催办，不做业务判断；WI-2027-0020 起现入口=转发器 `aw-forwarder`，见本段末「入口更新」）；业务判断归老总（拆解 / 评审 / 签发）；老总可经 `dh-dental-director` preset 直呼兜底。IT 调度员收到临床问题按转介话术移交（见技能「场景路由」段）。**入口更新（WI-2027-0020，2027-01-02）**：模式会话入口改为转发器 `aw-forwarder`（只分派，与 IT 模式共用同一人格文件）；口腔科管理-调度员改由 `roleBindings.dispatcher` 指定（专票会话让位目标），「入口不做业务判断」的边界不变。nurse 票不进值守自动派工（缺口见 §4 演进）。
 
 | 构成要素 | 配置 |
 |---|---|
 | mode 字段 | `nurse`（非缺省——工单 frontmatter 显式 `mode: nurse`；缺省 `it` 不写键，0030 语义） |
-| 调度人格 | `clinic-dispatcher`（口腔科管理-调度员）——modes.json `nurse.dispatcher` 字段（引用项，数字人仍是纯角色池成员）；**A-10 起 dispatcher 字段同时决定模式预设（dh-mode-nurse）的 shadow 档案=会话入口人格：纯流程（接需求/开票/派工/催办/轮次台账），不做业务判断**；业务拆解/评审/签发归老总（DR-8，见上） |
+| 调度人格 | **入口=转发器 `aw-forwarder`（只分派；modes.json `nurse.dispatcher` 字段，与 IT 模式共用同一人格文件——模式预设 dh-mode-nurse 的 persona）**；调度员角色由 `roleBindings.dispatcher` 指定 → `clinic-dispatcher`（口腔科管理-调度员，专票会话让位目标：纯流程接需求/开票/派工/催办/轮次台账，不做业务判断——A-10「入口不做业务判断」语义由此继承）；业务拆解/评审/签发归老总（DR-8，见上） |
 | 角色池 | 3 角色：`clinic-dispatcher`（口腔科管理-调度员：纯流程入口）+ `dental-director`（口腔科管理-老总：业务拆解/评审/签发）+ `head-nurse`（口腔科管理-门诊运营主管：执行核心七技能——排班 / 培训六模块 / 院感质控 / 耗材台账 / 运营数据分析 / 营销合规挖掘 / 汇报 PPT 工艺自产）——**纯角色池，不承担模式入口语义**；ppt-expert 已停用（A-8 乙案，PPT 工艺内建运营主管，可逆不删档） |
 | 流水线库 | `nurse-mgmt`（squads/nurse-mgmt.yaml：clarifying 老总拆解 → design+plan 门诊运营主管初稿 → reviewing 老总消化打回或通过 → releasing 老总签发；roles 用机器岗位键 pm/architect/reviewer/release；数字人绑定在 nurse 条目 roleBindings：pm→dental-director / architect→head-nurse / reviewer→dental-director / release→dental-director） |
 | 产物载体 | **管理交付物**（载体类型 `management-deliverables`，中文标签见模式卡映射，ADR-0005 D1）：真实 docx/xlsx/pptx 文件落 `outputs/nurse/`（脱敏后，releasing 棒经 WPS/office 工具生成；产物目录不入 git） |
 | 隐私红线 | **患者数据零出现（V-D）**：患者一律 visit-id，不写姓名 / 病历号 / 电话（AGENTS.md 患者隐私条款；红线写进三数字人 guardrails 与全部产物模板，看板展示同规则——纪律写进载体，不靠事后提醒）；员工排班 / 培训类内部信息按需允许并标注「内部使用」 |
 | 营销合规 | **V-E**：营销点挖掘与文案不夸大疗效、不承诺治愈率、不使用未经授权的患者形象与证言；营销类产物页脚固定「供管理层决策参考，对外发布前需合规审查」（head-nurse `marketing-mining-compliance` 技能内置自查清单） |
 | 迭代纪律 | reviewing 打回迭代缺省 ≤ 2 轮，超限升级需求方人工决策（V-B 程序性纪律，写进口腔科管理调度岗（clinic-dispatcher）技能文本与流水线注释，无机制字段） |
-| 入口 | 诊所会话 / IM——**入口人格=口腔科管理-调度员**（模式预设 dh-mode-nurse shadow，随桥自动更新；DR-8），老总直呼兜底（`dh-dental-director`）；路由见调度员技能「场景路由」段 |
+| 入口 | 诊所会话 / IM——**入口=转发器 `aw-forwarder`（只分派；模式预设 dh-mode-nurse shadow，随桥自动更新），调度员角色由 `roleBindings.dispatcher` 指定（→ 口腔科管理-调度员）**；老总直呼兜底（`dh-dental-director`）；路由见调度员技能「场景路由」段 |
 | 机器真源 | modes.json `nurse` 条目（release 经看板「模式」页签 POST /modes 登记，`squads:['nurse-mgmt']`；白名单校验由 0030 `ticket_init` 机制执行：nurse 票传 it 流水线 → ERR，it 票传 nurse-mgmt → ERR，双向防串） |
 
 ### 模式③+（预留空位）
@@ -72,7 +72,7 @@
 
 | 要素 | 是什么 | 落位 |
 |---|---|---|
-| **调度人格** | 本模式下负责识别场景、派工与汇报的数字人 preset——可以是复用的 dispatcher，也可以是领域主管扩调度能力（模式里是引用项：modes.json `dispatcher` 字段） | `digital-humans/profiles/<preset>/` + modes.json 条目 |
+| **调度人格** | 本模式的会话入口人格（模式里是引用项：modes.json `dispatcher` 字段）。**2027-01-02 起入口=转发器 `aw-forwarder`（只分派），调度员角色由 `roleBindings.dispatcher` 指定**——负责识别场景、派工与汇报的调度员可以是复用的 dispatcher，也可以是领域主管扩调度能力 | `digital-humans/profiles/<preset>/` + modes.json 条目 |
 | **角色池** | 本模式下可被点名 / 派工的数字人集合（岗位 preset + 池子全员；技能跨人设共享正是 preset 机制的设计）——**纯角色池，不承担模式入口语义** | `digital-humans/profiles/` 并列条目 + modes.json `roles` 字段 |
 | **流水线库** | 本模式可用的岗位排列组合定义（squad yaml）；轻量模式可先不设、走调度员裁量点名 | `squads/*.yaml` + 调度员技能 §1 序列说明 |
 | **产物载体** | 本模式产出物的形态与约定（ticket 文件组 / 管理交付物 / PPT…），**含该载体的质量门禁与脱敏纪律**——纪律写进载体，不靠事后提醒 | 工作区根约定文档 + 对应 checklist |
@@ -80,7 +80,7 @@
 **加一种模式的最小动作（4 步）**：
 
 1. 看板「模式」页签新建条目（落盘工作区根 `modes.json`；it 为缺省种子自定义模式，可编辑删除——引用存在性由表单「校验」按钮把关），本文件 §2 同步加一张四要素配置表（状态标「规划」，注明落地票号占位，并登记 frontmatter `mode` 取值）；
-2. 调度员技能「场景路由」规则表加一行（需求特征 → mode）；入口仍是 IT 调度员时，附一句转介话术；
+2. 调度员技能「场景路由」规则表加一行（需求特征 → mode）；入口是转发器 `aw-forwarder`（只分派）时，附一句转介话术；
 3. 备齐所需 preset（调度人格、角色）与载体约定（门禁 / 脱敏写进载体本身）；
 4. 用一张 S 票试点跑通后，把本文件与路由表状态同步改「运行」。
 
