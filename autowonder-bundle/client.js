@@ -494,7 +494,10 @@ window.__ModuleLoader__.load({
 .aw-pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}
 .aw-pill i{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}
 .aw-pill.running i{background:var(--dsw-alias-state-business-primary)}
-.aw-badge{position:fixed;right:0;top:0;bottom:0;width:min(760px,94vw);background:var(--dsw-alias-bg-layer-1);border-left:1px solid var(--dsw-alias-border-l2);box-shadow:-8px 0 32px color-mix(in srgb, var(--dsw-alias-state-idle-primary) 22%, transparent);z-index:50;display:flex;flex-direction:column}
+/* WI-2027-0016: 抽屉壳（看板详情 + admin 三抽屉共用）三处 alias 令牌改双通道带回退——裸引用在宿主令牌缺席
+   （独立预览/主题未覆盖面板域）时 background/border-left 整条失效→透明；box-shadow 内 color-mix 的 var() 无回退
+   →整条 invalid→none。回退色与 .aw-admin 令牌定义同式样同色（--bg-l1 #1a1c21 / --border-l2 #3a3e47 / --idle #6b7280）。 */
+.aw-badge{position:fixed;right:0;top:0;bottom:0;width:min(760px,94vw);background:var(--dsw-alias-bg-layer-1,#1a1c21);border-left:1px solid var(--dsw-alias-border-l2,#3a3e47);box-shadow:-8px 0 32px color-mix(in srgb, var(--dsw-alias-state-idle-primary,#6b7280) 22%, transparent);z-index:50;display:flex;flex-direction:column}
 .aw-backdrop{position:fixed;inset:0;background:color-mix(in srgb, var(--dsw-alias-label-primary) 26%, transparent);z-index:49}
 .aw-badge-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--dsw-alias-border-l1);gap:10px}
 /* WI-2026-0082: min-height:0 lets the flex column child shrink to the drawer height (default auto
@@ -663,7 +666,8 @@ const ADMIN_STYLES = `
 .aw-admin .aw-btn.danger{color:var(--err);border-color:var(--err-35);background:var(--err-12)}
 .aw-admin .aw-input,.aw-admin .aw-select{background:var(--bg-l1);border-color:var(--border-l2);color:var(--lb-p)}
 .aw-admin .aw-stbadge{color:var(--lb-s);border-color:var(--border-l2)}
-.aw-admin .aw-badge{background:var(--bg-l1);border-left:1px solid var(--border-l2)}
+/* WI-2027-0016: 阴影对齐原型 hifi .aw-drawer 基准 var(--sh-2)（此前缺失——基座裸 color-mix 在令牌缺席时整条丢弃→无深度分离）。 */
+.aw-admin .aw-badge{background:var(--bg-l1);border-left:1px solid var(--border-l2);box-shadow:var(--sh-2)}
 .aw-admin .aw-badge-head{background:linear-gradient(180deg,var(--bg-l2),var(--bg-l1));border-bottom:1px solid var(--border-l1)}
 .aw-admin .aw-badge-foot{background:var(--bg-l1)}
 .aw-admin .aw-backdrop{background:color-mix(in srgb,var(--idle) 26%,rgba(0,0,0,.55))}

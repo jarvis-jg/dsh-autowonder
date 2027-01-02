@@ -56,3 +56,37 @@ test('AC4: 长内容在抽屉宽度内换行不横向溢出（正文容器统一
   assert.match(cssDecl('.aw-badge-body'), /overflow-wrap:\s*anywhere/, '正文容器溢出换行护栏（继承到 md/list/kv/ev/pre，长 token 不撑破宽度）')
   assert.match(src, /fontWeight: 600, fontSize: 14, overflowWrap: 'anywhere'/, '标题栏长标题换行，不顶开右侧按钮')
 })
+
+/* ── WI-2027-0016 — 抽屉壳令牌回退（需求方截图实证：Agent 详情抽屉背景透明/边框丢失/阴影异常）──
+ * 根因：基座 .aw-badge（工单看板详情抽屉 + admin 三抽屉共用壳）裸引用 --dsw-alias-* 三处——宿主令牌缺席
+ *   （独立预览/宿主主题未覆盖面板域）时 background/border-left 解析失败→透明；box-shadow 内 color-mix 的
+ *   var() 无回退→整条声明 invalid at computed-value time→none。.aw-admin 作用域原只覆盖 background/border-left，
+ *   阴影仍裸；原型基准 prototype-hifi .aw-drawer 用 49 token 内 --sh-2。
+ * 修法：基座双通道 var(--dsw-alias-*, 回退)（与 ADMIN_STYLES .aw-admin 令牌定义同式样、同回退色）；
+ *   admin 面 .aw-admin .aw-badge 补 box-shadow:var(--sh-2) 对齐原型。
+ * 全库扫描（AC2）：client.js 引用 14 个别名——宿主 DSH asar 实证全部有定义（141 alias）；裸引用 159 处全在
+ *   0045 基座 STYLES 段（设计约定：宿主 Theme 注入、基座零 hex），ADMIN_STYLES 段零裸引用（下方守卫）。
+ * Run: node --test test/badge-drawer.test.js   (from autowonder-bundle/) */
+
+test('WI-2027-0016 AC1: 基座 .aw-badge 三处 --dsw-alias-* 引用全部带回退——宿主令牌缺席时背景/边框/阴影不再整条丢弃', () => {
+  const decl = cssDecl('.aw-badge')
+  assert.doesNotMatch(decl, /var\(--dsw-alias-[a-z0-9-]+\)/, '基座抽屉壳零裸引用 var(--dsw-alias-*)（裸引用=宿主令牌缺席即整条声明失效）')
+  assert.match(decl, /background:\s*var\(--dsw-alias-bg-layer-1,\s*#[0-9a-f]{6}\)/, 'background 双通道回退（与 .aw-admin --bg-l1 定义同式样同色）')
+  assert.match(decl, /border-left:\s*1px solid var\(--dsw-alias-border-l2,\s*#[0-9a-f]{6}\)/, 'border-left 双通道回退（与 .aw-admin --border-l2 同色）')
+  assert.match(decl, /box-shadow:[^;]*var\(--dsw-alias-state-idle-primary,\s*#[0-9a-f]{6}\)/, 'box-shadow 内 color-mix 的 idle 令牌带回退（否则整条阴影 invalid→none）')
+})
+
+test('WI-2027-0016 AC1: admin 面抽屉壳背景/边框/阴影三面齐备，阴影对齐原型 hifi .aw-drawer 的 --sh-2（49 token 内已定义）', () => {
+  const decl = cssDecl('.aw-admin .aw-badge')
+  assert.match(decl, /background:\s*var\(--bg-l1\)/, '背景=--bg-l1（.aw-admin 双通道令牌，hex 回退兜底）')
+  assert.match(decl, /border-left:\s*1px solid var\(--border-l2\)/, '左边框=--border-l2')
+  assert.match(decl, /box-shadow:\s*var\(--sh-2\)/, '阴影=--sh-2（prototype-hifi .aw-drawer 基准；此前缺失→基座裸 color-mix 在令牌缺席时整条丢弃）')
+})
+
+test('WI-2027-0016 AC2: ADMIN_STYLES 段零裸引用 --dsw-alias-*（admin 面全部经 .aw-admin 双通道令牌，回退面自洽）', () => {
+  const adminStart = src.indexOf('const ADMIN_STYLES = `')
+  assert.ok(adminStart > 0, 'ADMIN_STYLES 段存在')
+  const admin = src.slice(adminStart)
+  const bare = admin.match(/var\(--dsw-alias-[a-z0-9-]+\)/g) || []
+  assert.deepEqual(bare, [], `ADMIN_STYLES 段不得出现裸引用 var(--dsw-alias-*)，实得 ${bare.length} 处：${bare.join(' ')}`)
+})

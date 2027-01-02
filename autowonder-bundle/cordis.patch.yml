@@ -8,6 +8,10 @@
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.30.1（WI-2027-0016）：抽屉壳令牌双通道回退（需求方截图实证：Agent 详情抽屉背景透明/边框丢失/阴影异常，patch quickfix）——
+#     client.js 基座 .aw-badge（看板详情+admin 三抽屉共用壳）三处裸引用 --dsw-alias-* 改 var(--dsw-alias-*, 回退)，回退色与 .aw-admin
+#     令牌定义同色（--bg-l1 #1a1c21/--border-l2 #3a3e47/--idle #6b7280），宿主令牌缺席时 background/border/box-shadow 不再整条失效；
+#     .aw-admin .aw-badge 补 box-shadow:var(--sh-2) 对齐原型 hifi .aw-drawer。浏览器端改动，配置页刷新即生效（0099/0100 同口径）。
 #   · 版本 v3.30.0（WI-2027-0015）：角色 dispatch 预设扩全量（0007 试点 3→10 注册，minor）——.agents/roles/<id>.md frontmatter capabilities 节
 #     7 角色新增声明（aw-pm/aw-architect 裁 delegation+planning/schedule/office；frontend-dev/backend-dev/ui-designer/dental-director/head-nurse
 #     裁 delegation+schedule）；clinic-dispatcher=modes.json nurse.dispatcher 模式入口（同构 aw-dispatcher 之于 it）不注册；注册器零改动+全量断言 3 用例；需宿主重启生效。
