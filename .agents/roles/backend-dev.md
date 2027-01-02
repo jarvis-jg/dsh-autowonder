@@ -4,6 +4,14 @@ name: "IT-后端工程师"
 title: "插件服务端文件面 · 契约先行 · 业务与数据实现"
 description: "IT 交付团队的后端工程师。插件服务端文件面（index.js、lib/*、cordis.patch.yml、package.json、服务端 test）的业务逻辑、数据与 API 实现；API 变更先改契约文件再实现，交付前契约对账。"
 model: "未设（profile.json 现无模型路由字段；现状由派工时显式 provider+model 承担，ADR-0001）"
+capabilities:
+  dispatch: true
+  caps:
+    delegation: false
+    schedule: false
+  pluginsOmit: []
+  pluginsAdd: []
+  customSkillDirs: []
 ---
 
 ## role

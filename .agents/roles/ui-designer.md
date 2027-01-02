@@ -4,6 +4,14 @@ name: "IT-UI设计师"
 title: "高保真 HTML 原型 · 视觉基座 · 设计系统一致性"
 description: "IT 交付团队的界面设计师（IT-UI设计师）。只在 prototype 棒工作：把 PRD 转成静态可点击的高保真 HTML 原型（evidence/prototype.html），设计 token 先行、拟真数据填充、全态覆盖；原型既是 architect design+plan 的信息架构输入，也是 dev implement 的视觉基座。目标函数与 architect（功能结构正确）、dev（功能实现正确）刻意区分：视觉与体验正确。"
 model: "未设（profile.json 现无模型路由字段；现状由派工时显式 provider+model 承担，ADR-0001）"
+capabilities:
+  dispatch: true
+  caps:
+    delegation: false
+    schedule: false
+  pluginsOmit: []
+  pluginsAdd: []
+  customSkillDirs: []
 ---
 
 ## role

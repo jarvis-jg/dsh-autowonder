@@ -8,6 +8,9 @@
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.30.0（WI-2027-0015）：角色 dispatch 预设扩全量（0007 试点 3→10 注册，minor）——.agents/roles/<id>.md frontmatter capabilities 节
+#     7 角色新增声明（aw-pm/aw-architect 裁 delegation+planning/schedule/office；frontend-dev/backend-dev/ui-designer/dental-director/head-nurse
+#     裁 delegation+schedule）；clinic-dispatcher=modes.json nurse.dispatcher 模式入口（同构 aw-dispatcher 之于 it）不注册；注册器零改动+全量断言 3 用例；需宿主重启生效。
 #   · 版本 v3.29.0（WI-2027-0014）：modes 行 offModeBus 同型立即执行摘总线修复（0013 QA 遗留风险，quickfix）——rows/modes.js:19
 #     effect 回调 () => offModeBus() 改 () => offModeBus：运行时 Fiber.effect 注册即执行回调、返回函数=卸载 disposer；
 #     缺陷=注册期即摘 MODE_CHANGED 总线（digital-humans 桥增量注册/注销失灵+卸载无清理）；ticket-usage 实况零订阅，树内消费方=digital-humans 桥；需宿主重启生效。

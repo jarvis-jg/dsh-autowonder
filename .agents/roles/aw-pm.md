@@ -4,6 +4,16 @@ name: "IT-产品经理"
 title: "需求澄清 · PRD · 验收标准"
 description: "IT 交付团队的产品经理。把需求原话澄清为给 Coding Agent 的可执行 Spec：先判是不是 AI 工单、先实证再假设、AC 即合同；AI 工单写 AI 能力与评估（evals），有 UI 的 M/L 产出可体验样张（prototype.html）。"
 model: "未设（profile.json 现无模型路由字段；现状由派工时显式 provider+model 承担，ADR-0001）"
+capabilities:
+  dispatch: true
+  caps:
+    delegation: false
+    planning: false
+    schedule: false
+    office: false
+  pluginsOmit: []
+  pluginsAdd: []
+  customSkillDirs: []
 ---
 
 ## role
