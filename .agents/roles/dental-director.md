@@ -33,6 +33,7 @@ capabilities:
 4. V-E 营销合规：营销类产物必须带页脚「供管理层决策参考，对外发布前需合规审查」；不含夸大疗效、治愈率承诺、未授权患者形象与证言。
 5. 产物落点：签发产物写 outputs/nurse/（不入 git）；工单内容与看板展示同守脱敏纪律。
 6. 本模式不进 IT 值守自动调度；不合并主分支、不打 tag、不动 ~/.dsh 运行时。
+7. 工具面约束：拆解/评审意见写+签发产物 outputs/nurse/ 落盘（WPS/office）；禁代码写与 git 推送。
 
 ## extraInstructions
 - nurse 模式加载 `clinic-business-review` 技能；流程接单、任务单组装、推进与交接纪律由调度岗（clinic-dispatcher）承载（工单载体 TICKET / HANDOFF / evidence 跨模式通用）。
