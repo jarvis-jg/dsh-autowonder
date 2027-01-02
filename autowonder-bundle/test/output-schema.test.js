@@ -87,6 +87,16 @@ function mockCtx() {
   const listeners = new Map()
   const effects = []
   const registered = { tools: [], web: [] }
+  // WI-2027-0021：ticket_spawn 生产 io 经 ctx.tools.getRegistration('schedule_create'|'schedule_list') 接宿主排程
+  // 工具；mock 以假排程工具顶替（真 spawn 不在测试内）。scheduleItems 可由用例拨动以构造 exists 幂等分支。
+  const scheduleItems = []
+  const fakeSchedule = {
+    schedule_create: {
+      execute: async (a) => ({ id: 'schedule-mock-1', title: a.title, prompt: a.prompt, scheduledAt: '2027-01-02T13:02:00.000Z',
+        scheduledAtLocal: '2027-01-02 21:02', target: { kind: 'new', create: {} }, status: 'active', rrule: a.rrule }),
+    },
+    schedule_list: { execute: async () => ({ items: scheduleItems, shown: scheduleItems.length, total: scheduleItems.length, limit: 100, offset: 0 }) },
+  }
   const on = (name, fn) => {
     if (!listeners.has(name)) listeners.set(name, [])
     listeners.get(name).push(fn)
@@ -104,18 +114,23 @@ function mockCtx() {
     effect: (fn, label) => { effects.push({ fn, label }) },
     on,
     emit: (name, ...args) => { for (const fn of listeners.get(name) || []) fn(...args) },
-    tools: { register: (def) => { registered.tools.push(def) } },
+    tools: { register: (def) => { registered.tools.push(def) }, getRegistration: (name) => fakeSchedule[name] },
+    scheduleItems,
     webServer: { register: () => {} },
   }
 }
 
 /** 注册表快照：apply 一次，拿全部六个工具的完整定义（output.schema + execute）。 */
-function toolDefs() {
+/** 注册表快照 + 其 ctx（0021：用例需拨动同一 ctx 的 scheduleItems 构造幂等分支）。 */
+function toolDefsWithCtx() {
   const ctx = mockCtx()
   apply(ctx, {})
   const defs = Object.fromEntries(ctx.registered.tools.map((d) => [d.name, d]))
-  assert.deepEqual(Object.keys(defs).sort(), ['ticket_board', 'ticket_handoff', 'ticket_init', 'ticket_lessons_health', 'ticket_resume', 'ticket_test', 'ticket_transition', 'ticket_verify', 'ticket_workspace'])
-  return defs
+  assert.deepEqual(Object.keys(defs).sort(), ['ticket_board', 'ticket_handoff', 'ticket_init', 'ticket_lessons_health', 'ticket_resume', 'ticket_spawn', 'ticket_test', 'ticket_transition', 'ticket_verify', 'ticket_workspace'])
+  return { defs, ctx }
+}
+function toolDefs() {
+  return toolDefsWithCtx().defs
 }
 
 /** fixture：注册项目 + 开票（带 project → fm.project/branch 就位），返回 workspace 上下文。 */
@@ -412,5 +427,30 @@ test('0019 ③: ticket_transition 返回（含 warning.scopeConflicts advisory �
     assert.equal(r.warning?.level, 'advisory', '前置自检：warning 分支真实出现在返回里（否则本测空转）')
     assert.deepEqual(r.warning.scopeConflicts, [{ a: 'WI-2099-0523', b: 'WI-2099-0522', paths: ['autowonder-bundle/lib/ticket-store.js'] }])
     assert.equal(r.canProceed, true, 'advisory：canProceed 语义不变')
+  } finally { await cleanup() }
+})
+
+/* ── WI-2027-0021 — ticket_spawn（专票会话排程，根会话专用）：新工具即锁 output schema（0049/0088 先例）── */
+
+test('0021: ticket_spawn 返回（spawned 新建分支 + exists 幂等分支）均符合 schema', async () => {
+  const { defs, ctx } = toolDefsWithCtx()
+  const { ws, open, cleanup } = await world('aw-osc-spawn-')
+  try {
+    const id = 'WI-2099-0530'
+    await open(id)
+    // world() 无 modes.json → loadModes 兜底缺省 it（roleBindings.dispatcher=aw-dispatcher）；让位目标角色文件须在场
+    await mkdir(join(ws, '.agents', 'roles'), { recursive: true })
+    await writeFile(join(ws, '.agents', 'roles', 'aw-dispatcher.md'), '---\nid: aw-dispatcher\nname: "IT-交付调度员"\n---\n\n## role\nr\n', 'utf8')
+    const fresh = await executeConforms(defs, 'ticket_spawn', { workspace: ws, id })
+    assert.equal(fresh.spawned, true, '前置自检：新建分支')
+    assert.equal(fresh.scheduleId, 'schedule-mock-1')
+    assert.equal(fresh.dispatcher, 'aw-dispatcher')
+    assert.ok(fresh.template.startsWith(`【专票会话】${id}`))
+    // exists 幂等分支：mock schedule_list 回同票 active → spawned:false + reason + 已有 id，无回执时间键
+    ctx.scheduleItems.push({ id: 'schedule-exist-1', title: `${id} 专票会话`, prompt: 'p', scheduledAt: 'x', scheduledAtLocal: 'x', target: { kind: 'new', create: {} }, status: 'active', rrule: 'r' })
+    const again = await executeConforms(defs, 'ticket_spawn', { workspace: ws, id })
+    assert.equal(again.spawned, false, '前置自检：exists 分支真实出现（否则本测空转）')
+    assert.equal(again.reason, 'exists')
+    assert.equal(again.scheduleId, 'schedule-exist-1')
   } finally { await cleanup() }
 })

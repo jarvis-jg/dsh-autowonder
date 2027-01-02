@@ -3,11 +3,24 @@
 # 开关载体一律 row（插件管理页原生开关 + profile HMR），不做运行时 config 开关。
 # 关一行只移除它自己的路由与注册面——各行注册自己的子前缀，webServer 按最长前缀优先匹配；
 # 关行后请求落回主行前缀，主行的路由域不含可选行域 → 404，不形成「看起来关了其实还在」的假开关。
-#   · autowonder（主行）：工单核心——9 工具（ticket_test 用例结果总账见 WI-2026-0088；ticket_verify 测试级确定性门禁 test_* 五检查+多行 RED 解析见 WI-2026-0089；失败归因分流 classification/fault 归因字段+lib/test-classify.js 预分类见 WI-2026-0091；测试修复防作弊护栏 lib/test-diff-guard.js 五类拦截+CLI+test_integrity 顺带检查见 WI-2026-0092；结果新鲜度 用例级 case_hash+action=stale 定向复测清单+finalize 回归表 regression 见 WI-2026-0093；ticket_resume 轻量恢复摘要只读五要素见 WI-2026-0121）、看板路由+SSE、
+#   · autowonder（主行）：工单核心——10 工具（ticket_spawn 专票会话排程〔根会话专用，入口无状态模型 T-2〕见 WI-2027-0021；ticket_test 用例结果总账见 WI-2026-0088；ticket_verify 测试级确定性门禁 test_* 五检查+多行 RED 解析见 WI-2026-0089；失败归因分流 classification/fault 归因字段+lib/test-classify.js 预分类见 WI-2026-0091；测试修复防作弊护栏 lib/test-diff-guard.js 五类拦截+CLI+test_integrity 顺带检查见 WI-2026-0092；结果新鲜度 用例级 case_hash+action=stale 定向复测清单+finalize 回归表 regression 见 WI-2026-0093；ticket_resume 轻量恢复摘要只读五要素见 WI-2026-0121）、看板路由+SSE、
 #     行状态路由。ticket_verify 子目录仓 test_cmd 自动定位（默认 npm test 就近定位最近 package.json，显式 test_cmd 最高优先级）见 WI-2026-0097。工单面板错误自愈（成功清 err 0040/0061 同族第三处+失败 2s 值驱动单次重试+data 在场错误降级细提示条不遮数据；浏览器端改动看板页刷新即生效，无需宿主重启）见 WI-2026-0099。全插件面板统一加载编排（共享 loadWithRecovery 三语义+useLoadRetry 单次重试+panel-loaders 注册表全量接线 refreshAll——挂载拍/SSE onmessage/onopen/5s 轮询兜底跑全部面板级 loader；gaps/conc/rows 徽章静默降级契约保留；浏览器端改动看板页刷新即生效，无需宿主重启）见 WI-2026-0100。配置页同源源稳定化（SettingsPage board-all 裸 api() 升级共享编排 loadWithRecovery+useLoadRetry——热重载/瞬断窗口失败 2s 自愈+boardBanner 降级细条不遮数据；浏览器端改动配置页刷新即生效，无需宿主重启）见 WI-2026-0104。结构必开（不拆行即不可关）：
 #     关主行 = 整个 AutoWonder 平台卸载语义（工具+看板全消失）；row 级锁图标需官方能力（ADR A-1）。
 #     ticket_handoff autoAdvance 序列守卫（solo/quickfix 序列止于 testing：QA 核销后不自动推 releasing，
 #     调度员显式 handoff 放行；需宿主重启生效）见 WI-2026-0103。
+#   · 版本 v3.32.0（WI-2027-0021）：T-2 spawn 接线（入口无状态模型第二步，design 0017 §2.2/§2.3/§2.4，minor）——
+#     新工具 ticket_spawn（根会话专用，主行 10 工具）：读工单 frontmatter（mode 缺省 it）→ modes.json 当前模式 roleBindings.dispatcher
+#     让位目标（勿写死：it→aw-dispatcher / nurse→clinic-dispatcher，角色名取角色文件 frontmatter name、技能指路取 skills 段首条）→
+#     组装专票启动模板六行（首行「【专票会话】WI-<id> · 入口排程于 <本地时间>」/次行「你的角色：…调度员。先读 <ws>/.agents/roles/
+#     <dispatcher>.md」逐字匹配 aw-forwarder 让位条款两触发形；含 ticket_resume 第一步+以上述调度员角色文件为人格+回报协议只落盘
+#     evidence 结论一行不在会话外展开）→ schedule_create target=new（now+2min、COUNT=1、title「<id> 专票会话」）；幂等 schedule_list(active)
+#     跨页查同票 active→spawned:false/reason exists 不重复 create；子代理态 ERR_ROOT_ONLY（research K-1）、排程工具缺席 ERR_SCHEDULE_UNAVAILABLE、
+#     宿主错误码透传 ERR_SCHEDULE_LIST/ERR_SCHEDULE_CREATE；生产 io 经 ctx.tools.getRegistration('schedule_*').execute 同一 exec（调用方根 Agent+signal）；
+#     SPAWN_SCHEMA 0049 系精确声明；DR-1 修复：mode-store defaultProfileProbe(ws) 真源 ~/.dsh/digital-humans/<id>/profile.json→<ws>/.agents/roles/<id>.md
+#     （ADR-0007 迁移漏项——看板「模式」保存不再抛 ERR_UNKNOWN_PROFILE: aw-forwarder；注入式样保留，测试用真实默认 probe）；收编 0020 三落点
+#     （.agents/roles/aw-forwarder.md + modes.json 首次纳入 git〔.gitignore 无忽略规则零改动〕+ MODES.md，L50 改「原入口=…现入口=转发器」）；
+#     role-preset-registrar 计数锁 14→15/FULL_SKIPPED +aw-forwarder:dispatch-off/旁证改读 roleBindings.dispatcher；测试 13 新增（ticket-spawn 11 +
+#     mode-profile-probe +1 + output-schema 1），bundle 全量 713/713 两轮绿（基线 700+13）；lib/ 改动，需宿主重启生效。
 #   · 版本 v3.31.0（WI-2027-0019）：跨票互斥三层 T-3（design 0017 §2.6，advisory 级——需求方拍板全量专票后升为必要前置，minor）——
 #     ticket_init +scopes（文件/目录前缀数组 → frontmatter scopes: 块列表；parseFrontmatter 列表感知+serializeFrontmatter 数组回写对称；
 #     FM_ORDER 插 mode 后 24 键；缺省空不写键旧票字节不变；ERR_BAD_SCOPES 独立码）；ticket_board 行 scopes + 顶层 scopeConflicts[{a,b,paths}]

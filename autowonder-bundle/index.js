@@ -12,6 +12,7 @@ import {
   initTicket, transition, handoff, board, loadSquads, resolveWorkspace, lossless, lessonsHealth,
 } from './lib/ticket-store.js'
 import { ticketResume } from './lib/ticketResume.js'
+import { ticketSpawn } from './lib/ticketSpawn.js'
 import { verify } from './lib/verifier.js'
 import { prepareWorkspace, previewStart, previewStop, previewStatus, readProject, probeHealthUntil, PREVIEW_READY_TIMEOUT_MAX } from './lib/project-store.js'
 import { loadModes } from './lib/mode-store.js'
@@ -298,6 +299,19 @@ const RESUME_SCHEMA = {
   },
 }
 
+/* WI-2027-0021 — ticket_spawn（专票会话排程，根会话专用）返回：{ id, mode, dispatcher, spawned, scheduleId, template }
+ * template=专票启动模板首行（「【专票会话】WI-…」=转发器让位条款触发形）；dispatcher=让位目标（modes.json 当前模式
+ * roleBindings.dispatcher）；条件字段：reason='exists'（幂等命中，spawned:false）/ scheduledAt+scheduledAtLocal（排程回执，
+ * spawned:true）。字段按 lib/ticketSpawn.js 实际 return 审计（0049 先例）。 */
+const SPAWN_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['id', 'mode', 'dispatcher', 'spawned', 'scheduleId', 'template'],
+  properties: {
+    id: S.str, mode: S.str, dispatcher: S.str, spawned: S.bool, scheduleId: S.str, template: S.str,
+    reason: S.str, scheduledAt: S.str, scheduledAtLocal: S.str,
+  },
+}
+
 /**
  * WI-2026-0018 ①: the checker layer takes the runtime layer through verify's third `deps`
  * argument, so this composition root owns the real bindings. lib/verifier.js itself imports
@@ -376,6 +390,15 @@ function callerCapability(exec) {
   const preset = h?.agentPreset ?? null
   const canDelegate = preset === 'dh-aw-dispatcher' && Number(depth) === 0
   return { canDelegate, depth, preset }
+}
+
+/**
+ * WI-2027-0021 — 调用方委派深度，镜像宿主 delegationDepthOf(agent)=max(header.delegationDepth, agent.options.subagentDepth)
+ * （dsh-subagent/src/depth.ts）：ticket_spawn 据此判根会话（research K-1：排程工具仅根会话可调）。
+ */
+function callerDepth(exec) {
+  const agent = exec?.agent
+  return Math.max(Number(agent?.session?.header?.delegationDepth ?? 0), Number(agent?.options?.subagentDepth ?? 0))
 }
 
 export function apply(ctx, config) {
@@ -642,6 +665,35 @@ ctx.tools.register(defineTool({
       return lj(ticketResume)(ws(ctx, args, exec), args.id)
     },
   }), 'autowonder: ticket_resume')
+
+  ctx.tools.register(defineTool({
+    name: 'ticket_spawn',
+    description: `根会话专用——为一张工单排程独立「专票会话」（入口无状态模型 T-2，WI-2027-0021）：①读工单 frontmatter（mode 缺省 it）②读 modes.json 当前模式 roleBindings.dispatcher 指向的调度员角色文件（让位目标，勿写死：it→aw-dispatcher / nurse→clinic-dispatcher）③组装专票启动模板（首行「【专票会话】WI-…」触发入口转发器让位；含 ticket_resume 第一步、以上述调度员角色文件为人格、回报协议「完成只落盘 evidence，结论一行，不在会话外展开」）④schedule_create target=new（now+2min、COUNT=1、title「WI-<id> 专票会话」）⑤幂等：同票 active 排程已存在 → spawned:false + reason:"exists" + 已有 scheduleId，不重复 spawn。排程工具仅根会话可调：子代理态调用返回 ERR_ROOT_ONLY（不静默）；排程工具不在可用面 → ERR_SCHEDULE_UNAVAILABLE。返回 { id, mode, dispatcher, spawned, scheduleId, template(首行), reason?, scheduledAt?, scheduledAtLocal? }。回执措辞：「已排程 WI-x 专票会话，约 2 分钟内开启，结论看盘面」。本工具不写工单目录（只读 frontmatter / modes.json / 角色文件）。`,
+    parameters: {
+      workspace: { type: 'string', description: '工作区绝对路径；省略则用当前会话工作目录（子智能体的 cwd 回退命不中工作区根，必须显式传）' },
+      id: { type: 'string', required: true, description: '工单 ID' },
+    },
+    output: { schema: SPAWN_SCHEMA, render: (_a, v) => JSON_OUT(v) },
+    isConcurrencySafe: () => false,
+    async execute(args, exec) {
+      const workspace = ws(ctx, args, exec)
+      // 生产 io：经宿主 Tools 服务取 schedule_* 注册定义并以其 execute 直调（同一 exec：调用方根 Agent + 取消 signal；
+      // 排程工具自身的 subagent_session / not_future 等码由 lib 收敛为 ERR_SCHEDULE_*）。scope 不可见 → undefined → ERR_SCHEDULE_UNAVAILABLE。
+      const scheduleTool = (name) => {
+        try {
+          const reg = typeof ctx.tools?.getRegistration === 'function' ? ctx.tools.getRegistration(name) : undefined
+          return typeof reg?.execute === 'function' ? reg : undefined
+        } catch { return undefined }
+      }
+      const create = scheduleTool('schedule_create')
+      const list = scheduleTool('schedule_list')
+      return lj(ticketSpawn)(workspace, args, {
+        delegationDepth: callerDepth(exec),
+        ...(create ? { scheduleCreate: (a) => create.execute(a, exec) } : {}),
+        ...(list ? { listSchedules: (a) => list.execute(a, exec) } : {}),
+      })
+    },
+  }), 'autowonder: ticket_spawn')
 
   // HTTP for the Web board: thin adapter over the pure route handlers in lib/routes.js.
   const deps = defaultDeps(ctx)

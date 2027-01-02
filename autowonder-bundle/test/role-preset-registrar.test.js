@@ -383,16 +383,19 @@ test('真实数据冒烟：试点 3 角色声明文件在场 → 均注册 aw-ro
   assert.ok(!/from\s+['"][^'"]*digital-humans/.test(src), '零跨插件 import（0037 P-1 纪律）')
 })
 
-/* ───────────── 全量断言（WI-2027-0015 扩全量：真实角色目录 14 文件 → 恰注册 10 + skip 分类 + 裁剪面 + 声明格式） ───────────── */
+/* ───────────── 全量断言（WI-2027-0015 扩全量：真实角色目录 15 文件〔0020 +aw-forwarder〕→ 恰注册 10 + skip 分类 + 裁剪面 + 声明格式） ───────────── */
 
 /** 注册预期（readdir 排序确定性）：3 试点（0007）+ 7 新增（0015）=10。 */
 const FULL_REGISTERED = [
   'aw-architect', 'aw-pm', 'aw-qa', 'aw-release', 'aw-reviewer',
   'backend-dev', 'dental-director', 'frontend-dev', 'head-nurse', 'ui-designer',
 ]
-/** skip 分类预期：aw-dispatcher=dh-mode-it 入口 / clinic-dispatcher=dh-mode-nurse 入口（0015 裁定：modes.json
- *  nurse.dispatcher 同构 it.dispatcher，模式入口人格不重复注册 aw-role-）→ 无声明 dispatch-off；aw-dev 退役；dns 停用。 */
+/** skip 分类预期（WI-2027-0020/0021 更新）：aw-forwarder=两模式入口（modes.json it/nurse .dispatcher=aw-forwarder，
+ *  dh-mode-* 模式预设承载其 persona，声明 dispatch:false → dispatch-off）；aw-dispatcher / clinic-dispatcher=入口让位目标
+ *  （roleBindings.dispatcher，无 dispatch 声明 → dispatch-off，0015「模式入口人格不重复注册 aw-role-」裁定延续）；
+ *  aw-dev 退役；dns 停用。 */
 const FULL_SKIPPED = {
+  'aw-forwarder': 'dispatch-off',
   'aw-dispatcher': 'dispatch-off',
   'aw-dev': 'retired',
   'clinic-dispatcher': 'dispatch-off',
@@ -434,10 +437,11 @@ async function readRoleFiles(wsRoot) {
   return { files, texts }
 }
 
-test('全量断言（0015）：真实 .agents/roles 14 文件 → 恰注册 10（3 试点+7 新增）+ skip 分类逐角色 + dispatch:true 文件数=10', async () => {
+test('全量断言（0015/0021）：真实 .agents/roles 15 文件 → 恰注册 10（3 试点+7 新增）+ skip 分类逐角色 + dispatch:true 文件数=10', async () => {
   const wsRoot = realWsRoot()
   const { files, texts } = await readRoleFiles(wsRoot)
-  assert.equal(files.length, 14, '角色目录恰 14 文件（0006 标准化全集）')
+  assert.equal(files.length, 15, '角色目录恰 15 文件（0006 标准化全集 14 + 0020 转发器 aw-forwarder）')
+  assert.ok(files.includes('aw-forwarder.md'), '第 15 文件=入口转发器 aw-forwarder.md（0020 收编）')
   const { defs, agentPresets } = mockPresets()
   const r = await registerRolePresets({ workspaces: [wsRoot], agentPresets, logger: silentLogger })
   assert.deepEqual(r.registered.map((x) => x.roleId), FULL_REGISTERED, '注册数恰等预期 10（clinic-dispatcher 不注册裁定）')
@@ -447,12 +451,17 @@ test('全量断言（0015）：真实 .agents/roles 14 文件 → 恰注册 10�
   // AC1 口径（grep "dispatch: true" 等价）：声明 dispatch 精确 true 的角色文件恰 10 个
   const dispatchTrue = Object.values(texts).filter((t) => parseRoleCapabilities(t).dispatch === true).length
   assert.equal(dispatchTrue, 10, 'dispatch:true 文件数=10（AC1，按 clinic-dispatcher 不注册裁定）')
-  // 裁定旁证（modes.json 在场才断言，不在场不影响上方硬断言）：nurse.dispatcher=clinic-dispatcher 与 it.dispatcher=aw-dispatcher 同构
+  // 裁定旁证（modes.json 在场才断言，不在场不影响上方硬断言，0021 改读 roleBindings.dispatcher）：
+  // 0020 起入口=modes[].dispatcher=aw-forwarder（转发器，不注册）；两模式调度员（专票会话让位目标）由 roleBindings.dispatcher 指定
   for (const cand of [join(wsRoot, 'modes.json'), join(wsRoot, '..', '..', 'modes.json')]) {
     if (!existsSync(cand)) continue
-    const by = Object.fromEntries(JSON.parse(await readFile(cand, 'utf8')).map((m) => [m.id, m.dispatcher]))
-    assert.equal(by.nurse, 'clinic-dispatcher', 'nurse 模式入口人格=clinic-dispatcher（dh-mode-nurse 已承载其 persona，aw-role- 不重复注册）')
-    assert.equal(by.it, 'aw-dispatcher', 'it 模式入口人格=aw-dispatcher（同构旁证：aw-dispatcher 同样不注册）')
+    const raw = JSON.parse(await readFile(cand, 'utf8'))
+    const entry = Object.fromEntries(raw.map((m) => [m.id, m.dispatcher]))
+    const by = Object.fromEntries(raw.map((m) => [m.id, m.roleBindings?.dispatcher]))
+    assert.equal(entry.it, 'aw-forwarder', 'it 模式入口=aw-forwarder（dh-mode-it 承载其 persona，aw-role- 不重复注册 → dispatch-off）')
+    assert.equal(entry.nurse, 'aw-forwarder', 'nurse 模式入口=aw-forwarder（与 it 共用同一人格文件）')
+    assert.equal(by.nurse, 'clinic-dispatcher', 'nurse 调度员（让位目标）=roleBindings.dispatcher→clinic-dispatcher（不注册 aw-role-，同构旁证）')
+    assert.equal(by.it, 'aw-dispatcher', 'it 调度员（让位目标）=roleBindings.dispatcher→aw-dispatcher（同构旁证：aw-dispatcher 同样不注册）')
     break
   }
 })
